@@ -36,3 +36,38 @@ public record CrearOrdenProduccionRequest(
     int BodegaOrigenMPID, int BodegaDestinoPTID, int? CentroTrabajoID,
     DateTime? FechaPlanificada, string? Observaciones
 );
+
+public record RecetaDetalleItem(
+    int RecetaDetalleID,
+    int InsumoID,
+    string Insumo,
+    decimal CantidadRequerida,
+    string Unidad,
+    decimal PorcentajeMermaEstandar,
+    int? CentroTrabajoID,
+    int Orden
+);
+
+public record DetalleRecetaRequest(
+    int InsumoID,
+    decimal CantidadRequerida,
+    int UnidadID,
+    decimal PorcentajeMermaEstandar,
+    int? CentroTrabajoID,
+    int Orden
+);
+
+public record CrearRecetaRequest(
+    int ProductoTerminadoID,
+    string NombreReceta,
+    decimal CantidadRendimientoBase,
+    int UnidadRendimientoID,
+    List<DetalleRecetaRequest> Detalle
+);
+
+public record CrearNuevaVersionRequest(
+    string NombreReceta,
+    decimal CantidadRendimientoBase,
+    int UnidadRendimientoID,
+    List<DetalleRecetaRequest> Detalle
+);

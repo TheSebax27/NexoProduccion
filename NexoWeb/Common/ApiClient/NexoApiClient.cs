@@ -73,4 +73,12 @@ public class NexoApiClient : INexoApiClient
         var respuesta = await _http.PostAsync(ruta, null);
         respuesta.EnsureSuccessStatusCode();
     }
+
+    // Agregado para el punto #2 (pantalla de Bodegas): desactivar es HTTP DELETE.
+    public async Task DeleteAsync(string ruta)
+    {
+        await AgregarTokenAsync();
+        var respuesta = await _http.DeleteAsync(ruta);
+        respuesta.EnsureSuccessStatusCode();
+    }
 }
