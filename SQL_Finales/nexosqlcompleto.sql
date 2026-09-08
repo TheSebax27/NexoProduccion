@@ -7339,3 +7339,37 @@ INSERT [catalogo].[TiposIdentificacion] ([Codigo],[Detalle]) VALUES
     (N'TI',  N'Tarjeta de Identidad'),
     (N'RUT', N'Registro Unico Tributario')
 GO
+
+-- Script: adicionales_nexo.sql
+-- Ejecutar en NEXO_ERP via sqlcmd o SSMS
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.tables
+    WHERE schema_id = SCHEMA_ID('Catalogo') AND name = 'ArticuloEsAdicional'
+)
+CREATE TABLE Catalogo.ArticuloEsAdicional (
+    ArticuloID INT NOT NULL,
+    CONSTRAINT PK_ArticuloEsAdicional PRIMARY KEY (ArticuloID),
+    CONSTRAINT FK_AEA_Tarjeta FOREIGN KEY (ArticuloID)
+        REFERENCES Catalogo.Tarjetas(ArticuloID)
+);
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.tables
+    WHERE schema_id = SCHEMA_ID('Catalogo') AND name = 'ArticuloAdicionales'
+)
+BEGIN
+    CREATE TABLE Catalogo.ArticuloAdicionales (
+        ID          INT IDENTITY(1,1) NOT NULL,
+        ArticuloID  INT NOT NULL,
+        AdicionalID INT NOT NULL,
+        Orden       INT NOT NULL DEFAULT 0,
+        CONSTRAINT PK_ArticuloAdicionales   PRIMARY KEY (ID),
+        CONSTRAINT FK_AA_Principal FOREIGN KEY (ArticuloID)
+            REFERENCES Catalogo.Tarjetas(ArticuloID),
+        CONSTRAINT FK_AA_Adicional FOREIGN KEY (AdicionalID)
+            REFERENCES Catalogo.Tarjetas(ArticuloID),
+        CONSTRAINT UQ_AA UNIQUE (ArticuloID, AdicionalID)
+    );
+    CREATE INDEX IX_AA_ArticuloID ON Catalogo.ArticuloAdicionales (ArticuloID);
+END
