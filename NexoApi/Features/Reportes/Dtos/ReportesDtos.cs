@@ -6,7 +6,8 @@ public record ReporteRequest(
     string Tipo,
     DateTime? Desde,
     DateTime? Hasta,
-    int? Limite
+    int? Limite,
+    string? Filtro = null
 );
 
 public record ReporteInfo(string Tipo, string Nombre, string Descripcion, string[] Columnas);

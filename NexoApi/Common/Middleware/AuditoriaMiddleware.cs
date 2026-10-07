@@ -48,7 +48,12 @@ public class AuditoriaMiddleware
     public async Task InvokeAsync(HttpContext context, IDbConnectionFactory db)
     {
         var ruta = context.Request.Path.Value ?? "";
-        var esAuditable = ruta.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)
+        // Requests del agente de sincronización (ApiKey scheme) no se auditan:
+        // generan decenas de INSERTs/UPDATEs por ciclo y llenan LogAuditoria con ruido interno.
+        var esAgente = context.User.Identity?.AuthenticationType == "ApiKey";
+
+        var esAuditable = !esAgente
+            && ruta.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)
             && MetodosAuditados.Contains(context.Request.Method)
             && !RutasExcluidas.Any(r => ruta.StartsWith(r, StringComparison.OrdinalIgnoreCase));
 

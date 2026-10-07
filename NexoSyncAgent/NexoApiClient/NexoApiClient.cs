@@ -283,4 +283,23 @@ public class NexoApiClient : INexoApiClient
         var r = await _http.PostAsync("api/integracion/sync/solicitar-catalogo-completo", null, ct);
         r.EnsureSuccessStatusCode();
     }
+
+    public async Task ResetPurgaVisionsAsync(CancellationToken ct)
+    {
+        var r = await _http.PostAsync("api/integracion/reset-purga-visions", null, ct);
+        r.EnsureSuccessStatusCode();
+    }
+
+    public async Task ActualizarProgresoReprocesoAsync(int procesados, int totalEstimado, string estado, CancellationToken ct)
+    {
+        var r = await _http.PostAsJsonAsync("api/integracion/reproceso/actualizar-progreso",
+            new { Procesados = procesados, TotalEstimado = totalEstimado, Estado = estado }, ct);
+        r.EnsureSuccessStatusCode();
+    }
+
+    public async Task ResetBanderasReprocesoAsync(CancellationToken ct)
+    {
+        var r = await _http.PostAsync("api/integracion/reset-banderas-reproceso", null, ct);
+        r.EnsureSuccessStatusCode();
+    }
 }

@@ -1,4 +1,5 @@
 ﻿using Dapper;
+using Microsoft.Extensions.Caching.Memory;
 using NexoApi.Common.Data;
 using NexoApi.Features.Dashboard.Dtos;
 
@@ -45,10 +46,12 @@ public interface IDashboardService
 public class DashboardService : IDashboardService
 {
     private readonly IDbConnectionFactory _db;
+    private readonly IMemoryCache _cache;
 
-    public DashboardService(IDbConnectionFactory db)
+    public DashboardService(IDbConnectionFactory db, IMemoryCache cache)
     {
         _db = db;
+        _cache = cache;
     }
 
     public async Task<IEnumerable<PlanVsRealPunto>> ObtenerPlanVsRealAsync(DateTime desde, DateTime hasta)
@@ -362,30 +365,72 @@ public class DashboardService : IDashboardService
 
     public async Task<IEnumerable<MargenArticuloItem>> ObtenerMargenPorArticuloAsync(DateTime desde, DateTime hasta, int top = 20)
     {
+        var cacheKey = $"margen_{desde:yyyyMMdd}_{hasta:yyyyMMdd}_{top}";
+        if (_cache.TryGetValue(cacheKey, out IEnumerable<MargenArticuloItem>? cached) && cached is not null)
+            return cached;
+
         using var connection = _db.CreateConnection();
+        // Costo unitario por artículo en orden de prioridad:
+        // 1) CostoPromedio (actualizado por Kardex si hay movimientos de inventario)
+        // 2) Promedio de CostoUnitarioReal de órdenes de producción cerradas
+        // 3) Costo calculado desde receta BOM (suma insumos × Costo del insumo)
+        // 4) Campo Costo ingresado manualmente en el catálogo
         const string sql = @"
+            WITH CostosOP AS (
+                SELECT ProductoTerminadoID AS ArticuloID,
+                       AVG(CostoUnitarioReal) AS CostoOP
+                FROM Produccion.OrdenesProduccion
+                WHERE CostoUnitarioReal > 0
+                GROUP BY ProductoTerminadoID
+            ),
+            CostosBOM AS (
+                SELECT rb.ProductoTerminadoID AS ArticuloID,
+                       SUM(rd.CantidadRequerida * ISNULL(ti.Costo, 0)) AS CostoBOM
+                FROM Produccion.RecetaBOM rb
+                JOIN Produccion.RecetaBOM_Detalle rd ON rd.RecetaID = rb.RecetaID
+                JOIN Catalogo.Tarjetas ti             ON ti.ArticuloID = rd.InsumoID
+                WHERE rb.Estado = 1
+                GROUP BY rb.ProductoTerminadoID
+            ),
+            Ventas AS (
+                SELECT fl.ArticuloID,
+                       SUM(ABS(fl.Cantidad))                    AS CantidadVendida,
+                       SUM(ABS(fl.Cantidad) * fl.PrecioUnitario) AS TotalFacturado
+                FROM Facturacion.FacturaLineas fl
+                JOIN Facturacion.Facturas f ON f.FacturaID = fl.FacturaID
+                WHERE f.Fecha >= @Desde AND f.Fecha <= @Hasta
+                GROUP BY fl.ArticuloID
+            )
             SELECT TOP (@Top)
                 a.ArticuloID,
-                a.Referencia                                             AS SKU,
+                a.Referencia AS SKU,
                 a.Nombre,
-                ISNULL(SUM(ABS(fl.Cantidad)), 0)                         AS CantidadVendida,
-                ISNULL(SUM(ABS(fl.Cantidad) * fl.PrecioUnitario), 0)     AS TotalFacturado,
-                ISNULL(SUM(ABS(fl.Cantidad) * ISNULL(a.CostoPromedio,0)),0) AS CostoEstimado,
-                ISNULL(SUM(ABS(fl.Cantidad) * fl.PrecioUnitario), 0)
-                  - ISNULL(SUM(ABS(fl.Cantidad) * ISNULL(a.CostoPromedio,0)),0) AS MargenBruto,
-                CASE WHEN ISNULL(SUM(ABS(fl.Cantidad) * fl.PrecioUnitario), 0) > 0
-                     THEN (ISNULL(SUM(ABS(fl.Cantidad) * fl.PrecioUnitario), 0)
-                           - ISNULL(SUM(ABS(fl.Cantidad) * ISNULL(a.CostoPromedio,0)),0))
-                          / SUM(ABS(fl.Cantidad) * fl.PrecioUnitario) * 100
+                ISNULL(v.CantidadVendida, 0)  AS CantidadVendida,
+                ISNULL(v.TotalFacturado, 0)    AS TotalFacturado,
+                ISNULL(v.CantidadVendida, 0) *
+                    COALESCE(NULLIF(a.CostoPromedio,0), cop.CostoOP, cbom.CostoBOM, NULLIF(a.Costo,0), 0)
+                    AS CostoEstimado,
+                ISNULL(v.TotalFacturado, 0) -
+                    ISNULL(v.CantidadVendida, 0) *
+                    COALESCE(NULLIF(a.CostoPromedio,0), cop.CostoOP, cbom.CostoBOM, NULLIF(a.Costo,0), 0)
+                    AS MargenBruto,
+                CASE WHEN ISNULL(v.TotalFacturado, 0) > 0
+                     THEN (ISNULL(v.TotalFacturado, 0) -
+                           ISNULL(v.CantidadVendida, 0) *
+                           COALESCE(NULLIF(a.CostoPromedio,0), cop.CostoOP, cbom.CostoBOM, NULLIF(a.Costo,0), 0))
+                          / v.TotalFacturado * 100
                      ELSE 0 END AS PorcentajeMargen
-            FROM Facturacion.FacturaLineas fl
-            JOIN Facturacion.Facturas f ON f.FacturaID = fl.FacturaID
-            JOIN Catalogo.Tarjetas a    ON a.ArticuloID = fl.ArticuloID
-            WHERE f.Fecha >= @Desde AND f.Fecha <= @Hasta
-            GROUP BY a.ArticuloID, a.Referencia, a.Nombre
+            FROM Ventas v
+            JOIN Catalogo.Tarjetas a  ON a.ArticuloID = v.ArticuloID
+            LEFT JOIN CostosOP  cop   ON cop.ArticuloID  = a.ArticuloID
+            LEFT JOIN CostosBOM cbom  ON cbom.ArticuloID = a.ArticuloID
             ORDER BY MargenBruto DESC";
-        return await connection.QueryAsync<MargenArticuloItem>(sql,
-            new { Top = top, Desde = desde.Date, Hasta = hasta.Date });
+
+        var result = (await connection.QueryAsync<MargenArticuloItem>(sql,
+            new { Top = top, Desde = desde.Date, Hasta = hasta.Date })).ToList();
+
+        _cache.Set(cacheKey, result, TimeSpan.FromMinutes(5));
+        return result;
     }
 
     public async Task<IEnumerable<AlertaStockItem>> ObtenerAlertasStockAsync()
@@ -595,12 +640,12 @@ public class DashboardService : IDashboardService
         return await connection.QueryAsync<HorarioPicoItem>(@"
             SELECT Hora, DiaSemana, SUM(Total) AS Total
             FROM (
-                SELECT DATEPART(HOUR,    CAST(Fecha AS datetime2)) AS Hora,
-                       DATEPART(WEEKDAY, CAST(Fecha AS datetime2)) AS DiaSemana,
+                SELECT DATEPART(HOUR,    FechaCreacion) AS Hora,
+                       DATEPART(WEEKDAY, FechaCreacion) AS DiaSemana,
                        COUNT(*) AS Total
                 FROM Facturacion.Facturas
-                WHERE Fecha >= DATEADD(MONTH, -@Meses, CAST(GETDATE() AS date))
-                GROUP BY DATEPART(HOUR, CAST(Fecha AS datetime2)), DATEPART(WEEKDAY, CAST(Fecha AS datetime2))
+                WHERE FechaCreacion >= DATEADD(MONTH, -@Meses, CAST(GETDATE() AS date))
+                GROUP BY DATEPART(HOUR, FechaCreacion), DATEPART(WEEKDAY, FechaCreacion)
 
                 UNION ALL
 

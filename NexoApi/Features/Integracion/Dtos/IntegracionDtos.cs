@@ -91,7 +91,7 @@ public record RegistrarEventoEntranteRequest(
 // Visions de este cliente -- NO el CentroCostoID interno de NEXO (son cosas
 // distintas: un mismo Visions puede compartir varias sucursales/CENTROCOSTO
 // en una sola base, cada una mapeada a su propio Centro de Costo en NEXO).
-public record ConfiguracionAgenteResponse(int? CentroCostoVisions, bool Activo, string? PrefijosDocumentoVenta, int IntervalMinutes, DateTime? FechaInicioSyncVentas = null, bool SincAntsaActivo = false);
+public record ConfiguracionAgenteResponse(int? CentroCostoVisions, bool Activo, string? PrefijosDocumentoVenta, int IntervalMinutes, DateTime? FechaInicioSyncVentas = null, bool SincAntsaActivo = false, bool SyncPausada = false, bool PurgaVisionsRequerida = false, bool ReprocesarArticulos = false, bool ReprocesarClientes = false, bool ReprocesarProveedores = false);
 
 // ---------- Configuracion completa del agente (solo Administracion, desde la web) ----------
 
@@ -176,12 +176,29 @@ public record EstadoIntegracionResponse(
     int EventosProcesadosHoy,
     int VentasImportadasHoy,
     int EventosConError,
-    int ArticulosFaltantesVisions
+    int ArticulosFaltantesVisions,
+    bool SyncPausada = false
 );
 
 // Enviado por el Agente cuando no puede aplicar un evento en Visions.
 // Tras 3 intentos fallidos el evento pasa a ERROR y deja de reintentarse.
 public record RegistrarFalloRequest(string MensajeError);
+
+// ---------- Reproceso de datos maestros ----------
+
+public record SolicitarReprocesoRequest(string Tipo); // 'Articulos'|'Clientes'|'Proveedores'|'Todo'
+
+public record ActualizarProgresoReprocesoRequest(int Procesados, int TotalEstimado, string Estado);
+
+public record EstadoReprocesoDto(
+    string TipoReproceso,
+    string Estado,
+    int? TotalEstimado,
+    int Procesados,
+    DateTime? FechaInicio,
+    DateTime? FechaFin,
+    string? Mensaje
+);
 
 // ---------- Progreso de sincronización (por agente) ----------
 

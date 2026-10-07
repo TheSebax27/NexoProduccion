@@ -233,10 +233,29 @@
   opacity: 0.75;
 }
 
-/* Mini-panel de "Mi perfil" (PerfilMenu.razor) -- popover blanco igual que el de notificaciones */
+/* Mini-panel de "Mi perfil" (PerfilMenu.razor) */
+::deep .nexo-perfil-wrapper {
+  position: relative;
+}
+
+/* Overlay transparente cubre toda la pantalla; click cierra el panel */
+::deep .nexo-perfil-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1250;
+}
+
 ::deep .nexo-perfil-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 1251;
   width: 280px;
   padding: 0.9rem 1rem 1rem;
+  background: var(--n-surface, #1A1C2E);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 14px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4);
 }
 ::deep .nexo-perfil-panel__avatar-row {
   display: flex;
@@ -288,7 +307,7 @@
   margin-top: 0.6rem;
 }
 
-/* ── Avatar + nombre (ahora dentro de un MudMenu, ver PerfilMenu.razor) ── */
+/* ── Avatar + nombre (ver PerfilMenu.razor) ── */
 ::deep .nexo-topbar__user { margin-left: 0.25rem; flex-shrink: 0 !important; }
 
 ::deep .nexo-topbar__user-activator {

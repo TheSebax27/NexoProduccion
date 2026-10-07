@@ -8165,6 +8165,21 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_OrdenesProduccion_Esta
     CREATE NONCLUSTERED INDEX IX_OrdenesProduccion_Estado_CC ON Produccion.OrdenesProduccion (EstadoOPID, CentroCostoDestinoID) INCLUDE (OrdenProduccionID, FechaCreacion, ProductoTerminadoID);
 GO
 
+-- BI rentabilidad: soporta filtro por Fecha sin CentroCostoID.
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Facturas_Fecha' AND object_id = OBJECT_ID('Facturacion.Facturas'))
+    CREATE NONCLUSTERED INDEX IX_Facturas_Fecha ON Facturacion.Facturas (Fecha) INCLUDE (FacturaID, CentroCostoID);
+GO
+
+-- BI rentabilidad: lookup de costo de produccion por artículo.
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_OrdenesProduccion_ProductoTerminado' AND object_id = OBJECT_ID('Produccion.OrdenesProduccion'))
+    CREATE NONCLUSTERED INDEX IX_OrdenesProduccion_ProductoTerminado ON Produccion.OrdenesProduccion (ProductoTerminadoID) INCLUDE (CostoUnitarioReal);
+GO
+
+-- BI rentabilidad: lookup de costo BOM por artículo terminado.
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_RecetaBOM_ProductoTerminado' AND object_id = OBJECT_ID('Produccion.RecetaBOM'))
+    CREATE NONCLUSTERED INDEX IX_RecetaBOM_ProductoTerminado ON Produccion.RecetaBOM (ProductoTerminadoID, Estado) INCLUDE (RecetaID);
+GO
+
 -- ============================================================
 -- SEED: Modulos del sistema y permisos por rol
 -- (contenido equivalente a migration_modulos_completa.sql)
@@ -8524,6 +8539,170 @@ WHERE r.Nombre = 'Ventas'
     SELECT 1 FROM Seguridad.PermisoModuloRol x
     WHERE x.RolID = r.RolID AND x.ModuloID = m.ModuloID
   );
+
+-- ══════════════════════════════════════════════════════
+-- Control de pausa y purga de datos de prueba (Visions)
+-- ══════════════════════════════════════════════════════
+
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Integracion.AgentesSync') AND name = 'SyncPausada')
+    ALTER TABLE Integracion.AgentesSync ADD SyncPausada BIT NOT NULL DEFAULT 0;
+
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Integracion.AgentesSync') AND name = 'PurgaVisionsRequerida')
+    ALTER TABLE Integracion.AgentesSync ADD PurgaVisionsRequerida BIT NOT NULL DEFAULT 0;
+
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Integracion.AgentesSync') AND name = 'ReprocesarArticulos')
+    ALTER TABLE Integracion.AgentesSync ADD ReprocesarArticulos BIT NOT NULL DEFAULT 0;
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Integracion.AgentesSync') AND name = 'ReprocesarClientes')
+    ALTER TABLE Integracion.AgentesSync ADD ReprocesarClientes BIT NOT NULL DEFAULT 0;
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Integracion.AgentesSync') AND name = 'ReprocesarProveedores')
+    ALTER TABLE Integracion.AgentesSync ADD ReprocesarProveedores BIT NOT NULL DEFAULT 0;
+
+IF NOT EXISTS (SELECT 1 FROM sys.objects WHERE object_id = OBJECT_ID('Integracion.EstadoReproceso') AND type = 'U')
+CREATE TABLE Integracion.EstadoReproceso (
+    CentroCostoID  INT           NOT NULL PRIMARY KEY,
+    TipoReproceso  VARCHAR(20)   NOT NULL DEFAULT 'Articulos', -- 'Articulos'|'Clientes'|'Proveedores'|'Todo'
+    Estado         VARCHAR(20)   NOT NULL DEFAULT 'Inactivo',  -- 'Inactivo'|'EnProceso'|'Completado'|'Error'
+    TotalEstimado  INT           NULL,
+    Procesados     INT           NOT NULL DEFAULT 0,
+    FechaInicio    DATETIME      NULL,
+    FechaFin       DATETIME      NULL,
+    Mensaje        NVARCHAR(500) NULL,
+    CONSTRAINT FK_EstadoReproceso_CC FOREIGN KEY (CentroCostoID) REFERENCES Organizacion.CentrosCosto(CentroCostoID)
+);
+
+GO
+
+-- SP: borra TODOS los datos transaccionales de la BD (artículos, clientes, leads,
+-- facturas, compras, producción, CRM, inventario, logística, kardex, combos).
+-- Conserva: usuarios, roles, IVA, grupos, marcas, presentaciones, bodegas,
+-- maquinaria, recetas BOM, reglas de automatización y config del agente.
+-- Orden de DELETE respeta dependencias FK para no lanzar violaciones de constraint.
+-- Uso exclusivo para limpiar datos de prueba antes de go-live.
+IF OBJECT_ID('Integracion.sp_PurgarVentasTestVisions', 'P') IS NOT NULL
+    DROP PROCEDURE Integracion.sp_PurgarVentasTestVisions;
+GO
+
+CREATE PROCEDURE Integracion.sp_PurgarVentasTestVisions
+    @CentroCostoID INT   -- retenido para compatibilidad con la API; no filtra por CC
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRANSACTION;
+
+    -- ── Kardex / Trazabilidad ─────────────────────────────────────────────────
+    -- Hijos de Tarjetas; deben ir antes que Tarjetas, Logistica y Produccion.
+    IF OBJECT_ID('Kardex.KardexMovimientos',          'U') IS NOT NULL EXEC('DELETE FROM Kardex.KardexMovimientos');
+    IF OBJECT_ID('Kardex.BajasInventarioPerdidas',    'U') IS NOT NULL EXEC('DELETE FROM Kardex.BajasInventarioPerdidas');
+    IF OBJECT_ID('Kardex.TraspasosDetalle',           'U') IS NOT NULL EXEC('DELETE FROM Kardex.TraspasosDetalle');
+    IF OBJECT_ID('Kardex.Traspasos',                  'U') IS NOT NULL EXEC('DELETE FROM Kardex.Traspasos');
+
+    -- ── Logística ─────────────────────────────────────────────────────────────
+    -- Logistica.Despachos tiene FK a Crm.Clientes y a Tarjetas;
+    -- debe borrarse antes que ambas tablas padre.
+    IF OBJECT_ID('Logistica.DespachoDetalle', 'U') IS NOT NULL EXEC('DELETE FROM Logistica.DespachoDetalle');
+    IF OBJECT_ID('Logistica.Despachos',       'U') IS NOT NULL EXEC('DELETE FROM Logistica.Despachos');
+
+    -- ── Planificación / Proyectos ─────────────────────────────────────────────
+    IF OBJECT_ID('Planificacion.DemandaProyectada', 'U') IS NOT NULL EXEC('DELETE FROM Planificacion.DemandaProyectada');
+    IF OBJECT_ID('Proyectos.Costos',                'U') IS NOT NULL EXEC('DELETE FROM Proyectos.Costos');
+
+    -- ── Marketing: combos antes de FacturaLineas (FK ComboID) ────────────────
+    IF OBJECT_ID('Marketing.ComboItems', 'U') IS NOT NULL EXEC('DELETE FROM Marketing.ComboItems');
+    IF OBJECT_ID('Marketing.Combos',     'U') IS NOT NULL EXEC('DELETE FROM Marketing.Combos');
+
+    -- ── Producción (órdenes; conserva maquinaria, recetas BOM, tipos) ────────
+    -- OrdenesProduccion tiene FK a Crm.Clientes; borra ANTES que Clientes.
+    IF OBJECT_ID('Produccion.OrdenMaquinaria',          'U') IS NOT NULL EXEC('DELETE FROM Produccion.OrdenMaquinaria');
+    IF OBJECT_ID('Produccion.OrdenEmpleado',            'U') IS NOT NULL EXEC('DELETE FROM Produccion.OrdenEmpleado');
+    IF OBJECT_ID('Produccion.OrdenesProduccionConsumo', 'U') IS NOT NULL EXEC('DELETE FROM Produccion.OrdenesProduccionConsumo');
+    DELETE FROM Produccion.OrdenesProduccion;
+
+    -- ── CRM (hijos antes que padres; Clientes al final del bloque CRM) ───────
+    DELETE FROM Crm.EjecucionesAutomatizacion;
+    DELETE FROM Crm.Actividades;
+    DELETE FROM Crm.CotizacionLineas;
+    -- Cotizaciones tiene FK(FacturaID) a Facturacion.Facturas; borra antes.
+    DELETE FROM Crm.Cotizaciones;
+    DELETE FROM Crm.NotasLead;
+    DELETE FROM Crm.Interacciones;
+    DELETE FROM Crm.Contactos;
+    DELETE FROM Crm.ClienteDocumentos;
+    DELETE FROM Crm.LineasCredito;
+    DELETE FROM Crm.Oportunidades;
+    DELETE FROM Crm.Leads;
+
+    -- ── Facturación ──────────────────────────────────────────────────────────
+    -- Facturas y Devoluciones tienen FK a Crm.Clientes; deben borrarse ANTES que Clientes.
+    DELETE FROM Facturacion.DevolucionLineas;
+    DELETE FROM Facturacion.Devoluciones;
+    DELETE FROM Facturacion.Pagos;
+    DELETE FROM Facturacion.FacturasExportadasVisions;
+    DELETE FROM Facturacion.FacturaLineas;
+    DELETE FROM Facturacion.Facturas;
+    DELETE FROM Crm.Clientes;
+
+    -- ── Compras ──────────────────────────────────────────────────────────────
+    DELETE FROM Compras.OrdenesCompraDetalle;
+    DELETE FROM Compras.OrdenesCompra;
+
+    -- ── Marketing: campañas (sin hijos FK pendientes a esta altura) ──────────
+    IF OBJECT_ID('Marketing.Campanas', 'U') IS NOT NULL EXEC('DELETE FROM Marketing.Campanas');
+
+    -- ── Integración ──────────────────────────────────────────────────────────
+    DELETE FROM Integracion.EventosEntrantes;
+    DELETE FROM Integracion.EventosSalientes;
+    IF OBJECT_ID('Integracion.PendientesLimpiezaVisions',    'U') IS NOT NULL EXEC('DELETE FROM Integracion.PendientesLimpiezaVisions');
+    IF OBJECT_ID('Integracion.InventarioReportadoVisions',   'U') IS NOT NULL EXEC('DELETE FROM Integracion.InventarioReportadoVisions');
+
+    -- ── Inventario ────────────────────────────────────────────────────────────
+    -- Lotes tiene FK a Tarjetas y a Proveedores; borra antes que ambas.
+    DELETE FROM Inventario.InventarioStock;
+    IF OBJECT_ID('Inventario.Lotes', 'U') IS NOT NULL EXEC('DELETE FROM Inventario.Lotes');
+
+    -- ── Catálogo: relaciones de Tarjetas (antes de la tabla padre) ───────────
+    DELETE FROM Integracion.MapeoArticulos;
+    IF OBJECT_ID('Catalogo.ArticuloAdicionales',  'U') IS NOT NULL EXEC('DELETE FROM Catalogo.ArticuloAdicionales');
+    IF OBJECT_ID('Catalogo.ArticuloEsAdicional',  'U') IS NOT NULL EXEC('DELETE FROM Catalogo.ArticuloEsAdicional');
+    IF OBJECT_ID('Auditoria.HistorialPrecios',     'U') IS NOT NULL EXEC('DELETE FROM Auditoria.HistorialPrecios');
+    -- ArticuloProveedor tiene FK a Tarjetas Y a Proveedores; borra antes que ambas.
+    IF OBJECT_ID('Catalogo.ArticuloProveedor',     'U') IS NOT NULL EXEC('DELETE FROM Catalogo.ArticuloProveedor');
+    DELETE FROM Catalogo.Tarjetas;
+
+    -- ── Proveedores (después de Lotes y ArticuloProveedor) ───────────────────
+    DELETE FROM Catalogo.Proveedores;
+
+    -- ── Resetear flag de purga ────────────────────────────────────────────────
+    UPDATE Integracion.AgentesSync
+    SET PurgaVisionsRequerida = 0
+    WHERE CentroCostoID = @CentroCostoID;
+
+    COMMIT TRANSACTION;
+
+    SELECT 1 AS PurgaCompletada;
+END;
+GO
+
+-- ── Índices de performance (agregados 2026-10-03) ────────────────────────────
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_MapeoArticulos_Articulo_CC_Estado' AND object_id = OBJECT_ID('Integracion.MapeoArticulos'))
+    CREATE NONCLUSTERED INDEX [IX_MapeoArticulos_Articulo_CC_Estado]
+    ON [Integracion].[MapeoArticulos] (ArticuloID, CentroCostoID, Estado);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EventosSalientes_CC_Estado_FechaEnvio' AND object_id = OBJECT_ID('Integracion.EventosSalientes'))
+    CREATE NONCLUSTERED INDEX [IX_EventosSalientes_CC_Estado_FechaEnvio]
+    ON [Integracion].[EventosSalientes] (CentroCostoID, Estado, FechaEnvio)
+    INCLUDE (TipoEvento);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EventosEntrantes_CC_Tipo_Proc_Fecha' AND object_id = OBJECT_ID('Integracion.EventosEntrantes'))
+    CREATE NONCLUSTERED INDEX [IX_EventosEntrantes_CC_Tipo_Proc_Fecha]
+    ON [Integracion].[EventosEntrantes] (CentroCostoID, TipoEvento, Procesado, FechaRecepcion);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Tarjetas_TipoArticulo_Estado' AND object_id = OBJECT_ID('Catalogo.Tarjetas'))
+    CREATE NONCLUSTERED INDEX [IX_Tarjetas_TipoArticulo_Estado]
+    ON [Catalogo].[Tarjetas] (TipoArticuloID, Estado)
+    INCLUDE (Nombre, Referencia, PPublico, CostoPromedio);
+GO
 
 PRINT 'nexosql_compat2016.sql ejecutado correctamente (estructura + seeds).';
 

@@ -534,4 +534,82 @@ public class IntegracionController : ControllerBase
         await _service.SetSincAntsaAsync(id, request.Activo);
         return NoContent();
     }
+
+    /// <summary>Pausa o reanuda la sincronización de Visions para un agente sin detener el servicio.</summary>
+    [HttpPut("agentes/{id:int}/sync-pausada")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult> SetSyncPausada(int id, [FromBody] bool pausada)
+    {
+        try
+        {
+            await _service.SetSyncPausadaAsync(id, pausada);
+            return NoContent();
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { error = ex.Message }); }
+    }
+
+    /// <summary>Borra EventosEntrantes y resetea stock a 0 para ese CC. Solo para limpiar datos de prueba pre-go-live.</summary>
+    [HttpPost("agentes/{id:int}/purgar-ventas-test")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult> PurgarVentasTest(int id)
+    {
+        try
+        {
+            var borrados = await _service.PurgarVentasTestAsync(id);
+            return Ok(new { mensaje = $"Purga completada. {borrados} evento(s) borrado(s). El agente limpiará Visions en el próximo ciclo.", borrados });
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { error = ex.Message }); }
+    }
+
+    /// <summary>Llamado por el agente tras limpiar NEXO_VentasExportadas/NEXO_EntradasExportadas en Visions.</summary>
+    [HttpPost("reset-purga-visions")]
+    [Authorize(AuthenticationSchemes = ApiKeyAuthenticationHandler.SchemeName)]
+    public async Task<ActionResult> ResetPurgaVisions()
+    {
+        await _service.ResetPurgaVisionsAsync(CentroCostoDelAgente);
+        return NoContent();
+    }
+
+    /// <summary>Admin solicita reproceso de datos maestros (artículos, clientes, proveedores).</summary>
+    [HttpPost("agentes/{id:int}/reprocesar")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult> SolicitarReproceso(int id, [FromBody] SolicitarReprocesoRequest request)
+    {
+        var tiposValidos = new[] { "Articulos", "Clientes", "Proveedores", "Todo" };
+        if (!tiposValidos.Contains(request.Tipo))
+            return BadRequest(new { error = $"Tipo debe ser uno de: {string.Join(", ", tiposValidos)}." });
+        try
+        {
+            await _service.SolicitarReprocesoAsync(id, request.Tipo);
+            return Ok(new { mensaje = $"Reproceso de {request.Tipo} solicitado. El agente lo ejecutará en el próximo ciclo." });
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { error = ex.Message }); }
+    }
+
+    /// <summary>UI consulta el estado del reproceso en curso (polling).</summary>
+    [HttpGet("agentes/{id:int}/estado-reproceso")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult<EstadoReprocesoDto?>> ObtenerEstadoReproceso(int id)
+    {
+        var estado = await _service.ObtenerEstadoReprocesoAsync(id);
+        return Ok(estado);
+    }
+
+    /// <summary>Agente reporta progreso durante el reproceso.</summary>
+    [HttpPost("reproceso/actualizar-progreso")]
+    [Authorize(AuthenticationSchemes = ApiKeyAuthenticationHandler.SchemeName)]
+    public async Task<ActionResult> ActualizarProgresoReproceso([FromBody] ActualizarProgresoReprocesoRequest request)
+    {
+        await _service.ActualizarProgresoReprocesoAsync(CentroCostoDelAgente, request.Procesados, request.TotalEstimado, request.Estado);
+        return NoContent();
+    }
+
+    /// <summary>Agente limpia las banderas de reproceso al terminar.</summary>
+    [HttpPost("reset-banderas-reproceso")]
+    [Authorize(AuthenticationSchemes = ApiKeyAuthenticationHandler.SchemeName)]
+    public async Task<ActionResult> ResetBanderasReproceso()
+    {
+        await _service.ResetBanderasReprocesoAsync(CentroCostoDelAgente);
+        return NoContent();
+    }
 }

@@ -1,6 +1,6 @@
-using ClosedXML.Excel;
 using Dapper;
 using NexoApi.Common.Data;
+using NexoApi.Common.Export;
 using NexoApi.Features.Reportes.Dtos;
 
 namespace NexoApi.Features.Reportes;
@@ -10,6 +10,7 @@ public interface IReportesService
     IEnumerable<ReporteInfo> ListarReportes();
     Task<IEnumerable<Dictionary<string, object?>>> EjecutarAsync(ReporteRequest req);
     Task<byte[]> ExportarExcelAsync(ReporteRequest req);
+    Task<byte[]> ExportarPdfAsync(ReporteRequest req, string empresa);
 }
 
 public class ReportesService : IReportesService
@@ -22,6 +23,10 @@ public class ReportesService : IReportesService
     [
         new("stock_actual",            "Stock Actual",
             "Existencias actuales por artículo con estado de stock.", ["SKU","Articulo","Stock","StockMinimo","Estado"]),
+        new("inventario_valorizado",   "Inventario Valorizado",
+            "Valor total en bodega por artículo: stock × costo promedio.", ["SKU","Articulo","Stock","CostoPromedio","ValorTotal"]),
+        new("margen_utilidad",         "Margen de Utilidad",
+            "Utilidad bruta y margen porcentual por artículo activo.", ["SKU","Articulo","PrecioVenta","Costo","UtilidadBruta","MargenPct"]),
         new("ventas_por_periodo",      "Ventas por Período",
             "Totales diarios de ventas NEXO y unidades vendidas por Visions POS.", ["Fecha","TotalNEXO","FacturasNEXO","TotalVisions","UnidadesVisions"]),
         new("ventas_por_articulo",     "Ventas por Artículo",
@@ -34,6 +39,10 @@ public class ReportesService : IReportesService
             "Artículos sin kardex desde el inicio del período.", ["SKU","Articulo","Stock","UltimoMovimiento","DiasParado"]),
         new("rotacion_inventario",     "Rotación de Inventario",
             "Velocidad de rotación y días de inventario por artículo.", ["SKU","Articulo","Stock","CantidadVendida","Rotacion","DiasInventario"]),
+        new("kardex_individual",       "Kardex Individual",
+            "Movimientos de un artículo específico. Ingresa referencia o nombre en el filtro.", ["Fecha","SKU","Articulo","TipoMovimiento","Entrada","Salida","Saldo","CostoUnitario","Observacion","Usuario"]),
+        new("rendimiento_insumos",     "Rendimiento de Insumos",
+            "Consumo teórico vs real por insumo en órdenes de producción cerradas.", ["OP","Producto","CantidadProgramada","CantidadProducida","Insumo","CantidadTeorica","CantidadReal","Desviacion","DesviacionPct"]),
         new("clientes_todos",          "Todos los Clientes",
             "Lista completa de clientes con tipo y ciudad.", ["Cliente","NIT","Tipo","Ciudad","Responsable","Estado"]),
         new("clientes_nuevos",         "Clientes por Período",
@@ -57,6 +66,67 @@ public class ReportesService : IReportesService
 
         var sql = req.Tipo switch
         {
+            "inventario_valorizado" => @"
+                SELECT TOP (@Limite) t.Referencia AS SKU, t.Nombre AS Articulo,
+                    CAST(ISNULL(SUM(s.CantidadActual), 0) AS DECIMAL(18,2)) AS Stock,
+                    CAST(ISNULL(t.CostoPromedio, 0) AS DECIMAL(18,2)) AS CostoPromedio,
+                    CAST(ISNULL(SUM(s.CantidadActual), 0) * ISNULL(t.CostoPromedio, 0) AS DECIMAL(18,2)) AS ValorTotal
+                FROM Catalogo.Tarjetas t
+                LEFT JOIN Inventario.InventarioStock s ON s.ArticuloID = t.ArticuloID
+                WHERE t.Estado = 1
+                GROUP BY t.ArticuloID, t.Referencia, t.Nombre, t.CostoPromedio
+                ORDER BY ValorTotal DESC",
+
+            "margen_utilidad" => @"
+                SELECT TOP (@Limite) t.Referencia AS SKU, t.Nombre AS Articulo,
+                    CAST(ISNULL(t.PPublico, 0) AS DECIMAL(18,2)) AS PrecioVenta,
+                    CAST(ISNULL(t.CostoPromedio, 0) AS DECIMAL(18,2)) AS Costo,
+                    CAST(ISNULL(t.PPublico, 0) - ISNULL(t.CostoPromedio, 0) AS DECIMAL(18,2)) AS UtilidadBruta,
+                    CAST(CASE WHEN ISNULL(t.PPublico, 0) > 0
+                         THEN (ISNULL(t.PPublico, 0) - ISNULL(t.CostoPromedio, 0)) / t.PPublico * 100
+                         ELSE 0 END AS DECIMAL(18,2)) AS MargenPct
+                FROM Catalogo.Tarjetas t
+                WHERE t.Estado = 1
+                ORDER BY MargenPct DESC",
+
+            "kardex_individual" => @"
+                SELECT TOP (@Limite) k.Fecha,
+                    t.Referencia AS SKU, t.Nombre AS Articulo,
+                    tm.Nombre AS TipoMovimiento,
+                    CASE WHEN tm.Signo > 0 THEN CAST(k.Cantidad AS DECIMAL(18,2)) ELSE CAST(NULL AS DECIMAL(18,2)) END AS Entrada,
+                    CASE WHEN tm.Signo < 0 THEN CAST(ABS(k.Cantidad) AS DECIMAL(18,2)) ELSE CAST(NULL AS DECIMAL(18,2)) END AS Salida,
+                    CAST(k.CantidadSaldo AS DECIMAL(18,2)) AS Saldo,
+                    CAST(k.CostoUnitario AS DECIMAL(18,2)) AS CostoUnitario,
+                    ISNULL(k.ObservacionDetallada, '') AS Observacion,
+                    ISNULL(u.Nombres + ' ' + u.Apellidos, '') AS Usuario
+                FROM Kardex.KardexMovimientos k
+                JOIN Catalogo.Tarjetas t ON t.ArticuloID = k.ArticuloID
+                JOIN Kardex.TiposMovimientoKardex tm ON tm.TipoMovID = k.TipoMovID
+                LEFT JOIN Seguridad.Usuarios u ON u.UsuarioID = k.UsuarioID
+                WHERE k.Fecha BETWEEN @Desde AND @Hasta
+                    AND (@Filtro IS NULL OR t.Referencia = @Filtro OR t.Nombre LIKE '%' + @Filtro + '%')
+                ORDER BY k.Fecha DESC",
+
+            "rendimiento_insumos" => @"
+                SELECT TOP (@Limite)
+                    op.CodigoOP AS OP,
+                    pt.Nombre AS Producto,
+                    CAST(op.CantidadProgramada AS DECIMAL(18,2)) AS CantidadProgramada,
+                    CAST(ISNULL(op.CantidadProducidaReal, 0) AS DECIMAL(18,2)) AS CantidadProducida,
+                    ins.Nombre AS Insumo,
+                    CAST(c.CantidadTeorica AS DECIMAL(18,2)) AS CantidadTeorica,
+                    CAST(c.CantidadReal AS DECIMAL(18,2)) AS CantidadReal,
+                    CAST(c.CantidadReal - c.CantidadTeorica AS DECIMAL(18,2)) AS Desviacion,
+                    CAST(CASE WHEN c.CantidadTeorica > 0
+                         THEN (c.CantidadReal - c.CantidadTeorica) / c.CantidadTeorica * 100
+                         ELSE 0 END AS DECIMAL(18,2)) AS DesviacionPct
+                FROM Produccion.OrdenesProduccionConsumo c
+                JOIN Produccion.OrdenesProduccion op ON op.OrdenProduccionID = c.OrdenProduccionID
+                JOIN Catalogo.Tarjetas pt ON pt.ArticuloID = op.ProductoTerminadoID
+                JOIN Catalogo.Tarjetas ins ON ins.ArticuloID = c.ArticuloID
+                WHERE op.FechaCreacion BETWEEN @Desde AND @Hasta
+                ORDER BY op.CodigoOP, ins.Nombre",
+
             "stock_actual" => @"
                 SELECT TOP (@Limite) t.Referencia AS SKU, t.Nombre AS Articulo,
                     CAST(ISNULL(stk.Existencias, 0) AS DECIMAL(18,2)) AS Stock,
@@ -303,7 +373,8 @@ public class ReportesService : IReportesService
             _ => throw new ArgumentException($"Tipo de reporte no reconocido: {req.Tipo}")
         };
 
-        var rows = await con.QueryAsync(sql, new { Desde = desde, Hasta = hasta, Limite = limite });
+        var filtro = string.IsNullOrWhiteSpace(req.Filtro) ? null : req.Filtro.Trim();
+        var rows = await con.QueryAsync(sql, new { Desde = desde, Hasta = hasta, Limite = limite, Filtro = filtro });
         return rows.Select(r =>
         {
             var dict = new Dictionary<string, object?>();
@@ -317,53 +388,13 @@ public class ReportesService : IReportesService
     {
         var filas = (await EjecutarAsync(req)).ToList();
         var info  = _reportes.FirstOrDefault(r => r.Tipo == req.Tipo);
+        return ExportService.GenerarExcelReporte(info?.Nombre ?? req.Tipo, req.Desde, req.Hasta, filas);
+    }
 
-        using var wb = new XLWorkbook();
-        var ws = wb.Worksheets.Add(info?.Nombre ?? req.Tipo);
-
-        if (filas.Count == 0)
-        {
-            ws.Cell(1, 1).Value = "Sin datos para el período seleccionado.";
-        }
-        else
-        {
-            var headers = filas[0].Keys.ToList();
-            for (int c = 0; c < headers.Count; c++)
-            {
-                var cell = ws.Cell(1, c + 1);
-                cell.Value = headers[c];
-                cell.Style.Font.Bold = true;
-                cell.Style.Fill.BackgroundColor = XLColor.FromArgb(37, 99, 235);
-                cell.Style.Font.FontColor = XLColor.White;
-            }
-
-            for (int r = 0; r < filas.Count; r++)
-            {
-                var fila = filas[r];
-                for (int c = 0; c < headers.Count; c++)
-                {
-                    var val = fila[headers[c]];
-                    var cell = ws.Cell(r + 2, c + 1);
-                    switch (val)
-                    {
-                        case decimal d:   cell.Value = d; cell.Style.NumberFormat.Format = "#,##0.00"; break;
-                        case double dbl:  cell.Value = dbl; cell.Style.NumberFormat.Format = "#,##0.00"; break;
-                        case int i:       cell.Value = i; break;
-                        case long l:      cell.Value = l; break;
-                        case DateTime dt: cell.Value = dt; cell.Style.NumberFormat.Format = "yyyy-MM-dd"; break;
-                        case null:        cell.Value = ""; break;
-                        default:          cell.Value = val.ToString(); break;
-                    }
-                }
-                if (r % 2 == 1)
-                    ws.Row(r + 2).Style.Fill.BackgroundColor = XLColor.FromArgb(241, 245, 249);
-            }
-
-            ws.Columns().AdjustToContents();
-        }
-
-        using var ms = new MemoryStream();
-        wb.SaveAs(ms);
-        return ms.ToArray();
+    public async Task<byte[]> ExportarPdfAsync(ReporteRequest req, string empresa)
+    {
+        var filas = (await EjecutarAsync(req)).ToList();
+        var info  = _reportes.FirstOrDefault(r => r.Tipo == req.Tipo);
+        return ExportService.GenerarPdfReporte(empresa, info?.Nombre ?? req.Tipo, info?.Descripcion, req.Desde, req.Hasta, filas);
     }
 }

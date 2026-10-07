@@ -1,30 +1,35 @@
-﻿@* Components/Shared/PerfilMenu.razor
-   Mini-panel del avatar/nombre del Top Bar: cambiar nombre y foto de perfil
-   (el rol NO se puede tocar aqui, eso sigue siendo exclusivo de Usuarios). *@
+@* Components/Shared/PerfilMenu.razor
+   Mini-panel del avatar/nombre del Top Bar: cambiar nombre y foto de perfil. *@
 @inject NexoWeb.Common.Auth.AuthStateService AuthState
 @inject NexoWeb.Common.ApiClient.INexoApiClient ApiClient
 @inject ISnackbar Snackbar
 
-<MudMenu Class="nexo-topbar__user" PositionAtCursor="false" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
-    <ActivatorContent>
-        <div class="nexo-topbar__user-activator">
-            @if (AuthState.FotoPerfilDataUri is not null)
-            {
-                <img src="@AuthState.FotoPerfilDataUri" class="nexo-topbar__avatar nexo-topbar__avatar--img" alt="" />
-            }
-            else
-            {
-                <div class="nexo-topbar__avatar" aria-hidden="true">@Iniciales</div>
-            }
-            <div class="nexo-topbar__user-info">
-                <span class="nexo-topbar__user-name">@AuthState.NombreCompleto</span>
-                <span class="nexo-topbar__user-role">@AuthState.Rol</span>
-            </div>
-            <MudIcon Icon="@Icons.Material.Filled.KeyboardArrowDown" Class="nexo-topbar__chevron" />
+<div class="nexo-topbar__user nexo-perfil-wrapper">
+
+    @* Activador *@
+    <div class="nexo-topbar__user-activator" @onclick="TogglePanel">
+        @if (AuthState.FotoPerfilDataUri is not null)
+        {
+            <img src="@AuthState.FotoPerfilDataUri" class="nexo-topbar__avatar nexo-topbar__avatar--img" alt="" />
+        }
+        else
+        {
+            <div class="nexo-topbar__avatar" aria-hidden="true">@Iniciales</div>
+        }
+        <div class="nexo-topbar__user-info">
+            <span class="nexo-topbar__user-name">@AuthState.NombreCompleto</span>
+            <span class="nexo-topbar__user-role">@AuthState.Rol</span>
         </div>
-    </ActivatorContent>
-    <ChildContent>
-        <div class="nexo-perfil-panel">
+        <MudIcon Icon="@(_panelAbierto ? Icons.Material.Filled.KeyboardArrowUp : Icons.Material.Filled.KeyboardArrowDown)"
+                 Class="nexo-topbar__chevron" />
+    </div>
+
+    @* Overlay transparente para cerrar al clickar fuera *@
+    @if (_panelAbierto)
+    {
+        <div class="nexo-perfil-overlay" @onclick="CerrarPanel"></div>
+
+        <div class="nexo-perfil-panel" @onclick:stopPropagation="true">
             <div class="nexo-perfil-panel__avatar-row">
                 @if (AuthState.FotoPerfilDataUri is not null)
                 {
@@ -62,13 +67,15 @@
                 @(_procesando ? "Guardando..." : "Guardar cambios")
             </MudButton>
         </div>
-    </ChildContent>
-</MudMenu>
+    }
+
+</div>
 
 @code {
     private string _nombres = "";
     private string _apellidos = "";
     private bool _procesando;
+    private bool _panelAbierto;
 
     private string Iniciales
     {
@@ -88,6 +95,9 @@
         _apellidos = AuthState.Apellidos ?? "";
     }
 
+    private void TogglePanel() => _panelAbierto = !_panelAbierto;
+    private void CerrarPanel() => _panelAbierto = false;
+
     private async Task GuardarNombreAsync()
     {
         _procesando = true;
@@ -97,6 +107,7 @@
             await ApiClient.PutAsync<ActualizarPerfilRequest, PerfilActualizadoResponse>("api/auth/perfil", request);
             await AuthState.ActualizarNombreAsync(request.Nombres, request.Apellidos);
             Snackbar.Add("Nombre actualizado.", Severity.Success);
+            _panelAbierto = false;
         }
         catch (HttpRequestException ex)
         {

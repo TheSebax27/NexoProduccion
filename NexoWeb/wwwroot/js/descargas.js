@@ -33,6 +33,12 @@ window.nexoDescargarArchivo = (nombreArchivo, tipoContenido, base64) => {
 // Navega el navegador a una URL de descarga directa (el servidor envía Content-Disposition: attachment).
 window.nexoDescargarUrl = (url) => { window.location.href = url; };
 
+// Scroll del chat al fondo
+window.nexoChatScroll = () => {
+    const el = document.getElementById('nexo-chat-scroll');
+    if (el) el.scrollTop = el.scrollHeight;
+};
+
 // Version legacy (stream) — mantenida para compatibilidad con otras pantallas.
 window.nexoDescargarArchivoStream = async (nombreArchivo, tipoContenido, streamRef) => {
     const arrayBuffer = await streamRef.arrayBuffer();

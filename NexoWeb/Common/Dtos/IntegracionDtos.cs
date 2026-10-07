@@ -33,7 +33,8 @@ public record EstadoIntegracionResponse(
     int EventosProcesadosHoy,
     int VentasImportadasHoy,
     int EventosConError,
-    int ArticulosFaltantesVisions = 0
+    int ArticulosFaltantesVisions = 0,
+    bool SyncPausada = false
 )
 {
     public bool HayActualizacion =>

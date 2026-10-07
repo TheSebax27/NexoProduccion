@@ -63,4 +63,11 @@ public interface INexoApiClient
 
     // Solicitar fan-out de catalogo completo al iniciar (genera SINCRONIZAR_ARTICULO para articulos faltantes)
     Task SolicitarCatalogoCompletoAsync(CancellationToken ct);
+
+    // Notifica a NEXO que las tablas de dedup de Visions ya fueron limpiadas
+    Task ResetPurgaVisionsAsync(CancellationToken ct);
+
+    // Reproceso de datos maestros
+    Task ActualizarProgresoReprocesoAsync(int procesados, int totalEstimado, string estado, CancellationToken ct);
+    Task ResetBanderasReprocesoAsync(CancellationToken ct);
 }

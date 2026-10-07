@@ -655,6 +655,21 @@ public class CrmService : ICrmService
                   WHERE LeadID = @LeadId",
                 new { ClienteId = clienteId, LeadId = leadId }, transaction);
 
+            // Copiar notas del lead a la bitacora del cliente nuevo.
+            await connection.ExecuteAsync(@"
+                INSERT INTO Crm.Interacciones (ClienteID, Tipo, Notas, UsuarioID, Fecha)
+                SELECT @ClienteId, ISNULL(Tipo, 'Nota'), LEFT(Texto, 1000), UsuarioID, Fecha
+                FROM Crm.NotasLead
+                WHERE LeadID = @LeadId
+                  AND Texto IS NOT NULL AND LTRIM(RTRIM(Texto)) <> ''",
+                new { ClienteId = clienteId, LeadId = leadId }, transaction);
+
+            // Interaccion que registra la conversion misma.
+            await connection.ExecuteAsync(@"
+                INSERT INTO Crm.Interacciones (ClienteID, Tipo, Notas, UsuarioID)
+                VALUES (@ClienteId, 'Nota', 'Convertido desde lead.', NULL)",
+                new { ClienteId = clienteId }, transaction);
+
             transaction.Commit();
             return clienteId;
         }

@@ -103,7 +103,7 @@
                Label="Filtrar por etapa" Style="max-width:200px"
                Items="@(_etapasFlujo.Select(e => new AppSelectItem<string?>(e.Etiqueta, e.Clave)))" />
     <AppSelect TValue="int?" Value="_filtroResponsableId" ValueChanged="OnFiltroResponsableCambiadoAsync"
-               Label="Responsable" Style="max-width:200px"
+               Label="Responsable" Placeholder="Todos" Style="max-width:200px"
                Items="@(_empleados.Select(emp => new AppSelectItem<int?>($"{emp.Nombres} {emp.Apellidos}", (int?)emp.EmpleadoID)))" />
     <MudTooltip Text="Mostrar solo ítems con cierre vencido o lead sin actividad >30 días">
         <MudChip T="string" Color="@(_soloVencidos ? Color.Error : Color.Default)"

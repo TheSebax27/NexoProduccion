@@ -92,6 +92,21 @@ public interface IIntegracionService
 
     // Catalogo completo NEXO → Visions: genera EventosSalientes para articulos que faltan en este CC
     Task SolicitarSyncCatalogoCompletoAsync(int centroCostoId);
+
+    // Pausa / reanuda sync de Visions para un agente
+    Task SetSyncPausadaAsync(int agenteSyncId, bool pausada);
+
+    // Purga datos de prueba: borra EventosEntrantes y resetea stock a 0 (uso pre-go-live)
+    Task<int> PurgarVentasTestAsync(int agenteSyncId);
+
+    // Llamado por el agente tras limpiar NEXO_VentasExportadas/NEXO_EntradasExportadas en Visions
+    Task ResetPurgaVisionsAsync(int centroCostoId);
+
+    // Reproceso de datos maestros
+    Task SolicitarReprocesoAsync(int agenteSyncId, string tipo);
+    Task<EstadoReprocesoDto?> ObtenerEstadoReprocesoAsync(int agenteSyncId);
+    Task ActualizarProgresoReprocesoAsync(int centroCostoId, int procesados, int totalEstimado, string estado);
+    Task ResetBanderasReprocesoAsync(int centroCostoId);
 }
 
 public class IntegracionService : IIntegracionService
@@ -278,7 +293,7 @@ public class IntegracionService : IIntegracionService
                     new { Codigo = r.TipoProductoCodigo }) ?? tipoId.Value)
                 : tipoId.Value;
 
-            await connection.ExecuteAsync(@"
+            var insertadoSync = await connection.ExecuteAsync(@"
                 IF NOT EXISTS (SELECT 1 FROM Catalogo.Tarjetas WHERE Referencia = @Referencia)
                 INSERT INTO Catalogo.Tarjetas
                     (Referencia, Nombre, TipoArticuloID, PPublico, Costo,
@@ -320,7 +335,16 @@ public class IntegracionService : IIntegracionService
                     IvaDescripcion2    = r.IvaDescripcion2
                 });
 
-            _logger.LogInformation("Articulo {Codigo} auto-creado en NEXO desde Visions", r.CodigoArticuloVisions);
+            if (insertadoSync > 0)
+            {
+                _logger.LogInformation("Articulo {Codigo} auto-creado en NEXO desde Visions", r.CodigoArticuloVisions);
+                var artIdHist = await connection.ExecuteScalarAsync<int?>(
+                    "SELECT ArticuloID FROM Catalogo.Tarjetas WHERE Referencia = @Ref",
+                    new { Ref = r.CodigoArticuloVisions });
+                if (artIdHist.HasValue)
+                    await RegistrarPreciosInicialesAsync(connection, artIdHist.Value,
+                        r.PrecioArticuloVisions, r.CostoArticuloVisions, r.PBodega, r.PCredito);
+            }
 
             // Crear mapeo y resolver pendiente para que no siga apareciendo en la UI.
             var articuloId = await connection.ExecuteScalarAsync<int?>(
@@ -556,7 +580,12 @@ public class IntegracionService : IIntegracionService
                    cc.PrefijosDocumentoVentaVisions AS PrefijosDocumentoVenta,
                    ISNULL(a.IntervalMinutes, 5) AS IntervalMinutes,
                    a.FechaInicioSyncVentas,
-                   ISNULL(a.SincAntsaActivo, 0) AS SincAntsaActivo
+                   ISNULL(a.SincAntsaActivo, 0) AS SincAntsaActivo,
+                   ISNULL(a.SyncPausada, 0) AS SyncPausada,
+                   ISNULL(a.PurgaVisionsRequerida, 0) AS PurgaVisionsRequerida,
+                   ISNULL(a.ReprocesarArticulos, 0) AS ReprocesarArticulos,
+                   ISNULL(a.ReprocesarClientes, 0) AS ReprocesarClientes,
+                   ISNULL(a.ReprocesarProveedores, 0) AS ReprocesarProveedores
             FROM Organizacion.CentrosCosto cc
             LEFT JOIN Integracion.AgentesSync a
                    ON a.CentroCostoID = cc.CentroCostoID AND a.Activo = 1
@@ -790,17 +819,22 @@ public class IntegracionService : IIntegracionService
 
     public async Task<IEnumerable<EstadoIntegracionResponse>> ObtenerEstadoIntegracionAsync()
     {
+        const string cacheKey = "integracion_estado_v1";
+        if (_cache.TryGetValue(cacheKey, out IEnumerable<EstadoIntegracionResponse>? cachedEstado) && cachedEstado is not null)
+            return cachedEstado;
+
         using var connection = _db.CreateConnection();
         var hoy = DateTime.UtcNow.Date;
 
         var rows = await connection.QueryAsync<(
             int AgenteSyncID, string Descripcion, int CentroCostoID, string NombreCentroCosto,
             bool Activo, DateTime? UltimoLatido, string? VersionAgente,
-            int Pendientes, int ProcesadosHoy, int VentasHoy, int ConError, int ArticulosFaltantes)>(@"
+            int Pendientes, int ProcesadosHoy, int VentasHoy, int ConError, int ArticulosFaltantes, bool SyncPausada)>(@"
             SELECT
                 a.AgenteSyncID, a.Descripcion, a.CentroCostoID, cc.Nombre AS NombreCentroCosto,
                 a.Activo, a.UltimoLatido, a.VersionAgente,
-                sal.Pendientes, sal.ProcesadosHoy, ent.VentasHoy, sal.ConError, falt.ArticulosFaltantes
+                sal.Pendientes, sal.ProcesadosHoy, ent.VentasHoy, sal.ConError, falt.ArticulosFaltantes,
+                ISNULL(a.SyncPausada, 0) AS SyncPausada
             FROM Integracion.AgentesSync a
             JOIN Organizacion.CentrosCosto cc ON cc.CentroCostoID = a.CentroCostoID
             CROSS APPLY (
@@ -830,10 +864,14 @@ public class IntegracionService : IIntegracionService
             new { Hoy = hoy });
 
         var versionActual = _config.GetValue<string>("Sync:AgentVersion") ?? "1.0.0";
-        return rows.Select(r => new EstadoIntegracionResponse(
+        var resultado = rows.Select(r => new EstadoIntegracionResponse(
             r.AgenteSyncID, r.Descripcion, r.CentroCostoID, r.NombreCentroCosto,
             r.Activo, r.UltimoLatido, r.VersionAgente, versionActual,
-            r.Pendientes, r.ProcesadosHoy, r.VentasHoy, r.ConError, r.ArticulosFaltantes));
+            r.Pendientes, r.ProcesadosHoy, r.VentasHoy, r.ConError, r.ArticulosFaltantes,
+            SyncPausada: r.SyncPausada)).ToList();
+
+        _cache.Set(cacheKey, (IEnumerable<EstadoIntegracionResponse>)resultado, TimeSpan.FromSeconds(30));
+        return resultado;
     }
 
     public async Task<IEnumerable<ProgresoSyncResponse>> ObtenerProgresoSyncAsync()
@@ -1493,7 +1531,7 @@ public class IntegracionService : IIntegracionService
                     "IF NOT EXISTS (SELECT 1 FROM Catalogo.Presentacion WHERE Codigo = @Codigo) INSERT INTO Catalogo.Presentacion (Codigo, Presentacion) VALUES (@Codigo, @Codigo)",
                     new { Codigo = r.PresentacionCodigo });
 
-            await connection.ExecuteAsync(@"
+            var insertadoActualizar = await connection.ExecuteAsync(@"
                 IF NOT EXISTS (SELECT 1 FROM Catalogo.Tarjetas WHERE Referencia = @Referencia)
                 INSERT INTO Catalogo.Tarjetas
                     (Referencia, Nombre, TipoArticuloID, PPublico, Costo,
@@ -1537,6 +1575,10 @@ public class IntegracionService : IIntegracionService
             articuloId = await connection.ExecuteScalarAsync<int?>(
                 "SELECT ArticuloID FROM Catalogo.Tarjetas WHERE Referencia = @Referencia",
                 new { Referencia = r.ReferenciaVisions });
+
+            if (insertadoActualizar > 0 && articuloId.HasValue)
+                await RegistrarPreciosInicialesAsync(connection, articuloId.Value,
+                    r.PPublico, r.Costo, r.PBodega > 0 ? r.PBodega : null, r.PCredito > 0 ? r.PCredito : null);
             if (articuloId is null) return;
 
             await connection.ExecuteAsync(@"
@@ -2114,6 +2156,112 @@ public class IntegracionService : IIntegracionService
             throw new KeyNotFoundException($"No existe el agente {agenteSyncId}.");
     }
 
+    public async Task SetSyncPausadaAsync(int agenteSyncId, bool pausada)
+    {
+        using var connection = _db.CreateConnection();
+        var filas = await connection.ExecuteAsync(
+            "UPDATE Integracion.AgentesSync SET SyncPausada = @Pausada WHERE AgenteSyncID = @AgenteSyncId",
+            new { Pausada = pausada, AgenteSyncId = agenteSyncId });
+        if (filas == 0)
+            throw new KeyNotFoundException($"No existe el agente {agenteSyncId}.");
+    }
+
+    public async Task<int> PurgarVentasTestAsync(int agenteSyncId)
+    {
+        using var connection = _db.CreateConnection();
+        var centroCostoId = await connection.ExecuteScalarAsync<int?>(
+            "SELECT CentroCostoID FROM Integracion.AgentesSync WHERE AgenteSyncID = @AgenteSyncId",
+            new { AgenteSyncId = agenteSyncId });
+        if (centroCostoId is null)
+            throw new KeyNotFoundException($"No existe el agente {agenteSyncId}.");
+
+        // Marcar para que el agente limpie las tablas de dedup en Visions en el próximo ciclo.
+        await connection.ExecuteAsync(
+            "UPDATE Integracion.AgentesSync SET PurgaVisionsRequerida = 1 WHERE AgenteSyncID = @AgenteSyncId",
+            new { AgenteSyncId = agenteSyncId });
+
+        // Purgar en NEXO: EventosEntrantes + resetear stock a 0.
+        var result = await connection.QuerySingleAsync<int>(
+            "EXEC Integracion.sp_PurgarVentasTestVisions @CentroCostoID",
+            new { CentroCostoID = centroCostoId.Value });
+
+        return result;
+    }
+
+    public async Task ResetPurgaVisionsAsync(int centroCostoId)
+    {
+        using var connection = _db.CreateConnection();
+        await connection.ExecuteAsync(
+            "UPDATE Integracion.AgentesSync SET PurgaVisionsRequerida = 0 WHERE CentroCostoID = @CcId AND Activo = 1",
+            new { CcId = centroCostoId });
+    }
+
+    public async Task SolicitarReprocesoAsync(int agenteSyncId, string tipo)
+    {
+        using var connection = _db.CreateConnection();
+        var centroCostoId = await connection.ExecuteScalarAsync<int?>(
+            "SELECT CentroCostoID FROM Integracion.AgentesSync WHERE AgenteSyncID = @Id",
+            new { Id = agenteSyncId });
+        if (centroCostoId is null)
+            throw new KeyNotFoundException($"No existe el agente {agenteSyncId}.");
+
+        var reprocesarArticulos   = tipo is "Articulos"   or "Todo";
+        var reprocesarClientes    = tipo is "Clientes"    or "Todo";
+        var reprocesarProveedores = tipo is "Proveedores" or "Todo";
+
+        await connection.ExecuteAsync(@"
+            UPDATE Integracion.AgentesSync
+            SET ReprocesarArticulos   = @RA,
+                ReprocesarClientes    = @RC,
+                ReprocesarProveedores = @RP
+            WHERE AgenteSyncID = @Id",
+            new { RA = reprocesarArticulos, RC = reprocesarClientes, RP = reprocesarProveedores, Id = agenteSyncId });
+
+        await connection.ExecuteAsync(@"
+            MERGE Integracion.EstadoReproceso AS d
+            USING (SELECT @CC AS CentroCostoID) AS s ON d.CentroCostoID = s.CentroCostoID
+            WHEN MATCHED THEN UPDATE SET
+                TipoReproceso = @Tipo, Estado = 'EnProceso', TotalEstimado = NULL,
+                Procesados = 0, FechaInicio = GETDATE(), FechaFin = NULL, Mensaje = NULL
+            WHEN NOT MATCHED THEN INSERT
+                (CentroCostoID, TipoReproceso, Estado, Procesados, FechaInicio)
+                VALUES (@CC, @Tipo, 'EnProceso', 0, GETDATE());",
+            new { CC = centroCostoId.Value, Tipo = tipo });
+    }
+
+    public async Task<EstadoReprocesoDto?> ObtenerEstadoReprocesoAsync(int agenteSyncId)
+    {
+        using var connection = _db.CreateConnection();
+        return await connection.QuerySingleOrDefaultAsync<EstadoReprocesoDto>(@"
+            SELECT er.TipoReproceso, er.Estado, er.TotalEstimado, er.Procesados,
+                   er.FechaInicio, er.FechaFin, er.Mensaje
+            FROM Integracion.EstadoReproceso er
+            JOIN Integracion.AgentesSync a ON a.CentroCostoID = er.CentroCostoID
+            WHERE a.AgenteSyncID = @Id",
+            new { Id = agenteSyncId });
+    }
+
+    public async Task ActualizarProgresoReprocesoAsync(int centroCostoId, int procesados, int totalEstimado, string estado)
+    {
+        using var connection = _db.CreateConnection();
+        await connection.ExecuteAsync(@"
+            UPDATE Integracion.EstadoReproceso
+            SET Procesados = @P, TotalEstimado = @T, Estado = @E,
+                FechaFin = CASE WHEN @E IN ('Completado','Error') THEN GETDATE() ELSE NULL END
+            WHERE CentroCostoID = @CC",
+            new { P = procesados, T = totalEstimado, E = estado, CC = centroCostoId });
+    }
+
+    public async Task ResetBanderasReprocesoAsync(int centroCostoId)
+    {
+        using var connection = _db.CreateConnection();
+        await connection.ExecuteAsync(@"
+            UPDATE Integracion.AgentesSync
+            SET ReprocesarArticulos = 0, ReprocesarClientes = 0, ReprocesarProveedores = 0
+            WHERE CentroCostoID = @CC AND Activo = 1",
+            new { CC = centroCostoId });
+    }
+
     public async Task SolicitarSyncCatalogoCompletoAsync(int centroCostoId)
     {
         using var connection = _db.CreateConnection();
@@ -2155,5 +2303,28 @@ public class IntegracionService : IIntegracionService
         _logger.LogInformation(
             "SolicitarSyncCatalogoCompleto CC {CC}: {N} eventos SINCRONIZAR_ARTICULO generados.",
             centroCostoId, insertados);
+    }
+
+    private static async Task RegistrarPreciosInicialesAsync(
+        System.Data.IDbConnection connection,
+        int articuloId,
+        decimal? pPublico, decimal? costo, decimal? pBodega, decimal? pCredito)
+    {
+        var precios = new (string Campo, decimal? Valor)[]
+        {
+            ("PPublico", pPublico),
+            ("Costo",    costo),
+            ("PBodega",  pBodega),
+            ("PCredito", pCredito),
+        };
+        foreach (var (campo, valor) in precios)
+        {
+            if ((valor ?? 0m) == 0m) continue;
+            await connection.ExecuteAsync(
+                @"INSERT INTO Auditoria.HistorialPrecios
+                    (ArticuloID, UsuarioID, NombreUsuario, Campo, ValorAnterior, ValorNuevo)
+                  VALUES (@ArticuloID, 0, 'Visions', @Campo, NULL, @Valor)",
+                new { ArticuloID = articuloId, Campo = campo, Valor = valor });
+        }
     }
 }

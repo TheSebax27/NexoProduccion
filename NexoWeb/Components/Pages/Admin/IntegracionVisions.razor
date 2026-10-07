@@ -65,12 +65,21 @@
                         </div>
                         <div class="d-flex align-center gap-2 flex-wrap">
                             <MudChip T="string" Color="@estado.Color" Size="Size.Medium"
-                                     Style="font-weight:600; min-width:110px; justify-content:center;">
+                                     Style="@($"font-weight:600; min-width:110px; justify-content:center;{(estado.Color != Color.Success ? " cursor:pointer;" : "")}")"
+                                     OnClick="@(async () => { if (estado.Color != Color.Success) await MostrarMotivoAsync(ag); })">
                                 @if (estado.Color == Color.Success) { <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Size="Size.Small" Class="mr-1" /> }
                                 else if (estado.Color == Color.Error) { <MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Size="Size.Small" Class="mr-1" /> }
                                 else { <MudIcon Icon="@Icons.Material.Filled.Warning" Size="Size.Small" Class="mr-1" /> }
                                 @estado.Texto
                             </MudChip>
+                            @if (_reprocesoActivo.GetValueOrDefault(ag.AgenteSyncID))
+                            {
+                                <MudChip T="string" Color="Color.Info" Size="Size.Small"
+                                         Style="font-weight:600; cursor:default;"
+                                         Icon="@Icons.Material.Outlined.Sync">
+                                    Reprocesando @(_tipoReprocesoSolicitado.GetValueOrDefault(ag.AgenteSyncID, "…"))…
+                                </MudChip>
+                            }
                             @if (ag.HayActualizacion)
                             {
                                 <MudTooltip Text="@($"v{ag.VersionAgente} instalada — v{ag.VersionDisponible} disponible")">
@@ -81,6 +90,13 @@
                                     </MudButton>
                                 </MudTooltip>
                             }
+                            <MudTooltip Text="@(ag.SyncPausada ? "Reanudar sincronización" : "Pausar sincronización (el servicio sigue corriendo)")">
+                                <MudIconButton Icon="@(ag.SyncPausada ? Icons.Material.Outlined.PlayArrow : Icons.Material.Outlined.Pause)"
+                                               Size="Size.Small"
+                                               Style="@(ag.SyncPausada ? "color:var(--mud-palette-warning);" : "color:rgba(255,255,255,0.85);")"
+                                               Disabled="@_pausando.Contains(ag.AgenteSyncID)"
+                                               OnClick="@(() => ToggleSyncPausadaAsync(ag.AgenteSyncID, ag.SyncPausada))" />
+                            </MudTooltip>
                             <MudIconButton Icon="@Icons.Material.Outlined.Settings" Size="Size.Small"
                                            Style="color:white;" Title="Configurar agente"
                                            OnClick="@(() => AbrirConfigAsync(ag.AgenteSyncID))" />
@@ -90,6 +106,11 @@
                             <MudIconButton Icon="@Icons.Material.Outlined.SyncAlt" Size="Size.Small"
                                            Style="color:rgba(255,255,255,0.85);" Title="Reprocesar entradas Visions→NEXO pendientes"
                                            OnClick="@(() => ReprocesarEntrantesAsync(ag.AgenteSyncID))" />
+                            <MudTooltip Text="Borrar datos de prueba: elimina eventos de Visions y resetea inventario a 0">
+                                <MudIconButton Icon="@Icons.Material.Outlined.LayersClear" Size="Size.Small"
+                                               Style="color:rgba(255,200,100,0.85);" Title="Purgar datos de prueba"
+                                               OnClick="@(() => PurgarVentasTestAsync(ag.AgenteSyncID))" />
+                            </MudTooltip>
                             <MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small"
                                            Style="color:rgba(255,255,255,0.7);" Title="Eliminar agente"
                                            OnClick="@(() => EliminarAgenteAsync(ag.AgenteSyncID))" />
@@ -182,6 +203,124 @@
                                 Solicitud enviada — el agente recibirá los artículos en el próximo ciclo de sincronización.
                             </MudAlert>
                         }
+
+                        <!-- ── Reproceso de datos maestros ── -->
+                        <div class="mt-3">
+                            <MudExpansionPanels Elevation="0">
+                                <MudExpansionPanel Text="Reprocesar datos maestros" Icon="@Icons.Material.Outlined.Refresh"
+                                                   Class="nexo-reproceso-panel">
+                                    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+                                        Fuerza que el agente vuelva a leer todos los artículos, clientes o proveedores
+                                        desde Visions y actualice NEXO. <strong>No afecta inventarios ni recetas.</strong>
+                                    </MudText>
+                                    <div class="d-flex gap-2 flex-wrap mb-3">
+                                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                                                   StartIcon="@Icons.Material.Outlined.Inventory2"
+                                                   Disabled="@(_reprocesoActivo.GetValueOrDefault(ag.AgenteSyncID))"
+                                                   OnClick="@(() => SolicitarReprocesoAsync(ag.AgenteSyncID, ag.CentroCostoID, "Artículos", "Articulos"))">
+                                            Solo artículos
+                                        </MudButton>
+                                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                                                   StartIcon="@Icons.Material.Outlined.People"
+                                                   Disabled="@(_reprocesoActivo.GetValueOrDefault(ag.AgenteSyncID))"
+                                                   OnClick="@(() => SolicitarReprocesoAsync(ag.AgenteSyncID, ag.CentroCostoID, "Clientes", "Clientes"))">
+                                            Solo clientes
+                                        </MudButton>
+                                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                                                   StartIcon="@Icons.Material.Outlined.LocalShipping"
+                                                   Disabled="@(_reprocesoActivo.GetValueOrDefault(ag.AgenteSyncID))"
+                                                   OnClick="@(() => SolicitarReprocesoAsync(ag.AgenteSyncID, ag.CentroCostoID, "Proveedores", "Proveedores"))">
+                                            Solo proveedores
+                                        </MudButton>
+                                        <MudButton Variant="Variant.Filled" Color="Color.Warning" Size="Size.Small"
+                                                   StartIcon="@Icons.Material.Outlined.AllInclusive"
+                                                   Disabled="@(_reprocesoActivo.GetValueOrDefault(ag.AgenteSyncID))"
+                                                   OnClick="@(() => SolicitarReprocesoAsync(ag.AgenteSyncID, ag.CentroCostoID, "Todo", "Todo"))">
+                                            Reprocesar todo
+                                        </MudButton>
+                                    </div>
+                                    @{
+                                        var prog = _progresoReproceso.GetValueOrDefault(ag.AgenteSyncID);
+                                        var tipoSolicitado = _tipoReprocesoSolicitado.GetValueOrDefault(ag.AgenteSyncID, "");
+                                    }
+                                    @if (_reprocesoActivo.GetValueOrDefault(ag.AgenteSyncID) || prog?.Estado == "Completado" || prog?.Estado == "Error")
+                                    {
+                                        @if (tipoSolicitado == "Todo")
+                                        {
+                                            // Mostrar 3 fases en tiempo real
+                                            var fasesOrden = new[] { "Articulos", "Clientes", "Proveedores" };
+                                            var fasesLabel = new[] { "Artículos", "Clientes", "Proveedores" };
+                                            var faseActual = prog?.TipoReproceso ?? "Articulos";
+                                            var idxActual  = prog?.Estado == "Completado" ? 3
+                                                           : Array.IndexOf(fasesOrden, faseActual);
+                                            if (idxActual < 0) idxActual = 0;
+                                            <div style="margin-top:8px;">
+                                            @for (int fi = 0; fi < 3; fi++)
+                                            {
+                                                var idx    = fi;
+                                                var done   = idx < idxActual || prog?.Estado == "Completado";
+                                                var active = idx == idxActual && prog?.Estado != "Completado" && prog?.Estado != "Error";
+                                                var pctF   = active && (prog?.TotalEstimado ?? 0) > 0
+                                                           ? (double)prog!.Procesados / prog.TotalEstimado!.Value * 100
+                                                           : (done ? 100 : 0);
+                                                var colorF = done   ? Color.Success
+                                                           : active ? Color.Primary
+                                                                    : Color.Default;
+                                                <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
+                                                    <MudIcon Icon="@(done ? Icons.Material.Filled.CheckCircle : active ? Icons.Material.Filled.RadioButtonUnchecked : Icons.Material.Outlined.RadioButtonUnchecked)"
+                                                             Color="@colorF" Size="Size.Small" Style="flex-shrink:0;" />
+                                                    <div style="flex:1;">
+                                                        <MudText Typo="Typo.caption" Style="@($"font-weight:{(active ? "700" : "400")}; display:block;")">
+                                                            @fasesLabel[idx]
+                                                            @if (active)
+                                                            {
+                                                                <span style="color:var(--mud-palette-text-secondary); font-weight:400;">
+                                                                    — @(prog?.Procesados ?? 0) / @(prog?.TotalEstimado?.ToString() ?? "?")
+                                                                </span>
+                                                            }
+                                                        </MudText>
+                                                        @if (active || done)
+                                                        {
+                                                            <MudProgressLinear Value="@pctF" Color="@colorF" Rounded="true" Size="Size.Small" />
+                                                        }
+                                                    </div>
+                                                </div>
+                                            }
+                                            @if (prog?.Estado == "Error")
+                                            {
+                                                <MudText Typo="Typo.caption" Style="color:var(--mud-palette-error); margin-top:4px; display:block;">✗ Error: @prog.Mensaje</MudText>
+                                            }
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            var pct = (prog?.TotalEstimado ?? 0) > 0
+                                                ? (double)(prog!.Procesados) / prog.TotalEstimado!.Value * 100
+                                                : (prog?.Estado == "Completado" ? 100 : 0);
+                                            var color = prog?.Estado == "Completado" ? Color.Success
+                                                      : prog?.Estado == "Error"      ? Color.Error
+                                                      : Color.Primary;
+                                            <MudText Typo="Typo.caption" Class="mb-1" Style="margin-top:8px; display:block;">
+                                                <strong>@(prog?.TipoReproceso ?? "…")</strong> —
+                                                @if (prog?.Estado == "Completado")
+                                                {
+                                                    <span style="color:var(--mud-palette-success)">✓ Completado (@(prog.Procesados) registros)</span>
+                                                }
+                                                else if (prog?.Estado == "Error")
+                                                {
+                                                    <span style="color:var(--mud-palette-error)">✗ Error: @prog.Mensaje</span>
+                                                }
+                                                else
+                                                {
+                                                    <span>@(prog?.Procesados ?? 0) / @(prog?.TotalEstimado?.ToString() ?? "?") — esperando agente…</span>
+                                                }
+                                            </MudText>
+                                            <MudProgressLinear Value="@pct" Color="@color" Rounded="true" Size="Size.Small" />
+                                        }
+                                    }
+                                </MudExpansionPanel>
+                            </MudExpansionPanels>
+                        </div>
 
                         <!-- ── Actividad / historial ── -->
                         <div class="mt-3">
@@ -954,6 +1093,17 @@
     private HashSet<int> _sincronizandoCatalogo = new();
     private HashSet<int> _descartadosCatalogo   = new();
 
+    // ── Pausa y purga de datos de prueba ─────────────────────────────────────
+    private HashSet<int> _pausando = new();
+    private HashSet<int> _purgando = new();
+
+    // ── Reproceso de datos maestros ──────────────────────────────────────────
+    private Dictionary<int, bool> _reprocesoActivo = new();                        // key = AgenteSyncID
+    private Dictionary<int, EstadoReprocesoDto?> _progresoReproceso = new();
+    private Dictionary<int, string> _tipoReprocesoSolicitado = new();              // "Articulos"|"Clientes"|"Proveedores"|"Todo"
+    private System.Timers.Timer? _timerReproceso;
+    private CancellationTokenSource _reprocesoPollingCts = new();
+
     // ── Crear agente ─────────────────────────────────────────────────────
     private int? _nuevoCcId;
     private string _nuevaDescripcion = string.Empty;
@@ -966,6 +1116,7 @@
     {
         await Task.WhenAll(CargarEstadoAsync(), CargarCatalogoAsync(), CargarProgresoAsync(), CargarSaludAsync());
         await CargarPendientesAsync();
+        await RestaurarPollingReprocesoAsync();
         _timer = new System.Timers.Timer(30_000);
         _timer.Elapsed += async (_, _) =>
         {
@@ -973,6 +1124,26 @@
             await InvokeAsync(StateHasChanged);
         };
         _timer.Start();
+    }
+
+    private async Task RestaurarPollingReprocesoAsync()
+    {
+        foreach (var ag in _agentes)
+        {
+            try
+            {
+                var estado = await ApiClient.GetAsync<EstadoReprocesoDto?>($"api/integracion/agentes/{ag.AgenteSyncID}/estado-reproceso");
+                if (estado?.Estado == "EnProceso")
+                {
+                    _reprocesoActivo[ag.AgenteSyncID] = true;
+                    _progresoReproceso[ag.AgenteSyncID] = estado;
+                    if (!_tipoReprocesoSolicitado.ContainsKey(ag.AgenteSyncID))
+                        _tipoReprocesoSolicitado[ag.AgenteSyncID] = estado.TipoReproceso;
+                    IniciarPollingReproceso(ag.AgenteSyncID);
+                }
+            }
+            catch { /* silencioso */ }
+        }
     }
 
     private async Task CargarProgresoAsync()
@@ -1310,7 +1481,19 @@
             Snackbar.Add("Reprocesando entradas Visions→NEXO...", Severity.Info);
             var data = await ApiClient.PostAsync<object, ReintentarPendientesResponse>(
                 $"api/integracion/agentes/{agenteSyncId}/reprocesar-entrantes", new object());
-            Snackbar.Add(data?.Mensaje ?? "Reproceso completado.", data?.Count > 0 ? Severity.Success : Severity.Info);
+            if (data?.Count > 0)
+            {
+                Snackbar.Add(data.Mensaje ?? "Reproceso completado.", Severity.Success);
+            }
+            else
+            {
+                var ag = _agentes.FirstOrDefault(a => a.AgenteSyncID == agenteSyncId);
+                var salPendientes = ag?.EventosPendientes ?? 0;
+                var msg = salPendientes > 0
+                    ? $"No hay ventas de Visions pendientes de importar a NEXO. Los {salPendientes} eventos \"pendientes\" que ves son salientes (NEXO→Visions) que el agente ya está procesando automáticamente."
+                    : "No hay ventas de Visions pendientes de importar a NEXO.";
+                Snackbar.Add(msg, Severity.Info);
+            }
             _agentes = await ApiClient.GetAsync<List<EstadoIntegracionResponse>>("api/integracion/estado") ?? new();
             StateHasChanged();
         }
@@ -1383,11 +1566,100 @@
     private (Color Color, string Texto) EstadoAgente(EstadoIntegracionResponse ag)
     {
         if (!ag.Activo) return (Color.Default, "Desactivado");
+        if (ag.SyncPausada) return (Color.Warning, "Pausado");
         if (!ag.UltimoLatido.HasValue) return (Color.Warning, "Sin conexión");
         var hace = DateTime.UtcNow - ag.UltimoLatido.Value;
-        if (hace.TotalMinutes < 10) return (Color.Success, "Conectado");
-        if (hace.TotalMinutes < 30) return (Color.Warning, "Alerta");
-        return (Color.Error, "Sin respuesta");
+        if (hace.TotalMinutes >= 30) return (Color.Error, "Sin respuesta");
+        if (hace.TotalMinutes >= 10) return (Color.Warning, "Alerta");
+        if (ag.EventosConError > 0) return (Color.Warning, "Con errores");
+        return (Color.Success, "Conectado");
+    }
+
+    private string MotivoAlerta(EstadoIntegracionResponse ag)
+    {
+        if (!ag.Activo)
+            return "El agente está marcado como inactivo en la configuración. Actívalo desde Configurar Agente.";
+        if (ag.SyncPausada)
+            return "La sincronización fue pausada manualmente. El servicio sigue corriendo pero no procesa ni envía eventos. Usa el botón ▶ para reanudar.";
+        if (!ag.UltimoLatido.HasValue)
+            return "El agente nunca ha enviado un latido. Verifica que el servicio NexoSyncAgent esté instalado y corriendo en el servidor de Visions.";
+
+        var motivos = new System.Text.StringBuilder();
+        var hace = DateTime.UtcNow - ag.UltimoLatido.Value;
+        var horaLocal = ag.UltimoLatido.Value.ToLocalTime().ToString("HH:mm:ss");
+
+        if (hace.TotalMinutes >= 30)
+            motivos.AppendLine($"⚠ Sin latido hace {(int)hace.TotalHours}h {hace.Minutes}min (último a las {horaLocal}). El servicio NexoSyncAgent probablemente se detuvo — reinícialo en el servidor de Visions.");
+        else if (hace.TotalMinutes >= 10)
+            motivos.AppendLine($"⚠ Sin latido hace {(int)hace.TotalMinutes} min (último a las {horaLocal}). El agente puede estar colgado — si sigue activo en el servidor, reinícialo.");
+
+        if (ag.EventosConError > 0)
+            motivos.AppendLine($"⚠ {ag.EventosConError} evento(s) saliente(s) con error. Usa el botón Reintentar (↺) para volver a intentarlos.");
+
+        if (ag.ArticulosFaltantesVisions > 0)
+            motivos.AppendLine($"ℹ {ag.ArticulosFaltantesVisions} artículo(s) de otros centros Visions no están en este. Usa \"Sí, Sincronizar\" para agregarlos.");
+
+        var texto = motivos.ToString().Trim();
+        return texto.Length > 0 ? texto : "El agente funciona correctamente.";
+    }
+
+    private async Task MostrarMotivoAsync(EstadoIntegracionResponse ag)
+    {
+        var estado = EstadoAgente(ag);
+        await DialogService.ShowMessageBox(
+            $"Estado del agente: {estado.Texto}",
+            MotivoAlerta(ag),
+            yesText: "Entendido");
+    }
+
+    private async Task ToggleSyncPausadaAsync(int agenteSyncId, bool estabaActivo)
+    {
+        _pausando.Add(agenteSyncId);
+        try
+        {
+            var nuevaPausa = !estabaActivo;
+            await ApiClient.PutAsync($"api/integracion/agentes/{agenteSyncId}/sync-pausada", nuevaPausa);
+            var agente = _agentes.FirstOrDefault(a => a.AgenteSyncID == agenteSyncId);
+            if (agente is not null)
+            {
+                _agentes = _agentes.Select(a => a.AgenteSyncID == agenteSyncId
+                    ? a with { SyncPausada = nuevaPausa }
+                    : a).ToList();
+            }
+            Snackbar.Add(nuevaPausa ? "Sincronización pausada." : "Sincronización reanudada.", Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _pausando.Remove(agenteSyncId);
+        }
+    }
+
+    private async Task PurgarVentasTestAsync(int agenteSyncId)
+    {
+        var confirmado = await DialogService.ShowMessageBox(
+            "Purgar datos de prueba",
+            "Esto eliminará todos los eventos de Visions en NEXO, reseteará el inventario a 0 y borrará el historial de exportación en el agente. No se borran artículos, usuarios ni configuración. ¿Continuar?",
+            yesText: "Sí, purgar", cancelText: "Cancelar");
+        if (confirmado != true) return;
+
+        _purgando.Add(agenteSyncId);
+        try
+        {
+            await ApiClient.PostAsync($"api/integracion/agentes/{agenteSyncId}/purgar-ventas-test");
+            Snackbar.Add("Purga iniciada. El agente limpiará el historial de Visions en el próximo ciclo.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al purgar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _purgando.Remove(agenteSyncId);
+        }
     }
 
     private async Task SolicitarCatalogoAsync(int centroCostoId)
@@ -1405,13 +1677,77 @@
         }
     }
 
+    private async Task SolicitarReprocesoAsync(int agenteSyncId, int centroCostoId, string etiqueta, string tipo)
+    {
+        var confirmado = await DialogService.ShowMessageBox(
+            $"Reprocesar {etiqueta}",
+            $"El agente volverá a leer todos los {etiqueta.ToLower()} desde Visions y actualizará NEXO. " +
+            $"No se elimina ni toca inventario, recetas ni usuarios. " +
+            $"El proceso puede tardar varios ciclos del agente (lotes de 500 por vez). ¿Continuar?",
+            yesText: $"Sí, reprocesar {etiqueta.ToLower()}", cancelText: "Cancelar");
+        if (confirmado != true) return;
+
+        try
+        {
+            await ApiClient.PostAsync($"api/integracion/agentes/{agenteSyncId}/reprocesar",
+                new { tipo });
+            _reprocesoActivo[agenteSyncId] = true;
+            _tipoReprocesoSolicitado[agenteSyncId] = tipo;
+            _progresoReproceso[agenteSyncId] = new EstadoReprocesoDto(tipo, "EnProceso", null, 0, DateTime.Now, null, null);
+            IniciarPollingReproceso(agenteSyncId);
+            Snackbar.Add($"Reproceso de {etiqueta.ToLower()} solicitado. Esperando agente...", Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private void IniciarPollingReproceso(int agenteSyncId)
+    {
+        _reprocesoPollingCts.Cancel();
+        _reprocesoPollingCts.Dispose();
+        _reprocesoPollingCts = new CancellationTokenSource();
+        var ct = _reprocesoPollingCts.Token;
+
+        _timerReproceso?.Dispose();
+        _timerReproceso = new System.Timers.Timer(2500);
+        _timerReproceso.Elapsed += async (_, _) =>
+        {
+            if (ct.IsCancellationRequested) return;
+            try
+            {
+                var estado = await ApiClient.GetAsync<EstadoReprocesoDto?>($"api/integracion/agentes/{agenteSyncId}/estado-reproceso");
+                if (ct.IsCancellationRequested) return;
+                await InvokeAsync(() =>
+                {
+                    _progresoReproceso[agenteSyncId] = estado;
+                    if (estado?.Estado is "Completado" or "Error")
+                    {
+                        _reprocesoActivo[agenteSyncId] = false;
+                        _timerReproceso?.Stop();
+                    }
+                    StateHasChanged();
+                });
+            }
+            catch { /* silencioso: no interrumpir UI por fallo de polling */ }
+        };
+        _timerReproceso.AutoReset = true;
+        _timerReproceso.Start();
+    }
+
     private record SincAntsaResponse(bool Activo);
     private record SincAntsaRequest(bool Activo);
     private record ReintentarPendientesResponse(string Mensaje, int Count);
+    private record EstadoReprocesoDto(string TipoReproceso, string Estado, int? TotalEstimado, int Procesados, DateTime? FechaInicio, DateTime? FechaFin, string? Mensaje);
 
     public void Dispose()
     {
         _timer?.Stop();
         _timer?.Dispose();
+        _reprocesoPollingCts.Cancel();
+        _reprocesoPollingCts.Dispose();
+        _timerReproceso?.Stop();
+        _timerReproceso?.Dispose();
     }
 }

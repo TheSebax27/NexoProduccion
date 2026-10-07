@@ -10,6 +10,7 @@
 @inject IDialogService DialogService
 @using NexoWeb.Common.Dtos
 @using System.Globalization
+@using System.Text.Json
 @using NexoWeb.Components.Pages.Crm
 @implements IDisposable
 
@@ -1740,63 +1741,116 @@ else
             </MudText>
 
             @* Controles *@
-            <MudGrid Class="mb-4" Spacing="2">
-                <MudItem xs="12" sm="4">
-                    <AppSelect TValue="string" @bind-Value="_rptTipo" Label="Reporte"
-                               Items="@(_rptLista.Select(r => new AppSelectItem<string>(r.Nombre, r.Tipo)))" />
-                </MudItem>
-                <MudItem xs="6" sm="2">
-                    <MudDatePicker @bind-Date="_rptDesde" Label="Desde" Variant="Variant.Outlined" />
-                </MudItem>
-                <MudItem xs="6" sm="2">
-                    <MudDatePicker @bind-Date="_rptHasta" Label="Hasta" Variant="Variant.Outlined" />
-                </MudItem>
-                <MudItem xs="12" sm="2" Class="d-flex align-end" style="gap:8px">
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+            <MudPaper Class="pa-4 mb-4" Elevation="0" Style="border:1px solid var(--mud-palette-lines-default);border-radius:12px">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="4">
+                        <AppSelect TValue="string" @bind-Value="_rptTipo" Label="Tipo de reporte"
+                                   Items="@(_rptLista.Select(r => new AppSelectItem<string>(r.Nombre, r.Tipo)))" />
+                    </MudItem>
+                    <MudItem xs="6" sm="2">
+                        <MudDatePicker @bind-Date="_rptDesde" Label="Desde" Variant="Variant.Outlined" />
+                    </MudItem>
+                    <MudItem xs="6" sm="2">
+                        <MudDatePicker @bind-Date="_rptHasta" Label="Hasta" Variant="Variant.Outlined" />
+                    </MudItem>
+                    @if (_rptTipo == "kardex_individual")
+                    {
+                        <MudItem xs="12" sm="4">
+                            <MudTextField @bind-Value="_rptFiltro" Label="Referencia o nombre del artículo"
+                                          Variant="Variant.Outlined" Adornment="Adornment.Start"
+                                          AdornmentIcon="@Icons.Material.Outlined.Search" />
+                        </MudItem>
+                    }
+                </MudGrid>
+                <div class="d-flex mt-3" style="gap:8px">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                StartIcon="@Icons.Material.Outlined.PlayArrow"
                                OnClick="EjecutarReporteAsync" Disabled="_rptCargando">
-                        @(_rptCargando ? "Cargando…" : "Ejecutar")
+                        @(_rptCargando ? "Ejecutando…" : "Ejecutar reporte")
                     </MudButton>
-                </MudItem>
-                <MudItem xs="12" sm="2" Class="d-flex align-end">
-                    <MudButton Variant="Variant.Outlined" Color="Color.Success" FullWidth="true"
+                    <MudButton Variant="Variant.Outlined" Color="Color.Success"
                                StartIcon="@Icons.Material.Filled.GridOn"
                                OnClick="ExportarReporteExcelAsync"
                                Disabled="@(_rptCargando || _rptFilas.Count == 0)">
                         Excel
                     </MudButton>
-                </MudItem>
-            </MudGrid>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error"
+                               StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                               OnClick="ExportarReportePdfAsync"
+                               Disabled="@(_rptCargando || _rptFilas.Count == 0)">
+                        PDF
+                    </MudButton>
+                    @if (_rptFilas.Count > 0)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Default" Style="align-self:center">
+                            @_rptFilas.Count filas
+                        </MudChip>
+                    }
+                </div>
+                @if (_rptTipo is not null)
+                {
+                    var desc = _rptLista.FirstOrDefault(r => r.Tipo == _rptTipo)?.Descripcion;
+                    if (!string.IsNullOrEmpty(desc))
+                    {
+                        <MudText Typo="Typo.caption" Style="color:var(--mud-palette-text-secondary)" Class="mt-2">@desc</MudText>
+                    }
+                }
+            </MudPaper>
 
             @* Resultado *@
-            @if (_rptFilas.Count > 0)
+            @if (_rptCargando)
+            {
+                <div class="d-flex justify-center pa-8"><MudProgressCircular Indeterminate="true" /></div>
+            }
+            else if (_rptFilas.Count > 0)
             {
                 var columnas = _rptFilas[0].Keys.ToList();
-                <MudPaper Class="pa-0" Style="overflow:hidden">
-                    <div class="nexo-chart-header pa-4 pb-3" style="border-bottom:1px solid var(--mud-palette-lines-default)">
-                        <MudIcon Icon="@Icons.Material.Outlined.TableChart" Size="Size.Small" Class="nexo-chart-header__icon" />
-                        <div>
-                            <div class="nexo-chart-header__title">@(_rptLista.FirstOrDefault(r => r.Tipo == _rptTipo)?.Nombre)</div>
-                            <div class="nexo-chart-header__sub">@_rptFilas.Count fila(s) · @_rptDesde?.ToString("dd/MM/yyyy") — @_rptHasta?.ToString("dd/MM/yyyy")</div>
+                <MudPaper Class="pa-0" Style="overflow:hidden;border:1px solid var(--mud-palette-lines-default);border-radius:12px">
+                    <div class="d-flex align-center pa-4 pb-3" style="border-bottom:1px solid var(--mud-palette-lines-default);gap:10px">
+                        <MudIcon Icon="@Icons.Material.Outlined.TableChart" Size="Size.Small" Style="color:var(--mud-palette-primary)" />
+                        <div class="flex-grow-1">
+                            <div style="font-weight:700;font-size:0.95rem">@(_rptLista.FirstOrDefault(r => r.Tipo == _rptTipo)?.Nombre)</div>
+                            <div style="font-size:0.78rem;color:var(--mud-palette-text-secondary)">
+                                @_rptDesde?.ToString("dd/MM/yyyy") — @_rptHasta?.ToString("dd/MM/yyyy")
+                                @if (!string.IsNullOrEmpty(_rptFiltro) && _rptTipo == "kardex_individual")
+                                { <span> · Filtro: <strong>@_rptFiltro</strong></span> }
+                            </div>
                         </div>
                     </div>
                     <div style="overflow-x:auto">
-                        <MudTable Items="_rptFilas" Dense="true" Hover="true" Elevation="0" FixedHeader="true" Height="420px">
+                        <MudTable Items="_rptFilas" Dense="true" Hover="true" Elevation="0" FixedHeader="true" Height="460px"
+                                  Style="--mud-table-striped-background:rgba(99,102,241,0.04)">
                             <HeaderContent>
                                 @foreach (var col in columnas)
                                 {
-                                    <MudTh>@col</MudTh>
+                                    var isNum = EsColumnaNumerica(col);
+                                    <MudTh Style="@(isNum ? "text-align:right;white-space:nowrap" : "white-space:nowrap")">
+                                        @LabelColumna(col)
+                                    </MudTh>
                                 }
                             </HeaderContent>
                             <RowTemplate>
                                 @foreach (var col in columnas)
                                 {
-                                    var val = context.TryGetValue(col, out var v) ? v : null;
-                                    <MudTd DataLabel="@col">
-                                        @if (val is decimal d)      { @d.ToString("N2") }
-                                        else if (val is double dbl) { @dbl.ToString("N2") }
-                                        else if (val is DateTime dt){ @dt.ToString("dd/MM/yyyy") }
-                                        else                        { @(val?.ToString() ?? "-") }
+                                    var val  = context.TryGetValue(col, out var v) ? v : null;
+                                    var fmt  = FormatValReporte(val, col);
+                                    var isNum = EsColumnaNumerica(col);
+                                    var esNeg = isNum && fmt.StartsWith("-");
+                                    var esPos = col.ToUpperInvariant().Contains("MARGEN") || col.ToUpperInvariant().Contains("UTILIDAD");
+                                    <MudTd DataLabel="@LabelColumna(col)"
+                                           Style="@(isNum ? "text-align:right;font-variant-numeric:tabular-nums" : "")">
+                                        @if (esNeg)
+                                        {
+                                            <span style="color:#EF4444">@fmt</span>
+                                        }
+                                        else if (esPos && isNum && fmt != "-" && fmt != "0 %")
+                                        {
+                                            <span style="color:#10B981;font-weight:600">@fmt</span>
+                                        }
+                                        else
+                                        {
+                                            @fmt
+                                        }
                                     </MudTd>
                                 }
                             </RowTemplate>
@@ -1807,15 +1861,16 @@ else
             else if (!_rptCargando && _rptEjecutado)
             {
                 <div class="nexo-empty-state">
-                    <MudIcon Icon="@Icons.Material.Outlined.TableChart" Class="nexo-empty-state__icon" />
-                    <p class="nexo-empty-state__text">Sin datos para el período seleccionado.</p>
+                    <MudIcon Icon="@Icons.Material.Outlined.SearchOff" Class="nexo-empty-state__icon" />
+                    <p class="nexo-empty-state__text">Sin datos para el período y filtros seleccionados.</p>
                 </div>
             }
             else if (!_rptEjecutado)
             {
-                <MudPaper Class="pa-8 d-flex flex-column align-center justify-center" style="min-height:200px; opacity:.7">
-                    <MudIcon Icon="@Icons.Material.Outlined.Assessment" Style="font-size:3rem; color:var(--mud-palette-primary); margin-bottom:12px" />
-                    <MudText Typo="Typo.body2">Selecciona un reporte y haz clic en <strong>Ejecutar</strong>.</MudText>
+                <MudPaper Class="pa-10 d-flex flex-column align-center justify-center" style="min-height:220px;border:1px dashed var(--mud-palette-lines-default);border-radius:12px;opacity:.75">
+                    <MudIcon Icon="@Icons.Material.Outlined.Assessment" Style="font-size:3.5rem;color:var(--mud-palette-primary);margin-bottom:16px" />
+                    <MudText Typo="Typo.h6" Style="font-weight:600;margin-bottom:4px">Centro de Reportes</MudText>
+                    <MudText Typo="Typo.body2" Style="color:var(--mud-palette-text-secondary)">Selecciona un reporte y haz clic en <strong>Ejecutar reporte</strong>.</MudText>
                 </MudPaper>
             }
 
@@ -2019,11 +2074,22 @@ else
             var tareaDistribucion  = ApiClient.GetAsync<List<DistribucionCentroCostoItem>>("api/dashboard/distribucion-centro-costo");
             var tareaPerdidas      = ApiClient.GetAsync<List<PerdidaPorMotivoItem>>(
                 $"api/dashboard/perdidas-por-motivo?desde={_perdDesde:yyyy-MM-dd}&hasta={_perdHasta:yyyy-MM-dd}");
-            var tareaProductos       = ApiClient.GetAsync<List<ArticuloItem>>("api/catalogo/articulos/todos?estado=true");
             var tareaConteoArticulos = ApiClient.GetAsync<int>("api/catalogo/articulos/count?estado=true");
             var tareaCumplimiento    = ApiClient.GetAsync<List<CumplimientoCentroCostoItem>>("api/dashboard/cumplimiento-planificacion");
 
-            await Task.WhenAll(tareaPlanVsReal, tareaVariacion, tareaDistribucion, tareaPerdidas, tareaProductos, tareaConteoArticulos, tareaCumplimiento);
+            await Task.WhenAll(tareaPlanVsReal, tareaVariacion, tareaDistribucion, tareaPerdidas, tareaConteoArticulos, tareaCumplimiento);
+
+            // Cargar articulos en segundo plano — no bloquea el render inicial del Dashboard
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var todos = await ApiClient.GetAsync<List<ArticuloItem>>("api/catalogo/articulos/todos?estado=true") ?? new();
+                    _productosTerminados = todos.Where(a => a.TipoArticulo == "Producto Terminado").ToList();
+                    await InvokeAsync(StateHasChanged);
+                }
+                catch { }
+            });
 
             _planVsReal = await tareaPlanVsReal ?? new();
             ActualizarGraficoPlanVsReal();
@@ -2042,7 +2108,6 @@ else
             _perdidas = await tareaPerdidas ?? new();
             ActualizarGraficoPerdidas();
 
-            _productosTerminados    = (await tareaProductos ?? new()).Where(a => a.TipoArticulo == "Producto Terminado").ToList();
             _totalArticulosActivos  = await tareaConteoArticulos;
             _cumplimiento = await tareaCumplimiento ?? new();
 
@@ -2217,6 +2282,7 @@ else
         _ingresosMes = await ApiClient.GetAsync<List<IngresoPorMesPunto>>(
             $"api/dashboard/ingresos-por-mes?meses={meses}") ?? new();
         ActualizarGraficoIngresos();
+        StateHasChanged();
     }
 
     private void ActualizarGraficoIngresos()
@@ -2443,16 +2509,25 @@ else
             var rowsPeriodo = await t1 ?? new();
             var rowsTop     = await t2 ?? new();
 
-            static double Num(Dictionary<string, object?> r, string k) =>
-                r.TryGetValue(k, out var v) && v is not null ? Convert.ToDouble(v) : 0d;
-            static string Str(Dictionary<string, object?> r, string k) =>
-                r.TryGetValue(k, out var v) ? v?.ToString() ?? "" : "";
+            static double Num(Dictionary<string, object?> r, string k)
+            {
+                if (!r.TryGetValue(k, out var v) || v is null) return 0d;
+                if (v is JsonElement je) return je.ValueKind == JsonValueKind.Number ? je.GetDouble() : 0d;
+                return Convert.ToDouble(v);
+            }
+            static string Str(Dictionary<string, object?> r, string k)
+            {
+                if (!r.TryGetValue(k, out var v) || v is null) return "";
+                if (v is JsonElement je) return je.GetString() ?? je.ToString();
+                return v.ToString() ?? "";
+            }
             static DateTime FechaD(Dictionary<string, object?> r)
             {
                 if (r.TryGetValue("Fecha", out var v))
                 {
                     if (v is DateTime dt) return dt;
-                    if (v is string s && DateTime.TryParse(s, out var d)) return d;
+                    if (v is JsonElement je && je.TryGetDateTime(out var d)) return d;
+                    if (v is string s && DateTime.TryParse(s, out var d2)) return d2;
                 }
                 return DateTime.MinValue;
             }
@@ -2467,7 +2542,7 @@ else
 
             // Gráfica 3: top artículos vendidos
             _topArtVendidos = rowsTop.Select(r => new TopArtVendido(
-                Str(r, "NombreArticulo"), Str(r, "Referencia"),
+                Str(r, "Articulo"), Str(r, "SKU"),
                 Num(r, "CantidadTotal"),  Str(r, "CanalPrincipal")
             )).ToList();
 
@@ -2517,11 +2592,140 @@ else
     private sealed record RptInfo(string Tipo, string Nombre, string Descripcion);
     private List<RptInfo>                       _rptLista     = new();
     private string?                             _rptTipo;
+    private string?                             _rptFiltro;
     private DateTime?                           _rptDesde     = DateTime.Today.AddMonths(-3);
     private DateTime?                           _rptHasta     = DateTime.Today;
     private bool                                _rptCargando;
     private bool                                _rptEjecutado;
     private List<Dictionary<string, object?>>   _rptFilas     = new();
+
+    private static readonly Dictionary<string, string> _colLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["SKU"]               = "Referencia",
+        ["Articulo"]          = "Artículo",
+        ["NombreArticulo"]    = "Artículo",
+        ["Stock"]             = "Stock",
+        ["StockMinimo"]       = "Stock Mín.",
+        ["Estado"]            = "Estado",
+        ["Fecha"]             = "Fecha",
+        ["TotalNEXO"]         = "Ventas NEXO",
+        ["FacturasNEXO"]      = "# Facturas",
+        ["TotalVisions"]      = "Ventas Visions",
+        ["UnidadesVisions"]   = "Uds. POS",
+        ["CantidadNEXO"]      = "Cant. NEXO",
+        ["CantidadVisions"]   = "Cant. Visions",
+        ["CantidadTotal"]     = "Cant. Total",
+        ["TotalFacturado"]    = "Total Facturado",
+        ["CanalPrincipal"]    = "Canal",
+        ["Cliente"]           = "Cliente",
+        ["NIT"]               = "NIT / CC",
+        ["NumDocumentos"]     = "# Docs",
+        ["UltimaFactura"]     = "Última Factura",
+        ["UltimoMovimiento"]  = "Último Mov.",
+        ["DiasParado"]        = "Días sin Mov.",
+        ["CantidadVendida"]   = "Cant. Vendida",
+        ["Rotacion"]          = "Rotación",
+        ["DiasInventario"]    = "Días Inv.",
+        ["Tipo"]              = "Tipo",
+        ["Ciudad"]            = "Ciudad",
+        ["Responsable"]       = "Responsable",
+        ["FechaRegistro"]     = "Fecha Registro",
+        ["Prioridad"]         = "Prioridad",
+        ["Total"]             = "Total",
+        ["Etapa"]             = "Etapa",
+        ["ValorEstimado"]     = "Valor Estimado",
+        ["Mes"]               = "Mes",
+        ["Anio"]              = "Año",
+        ["Promedio"]          = "NPS Promedio",
+        ["Promotores"]        = "Promotores",
+        ["Detractores"]       = "Detractores",
+        ["CostoPromedio"]     = "Costo Prom.",
+        ["ValorTotal"]        = "Valor Bodega",
+        ["PrecioVenta"]       = "Precio Venta",
+        ["Costo"]             = "Costo",
+        ["UtilidadBruta"]     = "Utilidad Bruta",
+        ["MargenPct"]         = "Margen %",
+        ["TipoMovimiento"]    = "Tipo Movimiento",
+        ["Entrada"]           = "Entrada",
+        ["Salida"]            = "Salida",
+        ["Saldo"]             = "Saldo",
+        ["CostoUnitario"]     = "Costo Unit.",
+        ["Observacion"]       = "Observación",
+        ["Usuario"]           = "Usuario",
+        ["OP"]                = "Orden Prod.",
+        ["Producto"]          = "Producto",
+        ["CantidadProgramada"]= "Cant. Programada",
+        ["CantidadProducida"] = "Cant. Producida",
+        ["Insumo"]            = "Insumo",
+        ["CantidadTeorica"]   = "Cant. Teórica",
+        ["CantidadReal"]      = "Cant. Real",
+        ["Desviacion"]        = "Desviación",
+        ["DesviacionPct"]     = "Desv. %",
+    };
+
+    private static string LabelColumna(string col) =>
+        _colLabels.TryGetValue(col, out var label) ? label : col;
+
+    private static bool EsColumnaNumerica(string col)
+    {
+        var u = col.ToUpperInvariant();
+        return u is "STOCK" or "STOCKMINIMO" or "CANTIDAD" or "CANTIDADNEXO" or "CANTIDADVISIONS"
+                or "CANTIDADTOTAL" or "CANTIDADVENDIDA" or "CANTIDADPROGRAMADA" or "CANTIDADPRODUCIDA"
+                or "CANTIDADTEORICA" or "CANTIDADREAL" or "ENTRADA" or "SALIDA" or "SALDO"
+                or "NUMDOCUMENTOS" or "DIASPARADO" or "DIASINVENTARIO" or "TOTAL" or "PROMOTORES"
+                or "DETRACTORES" or "MES" or "ANIO"
+            || u.StartsWith("TOTAL") || u.StartsWith("VALOR") || u.StartsWith("COSTO")
+            || u.StartsWith("PRECIO") || u.StartsWith("UTILIDAD") || u.Contains("PCT")
+            || u.Contains("MARGEN") || u.Contains("DESVIACION") || u.Contains("ROTACION")
+            || u.Contains("UNIDADES") || u.Contains("FACTURAS");
+    }
+
+    private static string FormatValReporte(object? val, string col)
+    {
+        if (val is null) return "-";
+        double? num = null;
+        DateTime? dt = null;
+        string? str = null;
+
+        if (val is JsonElement je)
+        {
+            switch (je.ValueKind)
+            {
+                case JsonValueKind.Number: num = je.GetDouble(); break;
+                case JsonValueKind.String:
+                    var s = je.GetString() ?? "";
+                    if (DateTime.TryParse(s, out var d)) dt = d;
+                    else str = s;
+                    break;
+                case JsonValueKind.Null: return "-";
+                default: str = je.ToString(); break;
+            }
+        }
+        else if (val is decimal dec) num = (double)dec;
+        else if (val is double dbl)  num = dbl;
+        else if (val is int  i)      num = i;
+        else if (val is long l)      num = l;
+        else if (val is DateTime datetime) dt = datetime;
+        else str = val.ToString();
+
+        if (dt.HasValue) return dt.Value.ToString("dd/MM/yyyy");
+        if (num.HasValue)
+        {
+            var u = col.ToUpperInvariant();
+            if (u.Contains("PCT") || u.Contains("MARGEN") || u.Contains("DESVIACION"))
+                return num.Value.ToString("N1") + " %";
+            if (u.Contains("ROTACION"))
+                return num.Value.ToString("N2");
+            if (u is "DIASPARADO" or "DIASINVENTARIO" or "NUMDOCUMENTOS" or "MES" or "ANIO"
+                  or "TOTAL" or "PROMOTORES" or "DETRACTORES")
+                return num.Value.ToString("N0");
+            if (u.StartsWith("TOTAL") || u.StartsWith("VALOR") || u.StartsWith("COSTO")
+                || u.StartsWith("PRECIO") || u.StartsWith("UTILIDAD") || u.Contains("VENTA"))
+                return "$ " + num.Value.ToString("N0");
+            return num.Value.ToString("N2");
+        }
+        return str ?? "-";
+    }
 
     private async Task CargarListaReportesAsync()
     {
@@ -2543,7 +2747,7 @@ else
         StateHasChanged();
         try
         {
-            var req = new { Tipo = _rptTipo, Desde = _rptDesde, Hasta = _rptHasta, Limite = 500 };
+            var req = new { Tipo = _rptTipo, Desde = _rptDesde, Hasta = _rptHasta, Limite = 500, Filtro = _rptFiltro };
             _rptFilas = await ApiClient.PostAsync<object, List<Dictionary<string, object?>>>("api/reportes/ejecutar", req) ?? new();
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
@@ -2555,13 +2759,27 @@ else
         if (_rptTipo is null) return;
         try
         {
-            var req   = new { Tipo = _rptTipo, Desde = _rptDesde, Hasta = _rptHasta, Limite = 500 };
-            var bytes = await ApiClient.PostBytesAsync<object>("api/reportes/exportar", req);
-            var b64   = Convert.ToBase64String(bytes);
+            var req    = new { Tipo = _rptTipo, Desde = _rptDesde, Hasta = _rptHasta, Limite = 500, Filtro = _rptFiltro };
+            var bytes  = await ApiClient.PostBytesAsync<object>("api/reportes/exportar", req);
             var nombre = $"reporte_{_rptTipo}_{DateTime.Today:yyyy-MM-dd}.xlsx";
             await JS.InvokeVoidAsync("nexoDescargarArchivo", nombre,
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", b64);
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                Convert.ToBase64String(bytes));
         }
         catch (Exception ex) { Snackbar.Add($"Error al exportar: {ex.Message}", Severity.Error); }
+    }
+
+    private async Task ExportarReportePdfAsync()
+    {
+        if (_rptTipo is null) return;
+        try
+        {
+            var req    = new { Tipo = _rptTipo, Desde = _rptDesde, Hasta = _rptHasta, Limite = 500, Filtro = _rptFiltro };
+            var bytes  = await ApiClient.PostBytesAsync<object>("api/reportes/exportar-pdf", req);
+            var nombre = $"reporte_{_rptTipo}_{DateTime.Today:yyyy-MM-dd}.pdf";
+            await JS.InvokeVoidAsync("nexoDescargarArchivo", nombre, "application/pdf",
+                Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex) { Snackbar.Add($"Error al exportar PDF: {ex.Message}", Severity.Error); }
     }
 }

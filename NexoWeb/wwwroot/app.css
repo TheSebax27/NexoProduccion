@@ -1621,6 +1621,10 @@ a, .btn-link { color: var(--n-purple); }
 .nexo-bi-tabs .mud-tab-slider {
   display: none !important;
 }
+/* Padding en el contenido de cada panel */
+.nexo-bi-tabs .mud-tabs-panels {
+  padding: 1.25rem 1rem;
+}
 /* Modo oscuro */
 #nexo-app-root.nexo-tema-oscuro .nexo-bi-tabs .mud-tabs-tabbar {
   background: rgba(255,255,255,0.07) !important;

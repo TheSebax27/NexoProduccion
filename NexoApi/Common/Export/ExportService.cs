@@ -507,4 +507,286 @@ public static class ExportService
             cell.Style.Font.FontColor = XLColor.White;
         }
     }
+
+    // ── Reportes dinámicos ──────────────────────────────────────────────────
+
+    private static readonly Dictionary<string, string> _rptColLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["SKU"] = "SKU", ["Articulo"] = "Artículo", ["NombreArticulo"] = "Artículo",
+        ["Stock"] = "Stock", ["CostoPromedio"] = "Costo Prom.", ["ValorTotal"] = "Valor Total",
+        ["PPublico"] = "Precio Público", ["PBodega"] = "P. Bodega", ["PCredito"] = "P. Crédito",
+        ["MargenPct"] = "Margen %", ["Margen"] = "Margen",
+        ["TipoMovimiento"] = "Tipo Movimiento", ["Entrada"] = "Entrada", ["Salida"] = "Salida",
+        ["Saldo"] = "Saldo", ["Documento"] = "Documento", ["Observaciones"] = "Observaciones",
+        ["Insumo"] = "Insumo", ["CantidadTeorica"] = "Cant. Teórica", ["CantidadReal"] = "Cant. Real",
+        ["DesviacionPct"] = "Desviación %", ["Desviacion"] = "Desviación", ["Unidad"] = "Unidad",
+        ["Total"] = "Total", ["Cantidad"] = "Cantidad", ["Subtotal"] = "Subtotal",
+        ["TotalVentas"] = "Total Ventas", ["TotalFacturas"] = "Total Facturas",
+        ["Promedio"] = "Promedio", ["Canal"] = "Canal",
+        ["Dia"] = "Día", ["Semana"] = "Semana", ["Mes"] = "Mes", ["Hora"] = "Hora",
+        ["Fecha"] = "Fecha", ["FechaMovimiento"] = "Fecha", ["FechaCreacion"] = "Fecha Creación",
+        ["Cliente"] = "Cliente", ["NombreCliente"] = "Cliente",
+        ["Vendedor"] = "Vendedor", ["Nombre"] = "Nombre", ["Referencia"] = "Referencia",
+        ["StockMinimo"] = "Stock Mín.", ["PuntoReorden"] = "Punto Reorden", ["Estado"] = "Estado",
+        ["OrdenProduccion"] = "OP", ["Producto"] = "Producto", ["CantidadProducida"] = "Cant. Producida",
+    };
+
+    private static string RptLabel(string col) =>
+        _rptColLabels.TryGetValue(col, out var lbl) ? lbl : col;
+
+    private static bool RptEsCurrency(string col) =>
+        col.Contains("Valor", StringComparison.OrdinalIgnoreCase) ||
+        col.Contains("Precio", StringComparison.OrdinalIgnoreCase) ||
+        col.Contains("Costo", StringComparison.OrdinalIgnoreCase) ||
+        col.Contains("Venta", StringComparison.OrdinalIgnoreCase) ||
+        col.Contains("Subtotal", StringComparison.OrdinalIgnoreCase) ||
+        col == "Total" || col == "Promedio";
+
+    private static bool RptEsPct(string col) =>
+        col.EndsWith("Pct", StringComparison.OrdinalIgnoreCase) ||
+        col.Contains("Margen", StringComparison.OrdinalIgnoreCase) ||
+        col.Contains("Desviacion", StringComparison.OrdinalIgnoreCase);
+
+    public static byte[] GenerarExcelReporte(
+        string nombre,
+        DateTime? desde,
+        DateTime? hasta,
+        IList<Dictionary<string, object?>> filas)
+    {
+        const string navy    = "#1E3A5F";
+        const string navyBg  = "#E8EDF5";
+
+        using var wb = new XLWorkbook();
+        var sheetName = nombre.Length > 31 ? nombre[..31] : nombre;
+        var ws = wb.Worksheets.Add(sheetName);
+
+        if (filas.Count == 0)
+        {
+            ws.Cell(1, 1).Value = "Sin datos para el período seleccionado.";
+            using var ms0 = new MemoryStream();
+            wb.SaveAs(ms0);
+            return ms0.ToArray();
+        }
+
+        var headers   = filas[0].Keys.ToList();
+        int colCount  = headers.Count;
+
+        // Fila 1 — título
+        ws.Cell(1, 1).Value = nombre;
+        ws.Cell(1, 1).Style.Font.Bold              = true;
+        ws.Cell(1, 1).Style.Font.FontSize          = 14;
+        ws.Cell(1, 1).Style.Font.FontColor         = XLColor.White;
+        ws.Cell(1, 1).Style.Fill.BackgroundColor   = XLColor.FromHtml(navy);
+        ws.Cell(1, 1).Style.Alignment.Vertical     = XLAlignmentVerticalValues.Center;
+        ws.Range(1, 1, 1, colCount).Merge();
+        ws.Row(1).Height = 28;
+
+        // Fila 2 — metadatos
+        var rango = desde.HasValue || hasta.HasValue
+            ? $"Período: {desde?.ToString("dd/MM/yyyy") ?? "inicio"} — {hasta?.ToString("dd/MM/yyyy") ?? "hoy"}   |   {filas.Count:N0} registros   |   Generado: {DateTime.Now:dd/MM/yyyy HH:mm}"
+            : $"{filas.Count:N0} registros   |   Generado: {DateTime.Now:dd/MM/yyyy HH:mm}";
+        ws.Cell(2, 1).Value = rango;
+        ws.Cell(2, 1).Style.Font.FontSize          = 9;
+        ws.Cell(2, 1).Style.Font.FontColor         = XLColor.FromHtml("#374151");
+        ws.Cell(2, 1).Style.Fill.BackgroundColor   = XLColor.FromHtml(navyBg);
+        ws.Range(2, 1, 2, colCount).Merge();
+        ws.Row(2).Height = 16;
+
+        // Fila 3 — encabezados de columnas
+        for (int c = 0; c < colCount; c++)
+        {
+            var cell = ws.Cell(3, c + 1);
+            cell.Value                              = RptLabel(headers[c]);
+            cell.Style.Font.Bold                    = true;
+            cell.Style.Font.FontSize                = 9;
+            cell.Style.Font.FontColor               = XLColor.White;
+            cell.Style.Fill.BackgroundColor         = XLColor.FromHtml(navy);
+            cell.Style.Alignment.Horizontal         = XLAlignmentHorizontalValues.Center;
+            cell.Style.Border.BottomBorder          = XLBorderStyleValues.Medium;
+            cell.Style.Border.BottomBorderColor     = XLColor.FromHtml("#FFFFFF");
+        }
+        ws.Row(3).Height = 18;
+
+        // Filas de datos
+        for (int r = 0; r < filas.Count; r++)
+        {
+            var fila  = filas[r];
+            string bg = r % 2 == 0 ? "#FFFFFF" : "#F8FAFC";
+
+            for (int c = 0; c < colCount; c++)
+            {
+                var col  = headers[c];
+                var val  = fila[col];
+                var cell = ws.Cell(r + 4, c + 1);
+
+                cell.Style.Border.OutsideBorder        = XLBorderStyleValues.Thin;
+                cell.Style.Border.OutsideBorderColor   = XLColor.FromHtml("#E2E8F0");
+                cell.Style.Fill.BackgroundColor        = XLColor.FromHtml(bg);
+                cell.Style.Font.FontSize               = 9;
+
+                switch (val)
+                {
+                    case decimal d:
+                        cell.Value = d;
+                        cell.Style.NumberFormat.Format   = RptEsCurrency(col) ? "$#,##0" : (RptEsPct(col) ? "0.0" : "#,##0.00");
+                        cell.Style.Alignment.Horizontal  = XLAlignmentHorizontalValues.Right;
+                        if (d < 0) cell.Style.Font.FontColor = XLColor.FromHtml("#DC2626");
+                        break;
+                    case double dbl:
+                        cell.Value = dbl;
+                        cell.Style.NumberFormat.Format   = RptEsCurrency(col) ? "$#,##0" : (RptEsPct(col) ? "0.0" : "#,##0.00");
+                        cell.Style.Alignment.Horizontal  = XLAlignmentHorizontalValues.Right;
+                        if (dbl < 0) cell.Style.Font.FontColor = XLColor.FromHtml("#DC2626");
+                        break;
+                    case int i:
+                        cell.Value = i;
+                        cell.Style.NumberFormat.Format   = "#,##0";
+                        cell.Style.Alignment.Horizontal  = XLAlignmentHorizontalValues.Right;
+                        if (i < 0) cell.Style.Font.FontColor = XLColor.FromHtml("#DC2626");
+                        break;
+                    case long l:
+                        cell.Value = l;
+                        cell.Style.NumberFormat.Format   = "#,##0";
+                        cell.Style.Alignment.Horizontal  = XLAlignmentHorizontalValues.Right;
+                        if (l < 0) cell.Style.Font.FontColor = XLColor.FromHtml("#DC2626");
+                        break;
+                    case DateTime dt:
+                        cell.Value = dt;
+                        cell.Style.NumberFormat.Format = "dd/MM/yyyy";
+                        break;
+                    case null:
+                        cell.Value = "";
+                        break;
+                    default:
+                        cell.Value = val.ToString();
+                        break;
+                }
+            }
+        }
+
+        ws.Columns().AdjustToContents();
+        for (int c = 1; c <= colCount; c++)
+            if (ws.Column(c).Width < 10) ws.Column(c).Width = 10;
+        ws.SheetView.FreezeRows(3);
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public static byte[] GenerarPdfReporte(
+        string empresa,
+        string nombre,
+        string? descripcion,
+        DateTime? desde,
+        DateTime? hasta,
+        IList<Dictionary<string, object?>> filas)
+    {
+        const string navy = "#1E3A5F";
+        var headers = filas.Count > 0 ? filas[0].Keys.ToList() : new List<string>();
+        bool landscape = headers.Count > 6;
+
+        return Document.Create(container => container.Page(page =>
+        {
+            page.Size(landscape ? PageSizes.A4.Landscape() : PageSizes.A4);
+            page.MarginHorizontal(1.5f, Unit.Centimetre);
+            page.MarginVertical(1.2f, Unit.Centimetre);
+            page.DefaultTextStyle(x => x.FontSize(8.5f));
+
+            page.Header().Column(hdr =>
+            {
+                hdr.Item().Row(row =>
+                {
+                    row.RelativeItem().Column(c =>
+                    {
+                        c.Item().Text(empresa).Bold().FontSize(15).FontColor(navy);
+                        c.Item().Text(nombre).FontSize(11).FontColor(Colors.Grey.Darken2);
+                        if (!string.IsNullOrWhiteSpace(descripcion))
+                            c.Item().Text(descripcion).FontSize(8).FontColor(Colors.Grey.Medium);
+                    });
+                    row.AutoItem().AlignRight().Column(c =>
+                    {
+                        if (desde.HasValue || hasta.HasValue)
+                        {
+                            var r2 = $"{desde?.ToString("dd/MM/yyyy") ?? "inicio"} — {hasta?.ToString("dd/MM/yyyy") ?? "hoy"}";
+                            c.Item().AlignRight().Text(r2).FontColor(Colors.Grey.Darken2).FontSize(9);
+                        }
+                        c.Item().AlignRight().Text($"{filas.Count:N0} registros").Bold().FontColor(navy).FontSize(9);
+                    });
+                });
+                hdr.Item().PaddingTop(6).LineHorizontal(2).LineColor(navy);
+            });
+
+            page.Content().PaddingTop(10).Column(col =>
+            {
+                if (filas.Count == 0)
+                {
+                    col.Item().PaddingTop(20).AlignCenter()
+                       .Text("Sin datos para el período seleccionado.")
+                       .FontColor(Colors.Grey.Medium);
+                    return;
+                }
+
+                col.Item().Table(table =>
+                {
+                    table.ColumnsDefinition(cols =>
+                    {
+                        foreach (var _ in headers)
+                            cols.RelativeColumn();
+                    });
+
+                    table.Header(h =>
+                    {
+                        foreach (var hdr in headers)
+                        {
+                            h.Cell().Background(navy).Padding(5).AlignCenter()
+                             .Text(RptLabel(hdr))
+                             .FontColor(Colors.White).Bold().FontSize(7.5f);
+                        }
+                    });
+
+                    int idx = 0;
+                    foreach (var fila in filas)
+                    {
+                        string bg = idx++ % 2 == 0 ? Colors.White : "#F8FAFC";
+                        foreach (var hdr in headers)
+                        {
+                            var val    = fila[hdr];
+                            bool isNum = val is decimal or double or int or long;
+                            bool isNeg = isNum && Convert.ToDouble(val) < 0;
+
+                            string text = val switch
+                            {
+                                null      => "",
+                                decimal d => RptEsCurrency(hdr) ? $"${d:N0}" : (RptEsPct(hdr) ? $"{d:N1}%" : $"{d:N2}"),
+                                double db => RptEsCurrency(hdr) ? $"${db:N0}" : (RptEsPct(hdr) ? $"{db:N1}%" : $"{db:N2}"),
+                                int i     => $"{i:N0}",
+                                long l    => $"{l:N0}",
+                                DateTime dt => dt.ToString("dd/MM/yyyy"),
+                                _         => val.ToString() ?? "",
+                            };
+
+                            var cellBase = table.Cell()
+                                .Background(bg)
+                                .BorderBottom(0.5f).BorderColor("#E2E8F0")
+                                .Padding(4);
+
+                            (isNum ? cellBase.AlignRight() : cellBase)
+                                .Text(text).FontSize(7.5f)
+                                .FontColor(isNeg ? Colors.Red.Darken1 : Colors.Black);
+                        }
+                    }
+                });
+            });
+
+            page.Footer().AlignCenter().Text(t =>
+            {
+                t.DefaultTextStyle(s => s.FontSize(7.5f).FontColor(Colors.Grey.Medium));
+                t.Span($"Generado por NEXO ERP — {DateTime.Now:dd/MM/yyyy HH:mm}   ·   Pág. ");
+                t.CurrentPageNumber();
+                t.Span(" de ");
+                t.TotalPages();
+            });
+        })).GeneratePdf();
+    }
 }

@@ -1,3 +1,4 @@
+using Dapper;
 using NexoSyncAgent.NexoApiClient;
 using NexoSyncAgent.NexoApiClient.Dtos;
 using NexoSyncAgent.Tareas;
@@ -106,9 +107,85 @@ public class Worker : BackgroundService
                 // 2. Sincronizar configuracion (prefijos de venta, activo/inactivo).
                 //    Si el admin cambio el intervalo desde la web, se aplica aqui.
                 var tareaConfiguracion = scope.ServiceProvider.GetRequiredService<TareaSincronizarConfiguracion>();
-                var (centroCostoVisions, intervalApi, fechaInicioSyncVentas) = await tareaConfiguracion.EjecutarAsync(stoppingToken);
+                var (centroCostoVisions, intervalApi, fechaInicioSyncVentas, syncPausada, purgaRequerida, reprocesarArticulos, reprocesarClientes, reprocesarProveedores) = await tareaConfiguracion.EjecutarAsync(stoppingToken);
                 if (_overrideSegundos is null && intervalApi > 0)
                     _intervalo = TimeSpan.FromMinutes(intervalApi);
+
+                // 2b. Purga de datos de prueba solicitada desde NEXO Web.
+                //     Corre aunque la sync esté pausada: el objetivo es limpiar antes de reanudar.
+                if (purgaRequerida && centroCostoVisions is not null)
+                {
+                    _logger.LogWarning("PURGA DE DATOS DE PRUEBA solicitada para CENTROCOSTO {CC}. Borrando NEXO_VentasExportadas y NEXO_EntradasExportadas en Visions...", centroCostoVisions);
+                    try
+                    {
+                        using var connVisions = scope.ServiceProvider.GetRequiredService<NexoSyncAgent.VisionsData.IVisionsConnectionFactory>().CreateConnection();
+                        var param = new { CC = centroCostoVisions.Value };
+                        await connVisions.ExecuteAsync("DELETE FROM dbo.NEXO_VentasExportadas WHERE CENTROCOSTO = @CC", param);
+                        await connVisions.ExecuteAsync("DELETE FROM dbo.NEXO_EntradasExportadas WHERE CENTROCOSTO = @CC", param);
+                        await apiClient.ResetPurgaVisionsAsync(stoppingToken);
+                        _logger.LogInformation("Purga Visions completada para CENTROCOSTO {CC}.", centroCostoVisions);
+                    }
+                    catch (Exception exPurga)
+                    {
+                        _logger.LogError(exPurga, "Error al purgar datos de prueba en Visions para CENTROCOSTO {CC}.", centroCostoVisions);
+                    }
+                }
+
+                // 2d. Reproceso de datos maestros solicitado desde NEXO Web.
+                //     Va ANTES del check de pausa: el reproceso debe ejecutarse incluso si la sync
+                //     estaba pausada (el admin puede pausar, reprocesar y reanudar en ese orden).
+                //     Solo resetea tracking y timestamps — no toca inventarios ni recetas.
+                if ((reprocesarArticulos || reprocesarClientes || reprocesarProveedores) && centroCostoVisions is not null)
+                {
+                    _logger.LogInformation("REPROCESO solicitado para CENTROCOSTO {CC}: Articulos={A} Clientes={C} Proveedores={P}",
+                        centroCostoVisions, reprocesarArticulos, reprocesarClientes, reprocesarProveedores);
+                    try
+                    {
+                        if (reprocesarArticulos)
+                        {
+                            using var connVisions = scope.ServiceProvider
+                                .GetRequiredService<NexoSyncAgent.VisionsData.IVisionsConnectionFactory>().CreateConnection();
+                            var total = await connVisions.ExecuteScalarAsync<int>(
+                                "SELECT COUNT(*) FROM dbo.TARJETA WHERE CENTROCOSTO = @CC", new { CC = centroCostoVisions.Value });
+                            await apiClient.ActualizarProgresoReprocesoAsync(0, total, "EnProceso", stoppingToken);
+                            await connVisions.ExecuteAsync(
+                                "DELETE FROM dbo.NEXO_TarjetasCambios WHERE CENTROCOSTO = @CC",
+                                new { CC = centroCostoVisions.Value });
+                            _logger.LogInformation("Reproceso artículos: {N} registros reseteados para CENTROCOSTO {CC}", total, centroCostoVisions);
+                        }
+
+                        if (reprocesarClientes)
+                        {
+                            _ultimaSyncVisionsANexoClientes = DateTime.MinValue;
+                            _ultimaSyncClientes = null;
+                            _logger.LogInformation("Reproceso clientes: forzando full-scan Visions→NEXO");
+                        }
+
+                        if (reprocesarProveedores)
+                        {
+                            _ultimaSyncVisionsANexoProveedores = DateTime.MinValue;
+                            _logger.LogInformation("Reproceso proveedores: forzando full-scan Visions→NEXO");
+                        }
+
+                        // Marcar completado ANTES de limpiar banderas para que el polling de la UI lo vea.
+                        await apiClient.ActualizarProgresoReprocesoAsync(0, 0, "Completado", stoppingToken);
+                        await apiClient.ResetBanderasReprocesoAsync(stoppingToken);
+                    }
+                    catch (Exception exReproc)
+                    {
+                        _logger.LogError(exReproc, "Error durante el reproceso para CENTROCOSTO {CC}.", centroCostoVisions);
+                        try { await apiClient.ActualizarProgresoReprocesoAsync(0, 0, "Error", stoppingToken); } catch { /* best effort */ }
+                        try { await apiClient.ResetBanderasReprocesoAsync(stoppingToken); } catch { /* best effort */ }
+                    }
+                }
+
+                // 2c. Si la sync está pausada, saltar todas las tareas de datos.
+                if (syncPausada)
+                {
+                    _logger.LogInformation("Sync pausada por el administrador. Saltando tareas de datos.");
+                    await Task.Delay(_backoffActual > TimeSpan.Zero ? _backoffActual : _intervalo, stoppingToken);
+                    continue;
+                }
 
                 // 3. Solo si el Admin ya configuro el codigo CENTROCOSTO de Visions.
                 if (centroCostoVisions is not null)
