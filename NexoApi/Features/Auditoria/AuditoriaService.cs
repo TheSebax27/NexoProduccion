@@ -69,12 +69,13 @@ public class AuditoriaService(IDbConnectionFactory db) : IAuditoriaService
 
         const string sql = @"
             SELECT COUNT(*)
-            FROM Auditoria.LogAuditoria
-            WHERE (@Desde   IS NULL OR Fecha >= @Desde)
-              AND (@Hasta   IS NULL OR Fecha <= @Hasta)
-              AND (@Accion  IS NULL OR Accion = @Accion)
-              AND (@Modulo  IS NULL OR EsquemaTabla LIKE @ModuloPattern)
-              AND (@NombreUsuario IS NULL OR NombreUsuario LIKE @NombreUsuarioPattern)";
+            FROM Auditoria.LogAuditoria a
+            LEFT JOIN Seguridad.Usuarios u ON u.UsuarioID = a.UsuarioID AND a.NombreUsuario IS NULL
+            WHERE (@Desde   IS NULL OR a.Fecha >= @Desde)
+              AND (@Hasta   IS NULL OR a.Fecha <= @Hasta)
+              AND (@Accion  IS NULL OR a.Accion = @Accion)
+              AND (@Modulo  IS NULL OR a.EsquemaTabla LIKE @ModuloPattern)
+              AND (@NombreUsuario IS NULL OR ISNULL(a.NombreUsuario, u.Nombres + ' ' + u.Apellidos) LIKE @NombreUsuarioPattern)";
 
         return await conn.ExecuteScalarAsync<int>(sql, new
         {

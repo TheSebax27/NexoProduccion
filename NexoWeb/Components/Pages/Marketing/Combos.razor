@@ -5,6 +5,7 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject NexoWeb.Common.Auth.PreferenciasState Preferencias
+@inject AuthenticationStateProvider AuthStateProvider
 
 <PageTitle>Combos / Ofertas</PageTitle>
 
@@ -49,6 +50,7 @@ else if (Preferencias.VistaListado == "lista")
         <HeaderContent>
             <MudTh>Nombre</MudTh>
             <MudTh>Estado</MudTh>
+            <MudTh>Origen</MudTh>
             <MudTh Style="text-align:right">Precio</MudTh>
             <MudTh>Vigencia</MudTh>
             <MudTh>Acción</MudTh>
@@ -56,11 +58,28 @@ else if (Preferencias.VistaListado == "lista")
         <RowTemplate>
             <MudTd DataLabel="Nombre">@context.Nombre</MudTd>
             <MudTd DataLabel="Estado"><MudChip T="string" Size="Size.Small" Color="@ChipEstado(context.Estado)">@context.Estado</MudChip></MudTd>
+            <MudTd DataLabel="Origen">
+                <MudChip T="string" Size="Size.Small" Color="@(context.Origen == "VISIONS" ? Color.Info : Color.Default)">@context.Origen</MudChip>
+                @if (!context.ExportadoVisions && context.Origen == "NEXO")
+                {
+                    <MudTooltip Text="Pendiente de sincronizar a VISIONS">
+                        <MudIcon Icon="@Icons.Material.Outlined.Sync" Size="Size.Small" Color="Color.Warning" />
+                    </MudTooltip>
+                }
+            </MudTd>
             <MudTd DataLabel="Precio" Style="text-align:right">@context.PrecioEfectivo.ToString("C0")</MudTd>
             <MudTd DataLabel="Vigencia">@(context.FechaInicio?.ToString("dd/MM") ?? "—") — @(context.FechaFin?.ToString("dd/MM/yyyy") ?? "—")</MudTd>
             <MudTd DataLabel="Acción">
-                <MudButton Size="Size.Small" OnClick="@(() => EditarCombo(context))">Editar</MudButton>
+                @if (context.Origen != "VISIONS")
+                {
+                    <MudButton Size="Size.Small" OnClick="@(() => EditarCombo(context))">Editar</MudButton>
+                }
                 <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => VerCombo(context))">Ver</MudButton>
+                @if (_esAdmin && context.Origen != "VISIONS")
+                {
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                   OnClick="@(() => EliminarComboAsync(context))" />
+                }
             </MudTd>
         </RowTemplate>
     </MudTable>
@@ -86,7 +105,10 @@ else
                     <MudCardContent Style="flex:1">
                         <div class="d-flex align-center justify-space-between mb-1">
                             <MudText Typo="Typo.subtitle1" Style="font-weight:600">@combo.Nombre</MudText>
-                            <MudChip T="string" Size="Size.Small" Color="@ChipEstado(combo.Estado)">@combo.Estado</MudChip>
+                            <div class="d-flex align-center" style="gap:4px">
+                                <MudChip T="string" Size="Size.Small" Color="@(combo.Origen == "VISIONS" ? Color.Info : Color.Default)">@combo.Origen</MudChip>
+                                <MudChip T="string" Size="Size.Small" Color="@ChipEstado(combo.Estado)">@combo.Estado</MudChip>
+                            </div>
                         </div>
                         @if (!string.IsNullOrWhiteSpace(combo.Descripcion))
                         {
@@ -125,12 +147,25 @@ else
                         }
                     </MudCardContent>
                     <MudCardActions>
-                        <AuthorizeView Roles="Administracion,Jefes,Marketing">
-                            <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small"
-                                           OnClick="@(() => EditarCombo(combo))" />
-                        </AuthorizeView>
+                        @if (combo.Origen != "VISIONS")
+                        {
+                            <AuthorizeView Roles="Administracion,Jefes,Marketing">
+                                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small"
+                                               OnClick="@(() => EditarCombo(combo))" />
+                            </AuthorizeView>
+                            <AuthorizeView Roles="Administracion">
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                               OnClick="@(() => EliminarComboAsync(combo))" />
+                            </AuthorizeView>
+                        }
                         <MudIconButton Icon="@Icons.Material.Filled.Info" Size="Size.Small"
                                        OnClick="@(() => VerCombo(combo))" />
+                        @if (!combo.ExportadoVisions && combo.Origen == "NEXO")
+                        {
+                            <MudTooltip Text="Pendiente de sincronizar a VISIONS">
+                                <MudIcon Icon="@Icons.Material.Outlined.Sync" Size="Size.Small" Color="Color.Warning" Style="margin:auto 4px" />
+                            </MudTooltip>
+                        }
                     </MudCardActions>
                 </MudCard>
             </MudItem>
@@ -142,8 +177,14 @@ else
     private List<ComboItem> _combos = [];
     private bool _cargando;
     private string? _filtroEstado;
+    private bool _esAdmin;
 
-    protected override async Task OnInitializedAsync() => await CargarAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        _esAdmin = state.User.IsInRole("Administracion");
+        await CargarAsync();
+    }
 
     private async Task CargarAsync()
     {
@@ -176,6 +217,21 @@ else
     {
         var params_ = new DialogParameters { ["ComboId"] = combo.ComboID, ["SoloVer"] = true };
         await DialogService.ShowAsync<ComboDialog>(combo.Nombre, params_, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true });
+    }
+
+    private async Task EliminarComboAsync(ComboItem combo)
+    {
+        var confirm = await DialogService.ShowMessageBox(
+            "Eliminar combo", $"¿Eliminar «{combo.Nombre}»? Esta acción no se puede deshacer.",
+            yesText: "Eliminar", cancelText: "Cancelar");
+        if (confirm != true) return;
+        try
+        {
+            await ApiClient.DeleteAsync($"api/marketing/combos/{combo.ComboID}");
+            Snackbar.Add("Combo eliminado.", Severity.Success);
+            await CargarAsync();
+        }
+        catch (HttpRequestException ex) { Snackbar.Add(ex.Message, Severity.Error); }
     }
 
     private static Color ChipEstado(string estado) => estado switch

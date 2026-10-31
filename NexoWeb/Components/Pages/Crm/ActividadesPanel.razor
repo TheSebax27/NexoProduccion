@@ -1,4 +1,4 @@
-@* Panel reutilizable de actividades CRM. Se embebe en OportunidadDialog y ClienteWorkspace. *@
+﻿@* Panel reutilizable de actividades CRM. Se embebe en OportunidadDialog y ClienteWorkspace. *@
 @inject INexoApiClient ApiClient
 @inject ISnackbar Snackbar
 @inject IDialogService DialogService
@@ -52,8 +52,8 @@ else
     <div style="display:flex; flex-direction:column; gap:6px;">
         @foreach (var a in _actividades.OrderBy(x => x.Completada).ThenBy(x => x.FechaVencimiento ?? DateTime.MaxValue))
         {
-            var vencida = !a.Completada && a.FechaVencimiento.HasValue && a.FechaVencimiento.Value.ToLocalTime().Date < DateTime.Today;
-            var hoy     = !a.Completada && a.FechaVencimiento.HasValue && a.FechaVencimiento.Value.ToLocalTime().Date == DateTime.Today;
+            var vencida = !a.Completada && a.FechaVencimiento.HasValue && a.FechaVencimiento.Value.ToLocalTime().Date < NexoWeb.Common.ColombiaClock.Today;
+            var hoy     = !a.Completada && a.FechaVencimiento.HasValue && a.FechaVencimiento.Value.ToLocalTime().Date == NexoWeb.Common.ColombiaClock.Today;
             <div class="d-flex align-center"
                  style="gap:8px; padding:8px 10px; border-radius:8px; border:1px solid var(--mud-palette-divider);
                         background:@(a.Completada ? "var(--mud-palette-background-grey)" : "var(--mud-palette-background)");">

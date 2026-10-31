@@ -115,6 +115,10 @@
                         </div>
                     </div>
 
+                    <AppSelect TValue="string?" @bind-Value="_tipoSangre" Label="Tipo de Sangre (opcional)"
+                               Placeholder="— No especificado —"
+                               Items="@(new AppSelectItem<string?>[]{ new("A+","A+"), new("A-","A-"), new("B+","B+"), new("B-","B-"), new("AB+","AB+"), new("AB-","AB-"), new("O+","O+"), new("O-","O-") })" />
+
                     @if (EsEdicion)
                     {
                         <MudSwitch T="bool" @bind-Value="_estado" Color="Color.Success" Label="Activo" />
@@ -155,6 +159,7 @@
     private string? _email;
     private bool _estado = true;
     private decimal? _tarifaHora;
+    private string? _tipoSangre;
     private string? _fotoBase64;
     private string? _fotoContentType;
     private string? _fotoPreviewUrl;
@@ -174,6 +179,7 @@
             _email         = Empleado.Email;
             _estado        = Empleado.Estado;
             _tarifaHora    = Empleado.TarifaHora;
+            _tipoSangre    = Empleado.TipoSangre;
         }
     }
 
@@ -198,13 +204,13 @@
         if (EsEdicion)
         {
             var request = new ActualizarEmpleadoRequest(
-                _nombres, _apellidos, _cargoId, _centroCostoId, _fechaIngreso, _telefono, _email, _estado, _jefeDirectoId, _tarifaHora);
+                _nombres, _apellidos, _cargoId, _centroCostoId, _fechaIngreso, _telefono, _email, _estado, _jefeDirectoId, _tarifaHora, _tipoSangre);
             MudDialog.Close(DialogResult.Ok(new EmpleadoDialogResultado(request, _fotoBase64, _fotoContentType)));
         }
         else
         {
             var request = new CrearEmpleadoRequest(
-                _nombres, _apellidos, _cargoId, _centroCostoId, _fechaIngreso, _telefono, _email, _jefeDirectoId, _tarifaHora);
+                _nombres, _apellidos, _cargoId, _centroCostoId, _fechaIngreso, _telefono, _email, _jefeDirectoId, _tarifaHora, _tipoSangre);
             MudDialog.Close(DialogResult.Ok(new EmpleadoDialogResultado(request, _fotoBase64, _fotoContentType)));
         }
     }

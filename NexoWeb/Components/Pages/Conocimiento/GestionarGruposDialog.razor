@@ -1,0 +1,177 @@
+@inject INexoApiClient Api
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">Gestionar Grupos</MudText>
+    </TitleContent>
+    <DialogContent>
+        @if (_cargando)
+        {
+            <MudProgressCircular Indeterminate="true" Class="d-block mx-auto my-4" />
+        }
+        else
+        {
+            @if (_grupos.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Class="mb-3">No hay grupos. Crea el primero.</MudAlert>
+            }
+            else
+            {
+                <MudTable Items="_grupos" Dense="true" Hover="true" Class="mb-4">
+                    <HeaderContent>
+                        <MudTh>Nombre</MudTh>
+                        <MudTh>Descripción</MudTh>
+                        <MudTh Style="width:60px">Orden</MudTh>
+                        <MudTh Style="width:80px"></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        @if (_editandoId == context.GrupoID)
+                        {
+                            <MudTd>
+                                <MudTextField @bind-Value="_editNombre" Variant="Variant.Outlined"
+                                              Margin="Margin.Dense" />
+                            </MudTd>
+                            <MudTd>
+                                <MudTextField @bind-Value="_editDescripcion" Variant="Variant.Outlined"
+                                              Margin="Margin.Dense" />
+                            </MudTd>
+                            <MudTd>
+                                <MudNumericField T="int" @bind-Value="_editOrden" Variant="Variant.Outlined"
+                                                Margin="Margin.Dense" Min="0" />
+                            </MudTd>
+                            <MudTd>
+                                <MudIconButton Icon="@Icons.Material.Filled.Check" Size="Size.Small"
+                                               Color="Color.Success" OnClick="GuardarEdicion" />
+                                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small"
+                                               Color="Color.Default" OnClick="CancelarEdicion" />
+                            </MudTd>
+                        }
+                        else
+                        {
+                            <MudTd>@context.Nombre</MudTd>
+                            <MudTd>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    @(context.Descripcion ?? "—")
+                                </MudText>
+                            </MudTd>
+                            <MudTd>@context.Orden</MudTd>
+                            <MudTd>
+                                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small"
+                                               Color="Color.Default" OnClick="@(() => IniciarEdicion(context))" />
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                                               Color="Color.Error" OnClick="@(() => EliminarGrupo(context.GrupoID))" />
+                            </MudTd>
+                        }
+                    </RowTemplate>
+                </MudTable>
+            }
+
+            <MudDivider Class="mb-3" />
+            <MudText Typo="Typo.subtitle2" Class="mb-2">Nuevo grupo</MudText>
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="5">
+                    <MudTextField @bind-Value="_nuevoNombre" Label="Nombre *" Variant="Variant.Outlined"
+                                  Margin="Margin.Dense" MaxLength="100" />
+                </MudItem>
+                <MudItem xs="12" sm="5">
+                    <MudTextField @bind-Value="_nuevaDescripcion" Label="Descripción" Variant="Variant.Outlined"
+                                  Margin="Margin.Dense" MaxLength="500" />
+                </MudItem>
+                <MudItem xs="6" sm="2">
+                    <MudNumericField T="int" @bind-Value="_nuevoOrden" Label="Orden" Variant="Variant.Outlined"
+                                     Margin="Margin.Dense" Min="0" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Add"
+                               OnClick="AgregarGrupo" Disabled="_guardando">
+                        Agregar grupo
+                    </MudButton>
+                </MudItem>
+            </MudGrid>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Cerrar">Cerrar</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private MudDialogInstance MudDialog { get; set; } = default!;
+
+    private record GrupoItem(int GrupoID, string Nombre, string? Descripcion, int Orden, bool Activo);
+
+    private List<GrupoItem> _grupos = [];
+    private bool _cargando = true;
+    private bool _guardando;
+
+    private string _nuevoNombre = string.Empty;
+    private string? _nuevaDescripcion;
+    private int _nuevoOrden;
+
+    private int? _editandoId;
+    private string _editNombre = string.Empty;
+    private string? _editDescripcion;
+    private int _editOrden;
+
+    protected override async Task OnInitializedAsync() => await Cargar();
+
+    private async Task Cargar()
+    {
+        _cargando = true;
+        _grupos = (await Api.GetAsync<List<GrupoItem>>("api/conocimiento/grupos") ?? []);
+        _cargando = false;
+    }
+
+    private async Task AgregarGrupo()
+    {
+        if (string.IsNullOrWhiteSpace(_nuevoNombre)) return;
+        _guardando = true;
+        try
+        {
+            await Api.PostAsync("api/conocimiento/grupos",
+                new { Nombre = _nuevoNombre.Trim(), Descripcion = _nuevaDescripcion?.Trim(), Orden = _nuevoOrden });
+            _nuevoNombre = string.Empty;
+            _nuevaDescripcion = null;
+            _nuevoOrden = 0;
+            await Cargar();
+            Snackbar.Add("Grupo creado.", Severity.Success);
+        }
+        finally { _guardando = false; }
+    }
+
+    private void IniciarEdicion(GrupoItem g)
+    {
+        _editandoId    = g.GrupoID;
+        _editNombre    = g.Nombre;
+        _editDescripcion = g.Descripcion;
+        _editOrden     = g.Orden;
+    }
+
+    private void CancelarEdicion() => _editandoId = null;
+
+    private async Task GuardarEdicion()
+    {
+        if (_editandoId is null || string.IsNullOrWhiteSpace(_editNombre)) return;
+        _guardando = true;
+        try
+        {
+            await Api.PutAsync($"api/conocimiento/grupos/{_editandoId}",
+                new { Nombre = _editNombre.Trim(), Descripcion = _editDescripcion?.Trim(), Orden = _editOrden, Activo = true });
+            _editandoId = null;
+            await Cargar();
+            Snackbar.Add("Grupo actualizado.", Severity.Success);
+        }
+        finally { _guardando = false; }
+    }
+
+    private async Task EliminarGrupo(int id)
+    {
+        await Api.DeleteAsync($"api/conocimiento/grupos/{id}");
+        await Cargar();
+        Snackbar.Add("Grupo eliminado.", Severity.Info);
+    }
+
+    private void Cerrar() => MudDialog.Close(DialogResult.Ok(true));
+}

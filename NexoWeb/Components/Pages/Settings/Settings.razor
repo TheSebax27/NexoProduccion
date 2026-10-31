@@ -8,6 +8,7 @@
 @inject ISnackbar Snackbar
 @inject NavigationManager Navegacion
 @inject IDialogService DialogService
+@inject Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedLocalStorage LocalStorage
 @using NexoWeb.Common.Dtos
 
 <PageTitle>Configuración - NEXO</PageTitle>
@@ -24,7 +25,7 @@
 
 <div class="nexo-settings-layout">
 
-    @* â”€â”€ Sidebar de navegacion â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ *@
+    @* â"€â"€ Sidebar de navegacion â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€ *@
     <MudPaper Class="nexo-settings-sidebar pa-2" Elevation="1">
 
         <div class="nexo-settings-nav-group">Cuenta</div>
@@ -85,6 +86,12 @@
                     <span>Mi Negocio</span>
                 </div>
 
+                <div class="nexo-settings-nav-item @(_seccion == "tipo_negocio" ? "ns-active" : "")"
+                     @onclick='() => _seccion = "tipo_negocio"'>
+                    <MudIcon Icon="@Icons.Material.Outlined.Category" Size="Size.Small" />
+                    <span>Tipo de Negocio</span>
+                </div>
+
                 <div class="nexo-settings-nav-item @(_seccion == "inventario" ? "ns-active" : "")"
                      @onclick='() => _seccion = "inventario"'>
                     <MudIcon Icon="@Icons.Material.Outlined.Inventory2" Size="Size.Small" />
@@ -122,10 +129,10 @@
 
     </MudPaper>
 
-    @* â”€â”€ Panel de contenido â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ *@
+    @* â"€â"€ Panel de contenido â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€ *@
     <div class="nexo-settings-content">
 
-        @* â”€â”€ Perfil â”€â”€ *@
+        @* â"€â"€ Perfil â"€â"€ *@
         @if (_seccion == "perfil")
         {
             <MudPaper Class="pa-0" Style="overflow:hidden">
@@ -206,7 +213,7 @@
             </MudPaper>
         }
 
-        @* â”€â”€ Apariencia â”€â”€ *@
+        @* â"€â"€ Apariencia â"€â"€ *@
         @if (_seccion == "apariencia")
         {
             <MudPaper Class="pa-5">
@@ -270,7 +277,7 @@
             </MudPaper>
         }
 
-        @* â”€â”€ Sesion â”€â”€ *@
+        @* â"€â"€ Sesion â"€â"€ *@
         else if (_seccion == "sesion")
         {
             <MudPaper Class="pa-5">
@@ -296,7 +303,7 @@
             </MudPaper>
         }
 
-        @* â”€â”€ Menú lateral â”€â”€ *@
+        @* â"€â"€ Menú lateral â"€â"€ *@
         else if (_seccion == "menu")
         {
             <MudPaper Class="pa-0" Style="overflow:hidden">
@@ -345,7 +352,7 @@
             </MudPaper>
         }
 
-        @* â”€â”€ Produccion â”€â”€ *@
+        @* â"€â"€ Produccion â"€â"€ *@
         else if (_seccion == "produccion")
         {
             <MudPaper Class="pa-5">
@@ -357,7 +364,7 @@
                     </div>
                 </div>
 
-                @* â”€â”€ OP â”€â”€ *@
+                @* â"€â"€ OP â"€â"€ *@
                 <div class="d-flex align-center justify-space-between mb-1">
                     <div>
                         <div style="font-weight:600; font-size:0.9rem">Código de OP automático</div>
@@ -383,7 +390,7 @@
 
                 <MudDivider Class="mb-4" />
 
-                @* â”€â”€ Lote â”€â”€ *@
+                @* â"€â"€ Lote â"€â"€ *@
                 <div class="d-flex align-center justify-space-between mb-1">
                     <div>
                         <div style="font-weight:600; font-size:0.9rem">Número de lote automático</div>
@@ -408,7 +415,7 @@
             </MudPaper>
         }
 
-        @* â”€â”€ Ayuda â”€â”€ *@
+        @* â"€â"€ Ayuda â"€â"€ *@
         else if (_seccion == "ayuda")
         {
             <MudPaper Class="pa-5">
@@ -441,10 +448,25 @@
                         Ver guia
                     </MudButton>
                 </div>
+
+                <MudDivider Class="my-3" />
+
+                <div class="d-flex align-center justify-space-between py-2">
+                    <div>
+                        <div style="font-weight:600; font-size:0.9rem;">Tour del sistema</div>
+                        <div style="font-size:0.78rem; color:var(--n-text-3);">Vuelve a ver el recorrido inicial que explica cada módulo de NEXO.</div>
+                    </div>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Secondary"
+                               StartIcon="@Icons.Material.Outlined.TravelExplore"
+                               OnClick="RehacerTourAsync"
+                               Disabled="_rehacerTourCargando">
+                        @(_rehacerTourCargando ? "Listo..." : "Rehacer tour")
+                    </MudButton>
+                </div>
             </MudPaper>
         }
 
-        @* â”€â”€ Descanso â”€â”€ *@
+        @* â"€â"€ Descanso â"€â"€ *@
         else if (_seccion == "descanso")
         {
             <MudPaper Class="pa-0" Style="overflow:hidden">
@@ -452,50 +474,357 @@
                     <MudIcon Icon="@Icons.Material.Outlined.SelfImprovement" Size="Size.Small" Class="nexo-chart-header__icon" />
                     <div>
                         <div class="nexo-chart-header__title">Descanso</div>
-                        <div class="nexo-chart-header__sub">Tómate un momento. Las burbujas no se van a explotar solas.</div>
+                        <div class="nexo-chart-header__sub">Tómate un momento.</div>
                     </div>
                 </div>
 
-                <div class="pa-5">
-                    <MudText Typo="Typo.body2" Class="mb-1" Style="color:var(--n-text-3)">
-                        @(_burbujasPopped.Count(x => x)) de @_burbujasPopped.Length explotadas
-                    </MudText>
-
-                    @if (_burbujasPopped.All(x => x))
+                @* Selector de minijuego *@
+                <div style="display:flex; flex-wrap:wrap; gap:8px; padding:16px 20px; border-bottom:1px solid var(--mud-palette-lines-default)">
+                    @foreach (var (lbl, key) in new[] { ("🫧 Burbujas","burbujas"), ("⭕ Triqui","triqui"), ("🃏 Memoria","memoria"), ("💣 Buscaminas","buscaminas"), ("🟩 Wordle","wordle"), ("🔴 Simón","simon"), ("🔢 2048","g2048") })
                     {
-                        <MudAlert Severity="Severity.Success" Class="mb-3">
-                            ¡Todas explotadas! Ya puedes volver al trabajo.
-                        </MudAlert>
+                        var k2 = key; var l2 = lbl;
+                        <MudButton Variant="@(_minijuego == k2 ? Variant.Filled : Variant.Outlined)"
+                                   Color="Color.Primary" Size="Size.Small"
+                                   OnClick="() => SeleccionarMinijuego(k2)">
+                            @l2
+                        </MudButton>
                     }
+                </div>
 
-                    <div style="display:flex; flex-wrap:wrap; gap:6px; max-width:520px; margin-bottom:20px">
-                        @for (int i = 0; i < _burbujasPopped.Length; i++)
+                @if (_minijuego == "burbujas")
+                {
+                    <div class="pa-5">
+                        <MudText Typo="Typo.body2" Class="mb-1" Style="color:var(--n-text-3)">
+                            @(_burbujasPopped.Count(x => x)) de @_burbujasPopped.Length explotadas
+                        </MudText>
+
+                        @if (_burbujasPopped.All(x => x))
                         {
-                            var idx = i;
-                            var popped = _burbujasPopped[idx];
-                            <div @onclick="() => ExplotarBurbuja(idx)"
-                                 title="@(popped ? "ya explotada" : "explotar")"
-                                 style="width:40px; height:40px; border-radius:50%;
-                                        cursor:@(popped ? "default" : "pointer");
-                                        background:@(popped ? "var(--mud-palette-lines-default)" : "var(--mud-palette-primary)");
-                                        box-shadow:@(popped ? "none" : "inset -2px -3px 5px rgba(0,0,0,.25), 2px 2px 5px rgba(0,0,0,.15)");
-                                        transform:@(popped ? "scale(0.82)" : "scale(1)");
-                                        transition:all .12s ease;
-                                        opacity:@(popped ? "0.35" : "1")">
+                            <MudAlert Severity="Severity.Success" Class="mb-3">
+                                ¡Todas explotadas! Ya puedes volver al trabajo.
+                            </MudAlert>
+                        }
+
+                        <div style="display:flex; flex-wrap:wrap; gap:6px; max-width:520px; margin-bottom:20px">
+                            @for (int i = 0; i < _burbujasPopped.Length; i++)
+                            {
+                                var idx = i;
+                                var popped = _burbujasPopped[idx];
+                                <div @onclick="() => ExplotarBurbuja(idx)"
+                                     title="@(popped ? "ya explotada" : "explotar")"
+                                     style="width:40px; height:40px; border-radius:50%;
+                                            cursor:@(popped ? "default" : "pointer");
+                                            background:@(popped ? "var(--mud-palette-lines-default)" : "var(--mud-palette-primary)");
+                                            box-shadow:@(popped ? "none" : "inset -2px -3px 5px rgba(0,0,0,.25), 2px 2px 5px rgba(0,0,0,.15)");
+                                            transform:@(popped ? "scale(0.82)" : "scale(1)");
+                                            transition:all .12s ease;
+                                            opacity:@(popped ? "0.35" : "1")">
+                                </div>
+                            }
+                        </div>
+
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                   StartIcon="@Icons.Material.Outlined.Refresh"
+                                   OnClick="ReiniciarBurbujas">
+                            Nuevo lote
+                        </MudButton>
+                    </div>
+                }
+                else if (_minijuego == "triqui")
+                {
+                    <div class="pa-5">
+                        @* Dificultad *@
+                        <div style="display:flex; align-items:center; gap:8px; margin-bottom:16px; flex-wrap:wrap">
+                            <MudText Typo="Typo.body2" Style="color:var(--n-text-3)">Dificultad:</MudText>
+                            @foreach (var (label, key) in new[] { ("Fácil","facil"), ("Medio","medio"), ("Difícil","dificil") })
+                            {
+                                var k = key;
+                                var l = label;
+                                <MudButton Size="Size.Small"
+                                           Variant="@(_triDificultad == k ? Variant.Filled : Variant.Outlined)"
+                                           Color="@(_triDificultad == k ? Color.Secondary : Color.Default)"
+                                           OnClick="() => TriCambiarDificultad(k)">
+                                    @l
+                                </MudButton>
+                            }
+                        </div>
+
+                        @* Estado *@
+                        @if (_triGanador != null)
+                        {
+                            <MudAlert Severity="@(_triGanador == "X" ? Severity.Success : _triGanador == "empate" ? Severity.Warning : Severity.Error)"
+                                      Class="mb-3" Style="max-width:230px">
+                                @(_triGanador == "X" ? "¡Ganaste! 🎉" : _triGanador == "empate" ? "Empate 🤝" : "Ganó la IA 🤖")
+                            </MudAlert>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2" Class="mb-3" Style="color:var(--n-text-3)">
+                                @(_triTurnoJugador ? "Tu turno (X)" : "IA pensando...")
+                            </MudText>
+                        }
+
+                        @* Tablero 3x3 *@
+                        <div style="display:grid; grid-template-columns:repeat(3,72px); gap:6px; margin-bottom:16px">
+                            @for (int i = 0; i < 9; i++)
+                            {
+                                var idx = i;
+                                var val = _triBoard[idx];
+                                var ganadorLinea = _triLineasGanadoras.Contains(idx);
+                                <div @onclick="() => TriJugarAsync(idx)"
+                                     style="width:72px; height:72px; border-radius:8px;
+                                            border:2px solid var(--mud-palette-lines-default);
+                                            display:flex; align-items:center; justify-content:center;
+                                            font-size:2rem; font-weight:700; cursor:@(val == null && _triGanador == null && _triTurnoJugador ? "pointer" : "default");
+                                            background:@(ganadorLinea ? "var(--mud-palette-success-lighten)" : "var(--mud-palette-surface)");
+                                            color:@(val == "X" ? "var(--mud-palette-primary)" : "var(--mud-palette-secondary)");
+                                            transition:background .15s ease, transform .08s ease;
+                                            transform:@(ganadorLinea ? "scale(1.06)" : "scale(1)")">
+                                    @val
+                                </div>
+                            }
+                        </div>
+
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                   StartIcon="@Icons.Material.Outlined.Refresh"
+                                   OnClick="TriReiniciar">
+                            Nueva partida
+                        </MudButton>
+                    </div>
+                }
+
+                @* ── MEMORIA ── *@
+                else if (_minijuego == "memoria")
+                {
+                    <div class="pa-5">
+                        @if (_memCards.Count == 0)
+                        {
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="MemIniciar">Comenzar</MudButton>
+                        }
+                        else
+                        {
+                            <div style="display:flex; gap:12px; align-items:center; margin-bottom:12px; flex-wrap:wrap">
+                                <MudText Typo="Typo.body2" Style="color:var(--n-text-3)">
+                                    Parejas: @_memPares/8 &nbsp;|&nbsp; Intentos: @_memIntentos
+                                </MudText>
+                                @if (_memPares == 8)
+                                {
+                                    <MudChip T="string" Color="Color.Success" Size="Size.Small">¡Completado! 🎉</MudChip>
+                                }
                             </div>
+                            <div style="display:grid; grid-template-columns:repeat(4,72px); gap:8px; margin-bottom:16px">
+                                @for (int i = 0; i < _memCards.Count; i++)
+                                {
+                                    var idx = i;
+                                    var card = _memCards[idx];
+                                    var show = card.IsFlipped || card.IsMatched;
+                                    <div @onclick="() => MemVoltearAsync(idx)"
+                                         style="width:72px; height:72px; border-radius:10px; cursor:@(show || _memBloqueado ? "default" : "pointer");
+                                                display:flex; align-items:center; justify-content:center;
+                                                font-size:1.8rem; user-select:none;
+                                                transition:background .2s ease;
+                                                background:@(card.IsMatched ? "var(--mud-palette-success-lighten)" : show ? "var(--mud-palette-surface)" : "var(--mud-palette-primary)");
+                                                border:2px solid @(card.IsMatched ? "var(--mud-palette-success)" : "var(--mud-palette-lines-default)");
+                                                opacity:@(card.IsMatched ? "0.55" : "1")">
+                                        @(show ? card.Emoji : "")
+                                    </div>
+                                }
+                            </div>
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Refresh" OnClick="MemIniciar">
+                                Nueva partida
+                            </MudButton>
                         }
                     </div>
+                }
 
-                    <MudButton Variant="Variant.Outlined" Size="Size.Small"
-                               StartIcon="@Icons.Material.Outlined.Refresh"
-                               OnClick="ReiniciarBurbujas">
-                        Nuevo lote
-                    </MudButton>
-                </div>
+                @* ── BUSCAMINAS ── *@
+                else if (_minijuego == "buscaminas")
+                {
+                    <div class="pa-5">
+                        @if (_busGrid.Length == 0)
+                        {
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="BusIniciar">Comenzar</MudButton>
+                        }
+                        else
+                        {
+                            <div style="display:flex; gap:10px; align-items:center; margin-bottom:12px; flex-wrap:wrap">
+                                <MudText Typo="Typo.body2" Style="color:var(--n-text-3)">💣 @BusMinas &nbsp;|&nbsp; 🚩 @_busBanderas</MudText>
+                                <MudButton Size="Size.Small"
+                                           Variant="@(_busModoFlag ? Variant.Filled : Variant.Outlined)"
+                                           Color="Color.Warning"
+                                           OnClick="() => _busModoFlag = !_busModoFlag">
+                                    🚩 Bandera
+                                </MudButton>
+                                @if (_busGameOver) { <MudChip T="string" Color="Color.Error" Size="Size.Small">💥 ¡BOOM!</MudChip> }
+                                @if (_busWin)     { <MudChip T="string" Color="Color.Success" Size="Size.Small">¡Ganaste! 🎉</MudChip> }
+                            </div>
+                            <div style="display:grid; grid-template-columns:repeat(@BusCols,28px); gap:2px; margin-bottom:16px; width:fit-content">
+                                @for (int i = 0; i < _busGrid.Length; i++)
+                                {
+                                    var idx = i;
+                                    var celda = _busGrid[idx];
+                                    var isRev  = celda.Estado == CeldaEstado.Revealed;
+                                    var isFlag = celda.Estado == CeldaEstado.Flagged;
+                                    var numColor = celda.Vecinos switch { 1=>"#1976d2",2=>"#388e3c",3=>"#d32f2f",4=>"#7b1fa2",5=>"#e64a19",_=>"#333" };
+                                    <div @onclick="() => BusClick(idx)"
+                                         style="width:28px; height:28px; border-radius:3px; cursor:pointer;
+                                                display:flex; align-items:center; justify-content:center;
+                                                font-size:0.65rem; font-weight:700;
+                                                background:@(isRev ? (celda.IsMine ? "#ffcdd2" : "var(--mud-palette-background-grey)") : "var(--mud-palette-primary)");
+                                                color:@numColor;
+                                                border:1px solid var(--mud-palette-lines-default)">
+                                        @if (isFlag) { <span>🚩</span> }
+                                        else if (isRev && celda.IsMine) { <span>💣</span> }
+                                        else if (isRev && celda.Vecinos > 0) { <span>@celda.Vecinos</span> }
+                                    </div>
+                                }
+                            </div>
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Refresh" OnClick="BusIniciar">
+                                Nueva partida
+                            </MudButton>
+                        }
+                    </div>
+                }
+
+                @* ── WORDLE ── *@
+                else if (_minijuego == "wordle")
+                {
+                    <div class="pa-5">
+                        <MudText Typo="Typo.body2" Class="mb-3" Style="color:var(--n-text-3)">
+                            Adivina la palabra de 5 letras en 6 intentos. &nbsp; 🟩 correcta &nbsp; 🟨 posición incorrecta &nbsp; ⬜ no está
+                        </MudText>
+                        <div style="display:flex; flex-direction:column; gap:6px; margin-bottom:16px">
+                            @for (int row = 0; row < 6; row++)
+                            {
+                                var r = row;
+                                var isCurrent = r == _wordleIntentos.Count && !_wordleGameOver;
+                                var guess   = r < _wordleIntentos.Count ? _wordleIntentos[r]
+                                            : isCurrent                 ? _wordleInput.PadRight(5)
+                                            : "     ";
+                                var colores = r < _wordleColores.Count ? _wordleColores[r] : new string[5];
+                                <div style="display:flex; gap:5px">
+                                    @for (int col = 0; col < 5; col++)
+                                    {
+                                        var c = col;
+                                        var letra = guess.Length > c ? guess[c].ToString() : "";
+                                        var tieneColor = colores[c] is { Length: > 0 };
+                                        var bg = colores[c] switch { "verde"=>"#538d4e","amarillo"=>"#b59f3b",_ => isCurrent && letra.Trim().Length>0 ? "var(--mud-palette-lines-default)" : "var(--mud-palette-background-grey)" };
+                                        var fg = tieneColor ? "#fff" : "var(--mud-palette-text-primary)";
+                                        <div style="width:48px; height:48px; border-radius:4px; border:2px solid var(--mud-palette-lines-default);
+                                                    display:flex; align-items:center; justify-content:center;
+                                                    font-size:1.4rem; font-weight:700; background:@bg; color:@fg; text-transform:uppercase">
+                                            @letra
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                        @if (!_wordleGameOver)
+                        {
+                            <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px">
+                                <MudTextField T="string" @bind-Value="_wordleInput"
+                                              Placeholder="5 letras" MaxLength="5"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense"
+                                              Style="max-width:140px; text-transform:uppercase"
+                                              Immediate="true" @onkeydown="WordleOnKey" />
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                                           OnClick="WordleEnviar"
+                                           Disabled="@(_wordleInput.Trim().Length != 5)">
+                                    Enviar
+                                </MudButton>
+                            </div>
+                        }
+                        else
+                        {
+                            <MudAlert Severity="@(_wordleGanaste ? Severity.Success : Severity.Error)" Class="mb-3" Style="max-width:320px">
+                                @(_wordleGanaste ? "¡Ganaste! 🎉" : $"Era: {_wordlePalabraActual}")
+                            </MudAlert>
+                        }
+                        @if (_wordleError.Length > 0)
+                        {
+                            <MudText Typo="Typo.caption" Style="color:var(--mud-palette-error); display:block; margin-bottom:8px">@_wordleError</MudText>
+                        }
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Refresh" OnClick="WordleReiniciar">
+                            Nueva palabra
+                        </MudButton>
+                    </div>
+                }
+
+                @* ── SIMÓN ── *@
+                else if (_minijuego == "simon")
+                {
+                    <div class="pa-5">
+                        <div style="display:flex; gap:10px; align-items:center; margin-bottom:16px; flex-wrap:wrap">
+                            @if (_simonActivo || _simonGameOver)
+                            {
+                                <MudText Typo="Typo.body2" Style="color:var(--n-text-3)">Ronda: @_simonRonda</MudText>
+                            }
+                            @if (_simonGameOver)   { <MudChip T="string" Color="Color.Error" Size="Size.Small">¡Fallaste en ronda @_simonRonda!</MudChip> }
+                            @if (_simonMostrando)  { <MudChip T="string" Color="Color.Info" Size="Size.Small">Observa...</MudChip> }
+                            else if (_simonActivo && !_simonGameOver) { <MudChip T="string" Color="Color.Warning" Size="Size.Small">Tu turno</MudChip> }
+                        </div>
+                        <div style="display:grid; grid-template-columns:repeat(2,120px); gap:10px; margin-bottom:20px">
+                            @foreach (var (color, ci2) in new[] { ("rojo",0),("azul",1),("verde",2),("amarillo",3) })
+                            {
+                                var ci = ci2;
+                                var flash = _simonFlash == ci;
+                                var bg = (color, flash) switch {
+                                    ("rojo",    true)  => "#ff1744", ("rojo",    false) => "#b71c1c",
+                                    ("azul",    true)  => "#2979ff", ("azul",    false) => "#0d47a1",
+                                    ("verde",   true)  => "#00e676", ("verde",   false) => "#1b5e20",
+                                    ("amarillo",true)  => "#ffea00", ("amarillo",false) => "#f57f17",
+                                    _ => "#333"
+                                };
+                                <div @onclick="() => SimonClickColorAsync(ci)"
+                                     style="width:120px; height:120px; border-radius:12px; background:@bg;
+                                            cursor:@(_simonMostrando || !_simonActivo || _simonGameOver ? "default" : "pointer");
+                                            transition:background .08s ease;
+                                            box-shadow:@(flash ? "0 0 22px 8px rgba(255,255,255,.45)" : "none")">
+                                </div>
+                            }
+                        </div>
+                        @if (!_simonActivo)
+                        {
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SimonIniciarAsync">
+                                @(_simonGameOver ? "Intentar de nuevo" : "Comenzar")
+                            </MudButton>
+                        }
+                    </div>
+                }
+
+                @* ── 2048 ── *@
+                else if (_minijuego == "g2048")
+                {
+                    <div class="pa-5">
+                        <div style="display:flex; gap:14px; align-items:center; margin-bottom:8px; flex-wrap:wrap">
+                            <MudText Typo="Typo.h6">Puntaje: @_g2048Score</MudText>
+                            @if (_g2048Won)  { <MudChip T="string" Color="Color.Success" Size="Size.Small">¡2048! 🎉</MudChip> }
+                            @if (_g2048Over) { <MudChip T="string" Color="Color.Error" Size="Size.Small">Game Over</MudChip> }
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Refresh" OnClick="G2048Iniciar">Nueva</MudButton>
+                        </div>
+                        <MudText Typo="Typo.caption" Class="mb-2" Style="color:var(--n-text-3)">Clic en el tablero, luego usa las flechas del teclado.</MudText>
+                        <div @ref="_g2048Ref" tabindex="0" @onkeydown="G2048OnKey"
+                             style="display:grid; grid-template-columns:repeat(4,80px); gap:8px;
+                                    background:#bbada0; padding:10px; border-radius:10px;
+                                    width:fit-content; outline:none; cursor:default"
+                             @onclick="G2048FocusAsync">
+                            @for (int i = 0; i < 16; i++)
+                            {
+                                var val = _g2048[i];
+                                <div style="width:80px; height:80px; border-radius:8px;
+                                            display:flex; align-items:center; justify-content:center;
+                                            font-size:@(val >= 1000 ? "1.1rem" : "1.5rem"); font-weight:800;
+                                            background:@G2048TileColor(val); color:@G2048TileTextColor(val)">
+                                    @(val > 0 ? val.ToString() : "")
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
             </MudPaper>
         }
 
-        @* â”€â”€ Mi Negocio (Administracion) â”€â”€ *@
+        @* â"€â"€ Mi Negocio (Administracion) â"€â"€ *@
         else if (_seccion == "negocio")
         {
             <AuthorizeView Roles="Administracion">
@@ -544,7 +873,7 @@
             </AuthorizeView>
         }
 
-        @* â”€â”€ Inventario y Produccion (Administracion) â”€â”€ *@
+        @* â"€â"€ Inventario y Produccion (Administracion) â"€â"€ *@
         else if (_seccion == "inventario")
         {
             <AuthorizeView Roles="Administracion">
@@ -619,36 +948,7 @@
                         </MudButton>
                     </MudPaper>
 
-                    @* ── Venta desde Receta ── *@
-                    <MudPaper Class="pa-5 rounded-xl" Elevation="0" Style="border:1px solid var(--mud-palette-lines-default)">
-                        <div class="d-flex align-center gap-3 mb-3">
-                            <MudIcon Icon="@Icons.Material.Outlined.MenuBook" Color="Color.Primary" Size="Size.Medium" />
-                            <div>
-                                <MudText Typo="Typo.subtitle1" Style="font-weight:700">Venta desde Receta</MudText>
-                                <MudText Typo="Typo.caption" Style="color:var(--n-text-3)">
-                                    Al descontar stock de una factura, consume los insumos de la receta en vez del stock del producto terminado.
-                                </MudText>
-                            </div>
-                        </div>
-
-                        <MudAlert Severity="Severity.Warning" Class="mb-3" Dense="true">
-                            Todos los articulos de la factura deben tener una receta activa. Si alguno no tiene, el descuento falla.
-                        </MudAlert>
-
-                        <div class="d-flex align-center justify-space-between">
-                            <div>
-                                <div style="font-weight:600; font-size:0.9rem">Activar Venta desde Receta</div>
-                                <div style="font-size:0.78rem; color:var(--n-text-3)">
-                                    Aplica a facturas de NEXO y de Visions. <strong>No usar junto con Órdenes de Producción manuales</strong> — los modos son excluyentes.
-                                </div>
-                            </div>
-                            <MudSwitch T="bool" Value="ConfiguracionEmpresa.VentaDesdeReceta"
-                                       ValueChanged="OnVentaDesdeRecetaCambiadaAsync"
-                                       Color="Color.Warning" />
-                        </div>
-                    </MudPaper>
-
-                    @* â”€â”€ Numeracion de Documentos â”€â”€ *@
+                    @* â"€â"€ Numeracion de Documentos â"€â"€ *@
                     <MudPaper Class="pa-5 rounded-xl" Elevation="0" Style="border:1px solid var(--mud-palette-lines-default)">
                         <div class="d-flex align-center gap-3 mb-4">
                             <MudIcon Icon="@Icons.Material.Outlined.Tag" Color="Color.Primary" Size="Size.Medium" />
@@ -676,11 +976,12 @@
                             @(_guardandoNroDoc ? "Guardando..." : "Guardar configuracion de numeracion")
                         </MudButton>
                     </MudPaper>
+
                 </Authorized>
             </AuthorizeView>
         }
 
-        @* â”€â”€ Integraciones (Administracion) â”€â”€ *@
+        @* â"€â"€ Integraciones (Administracion) â"€â"€ *@
         else if (_seccion == "integraciones")
         {
             <AuthorizeView Roles="Administracion">
@@ -726,16 +1027,143 @@
             </AuthorizeView>
         }
 
+        @* ── Tipo de Negocio (Administracion) ── *@
+        else if (_seccion == "tipo_negocio")
+        {
+            <AuthorizeView Roles="Administracion">
+                <Authorized>
+                    <MudPaper Class="pa-5 rounded-xl" Elevation="0" Style="border:1px solid var(--mud-palette-lines-default)">
+                        <div class="d-flex align-center gap-3 mb-4">
+                            <MudIcon Icon="@Icons.Material.Outlined.Category" Color="Color.Primary" Size="Size.Medium" />
+                            <div>
+                                <MudText Typo="Typo.subtitle1" Style="font-weight:700">Tipo de Negocio</MudText>
+                                <MudText Typo="Typo.caption" Style="color:var(--n-text-3)">
+                                    Activa funciones especializadas según el giro de la empresa.
+                                </MudText>
+                            </div>
+                        </div>
+
+                        @* ── Sistema de Medidas (Carpintería / Materiales) ── *@
+                        <div class="d-flex align-center justify-space-between py-3" style="border-bottom:1px solid var(--mud-palette-lines-default)">
+                            <div>
+                                <div style="font-weight:600; font-size:0.9rem">Sistema de Medidas</div>
+                                <div style="font-size:0.78rem; color:var(--n-text-3)">
+                                    Activa campos de dimensiones físicas (largo, ancho, espesor, diámetro) en cada artículo, más una calculadora de materiales con volumen, área, peso y pies tabla. Ideal para carpinterías, madereras y negocios que trabajan con medidas.
+                                </div>
+                            </div>
+                            <MudSwitch T="bool" Value="ConfiguracionEmpresa.SistemaMedidas"
+                                       ValueChanged="OnSistemaMedidasCambiadoAsync"
+                                       Color="Color.Primary" />
+                        </div>
+
+                        @if (ConfiguracionEmpresa.SistemaMedidas)
+                        {
+                            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-1">
+                                Sistema de Medidas activo. Recuerda ejecutar <strong>patch_carpinteria_v1.sql</strong> en la base de datos si aún no lo has hecho.
+                            </MudAlert>
+                        }
+
+                        @* ── Venta desde Receta ── *@
+                        <div class="d-flex align-center justify-space-between py-3" style="border-bottom:1px solid var(--mud-palette-lines-default)">
+                            <div>
+                                <div style="font-weight:600; font-size:0.9rem">Venta desde Receta</div>
+                                <div style="font-size:0.78rem; color:var(--n-text-3)">
+                                    Al descontar stock de una factura, consume los insumos de la receta en vez del stock del producto terminado.
+                                    <strong> No usar junto con Órdenes de Producción manuales</strong> — los modos son excluyentes.
+                                </div>
+                            </div>
+                            <MudSwitch T="bool" Value="ConfiguracionEmpresa.VentaDesdeReceta"
+                                       ValueChanged="OnVentaDesdeRecetaCambiadaAsync"
+                                       Color="Color.Warning" />
+                        </div>
+
+                        @* ── Vender sin stock ── *@
+                        <div class="d-flex align-center justify-space-between py-3" style="border-bottom:1px solid var(--mud-palette-lines-default)">
+                            <div>
+                                <div style="font-weight:600; font-size:0.9rem">Vender sin stock</div>
+                                <div style="font-size:0.78rem; color:var(--n-text-3)">
+                                    Permite facturar artículos aunque no haya existencias disponibles. El stock puede quedar en valores negativos.
+                                    <strong> Úsalo solo si controlas el inventario fuera del sistema o tienes stock en tránsito.</strong>
+                                </div>
+                            </div>
+                            <MudSwitch T="bool" Value="ConfiguracionEmpresa.VenderSinStock"
+                                       ValueChanged="OnVenderSinStockCambiadoAsync"
+                                       Color="Color.Primary" />
+                        </div>
+
+                        @* ── Precios por sede (nuevo) ── *@
+                        <div class="d-flex align-center justify-space-between py-3" style="border-bottom:1px solid var(--mud-palette-lines-default)">
+                            <div>
+                                <div style="font-weight:600; font-size:0.9rem">Precios por sede</div>
+                                <div style="font-size:0.78rem; color:var(--n-text-3)">
+                                    Permite definir precios de venta distintos por centro de costo/sede. Al facturar usa el precio de la sede si existe.
+                                </div>
+                            </div>
+                            <MudSwitch T="bool" Value="ConfiguracionEmpresa.PreciosPorSede"
+                                       ValueChanged="OnPreciosPorSedeCambiadoAsync"
+                                       Color="Color.Primary" />
+                        </div>
+
+                        @* ── Sistema de Parqueaderos (próximamente) ── *@
+                        <div class="d-flex align-center justify-space-between py-3" style="border-bottom:1px solid var(--mud-palette-lines-default); opacity:0.5">
+                            <div>
+                                <div style="font-weight:600; font-size:0.9rem">Sistema de Parqueaderos</div>
+                                <div style="font-size:0.78rem; color:var(--n-text-3)">
+                                    Habilita el módulo de control de acceso vehicular: registro de entradas/salidas, tarifas por tipo de vehículo y generación de tiquetes. Ideal para parqueaderos y edificios.
+                                </div>
+                            </div>
+                            <MudSwitch T="bool" Value="false" Disabled="true" Color="Color.Primary" />
+                        </div>
+
+                        @* ── Sistema Restaurante (próximamente) ── *@
+                        <div class="d-flex align-center justify-space-between py-3" style="border-bottom:1px solid var(--mud-palette-lines-default); opacity:0.5">
+                            <div>
+                                <div style="font-weight:600; font-size:0.9rem">Sistema Restaurante</div>
+                                <div style="font-size:0.78rem; color:var(--n-text-3)">
+                                    Activa la gestión de mesas, comandas y cocina: toma de pedidos por mesa, impresión en cocina y liquidación de cuentas. Ideal para restaurantes y cafeterías.
+                                </div>
+                            </div>
+                            <MudSwitch T="bool" Value="false" Disabled="true" Color="Color.Primary" />
+                        </div>
+
+                        @* ── Sistema de Seguimiento (próximamente) ── *@
+                        <div class="d-flex align-center justify-space-between py-3" style="opacity:0.5">
+                            <div>
+                                <div style="font-weight:600; font-size:0.9rem">Sistema de Seguimiento</div>
+                                <div style="font-size:0.78rem; color:var(--n-text-3)">
+                                    Permite rastrear el estado de pedidos, entregas y servicios en tiempo real. Clientes reciben notificaciones de avance y el equipo gestiona etapas desde un panel centralizado.
+                                </div>
+                            </div>
+                            <MudSwitch T="bool" Value="false" Disabled="true" Color="Color.Primary" />
+                        </div>
+                    </MudPaper>
+                </Authorized>
+            </AuthorizeView>
+        }
+
     </div>
 </div>
 
 @code {
     private string _seccion = "apariencia";
+    private bool _rehacerTourCargando;
 
-    // â”€â”€ Orden del menú lateral â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    private async Task RehacerTourAsync()
+    {
+        _rehacerTourCargando = true;
+        try
+        {
+            await LocalStorage.DeleteAsync($"nexo_onboarding_v1_{AuthState.UsuarioId}");
+            Snackbar.Add("El tour se mostrará la próxima vez que entres al sistema.", Severity.Success);
+        }
+        catch { Snackbar.Add("No se pudo restablecer el tour.", Severity.Error); }
+        finally { _rehacerTourCargando = false; }
+    }
+
+    // â"€â"€ Orden del menú lateral â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
     private static readonly List<string> _ordenNavDefault = new()
     {
-        "ventas", "crm", "catalogo", "produccion", "inventario", "planificacion", "rrhh", "admin"
+        "ventas", "crm", "catalogo", "produccion", "inventario", "planificacion", "rrhh", "reportes", "admin"
     };
     private static readonly Dictionary<string, string> _nombresGrupo = new()
     {
@@ -746,6 +1174,7 @@
         ["inventario"]   = "Inventario",
         ["planificacion"]= "Planificación",
         ["rrhh"]         = "Recursos Humanos",
+        ["reportes"]     = "Reportes",
         ["admin"]        = "Administración",
     };
 
@@ -833,12 +1262,524 @@
         await Preferencias.EstablecerIntervaloAntiestresSeg(seg);
     }
 
-    // â”€â”€ Descanso (burbujas) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // â"€â"€ Descanso (burbujas) â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
+    private string _minijuego = "burbujas";
+
+    private void SeleccionarMinijuego(string key)
+    {
+        _minijuego = key;
+        if (key == "wordle"  && _wordlePalabraActual.Length == 0) WordleReiniciar();
+        if (key == "g2048"   && _g2048.All(x => x == 0))         G2048Iniciar();
+        if (key == "memoria" && _memCards.Count == 0)             MemIniciar();
+    }
+
+    // Burbujas
     private bool[] _burbujasPopped = new bool[70];
     private void ExplotarBurbuja(int idx) { if (!_burbujasPopped[idx]) _burbujasPopped[idx] = true; }
     private void ReiniciarBurbujas() => _burbujasPopped = new bool[70];
 
-    // â”€â”€ Integraciones (Administracion) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // Triqui
+    private string?[] _triBoard        = new string?[9];
+    private string    _triDificultad   = "facil";
+    private string?   _triGanador      = null;
+    private bool      _triTurnoJugador = true;
+    private HashSet<int> _triLineasGanadoras = new();
+    private readonly Random _triRng = new();
+
+    private static readonly int[][] _triLineas =
+    [
+        [0,1,2],[3,4,5],[6,7,8],
+        [0,3,6],[1,4,7],[2,5,8],
+        [0,4,8],[2,4,6]
+    ];
+
+    private void TriCambiarDificultad(string d) { _triDificultad = d; TriReiniciar(); }
+
+    private void TriReiniciar()
+    {
+        _triBoard           = new string?[9];
+        _triGanador         = null;
+        _triTurnoJugador    = true;
+        _triLineasGanadoras = new();
+    }
+
+    private async Task TriJugarAsync(int idx)
+    {
+        if (!_triTurnoJugador || _triGanador != null || _triBoard[idx] != null) return;
+
+        _triBoard[idx]   = "X";
+        _triTurnoJugador = false;
+
+        if (TriVerificarGanador(_triBoard, "X", out var lineaX))
+        {
+            _triGanador         = "X";
+            _triLineasGanadoras = lineaX;
+            return;
+        }
+        if (_triBoard.All(c => c != null)) { _triGanador = "empate"; return; }
+
+        StateHasChanged();
+        await Task.Delay(300);
+
+        var movIA = TriMoverIA();
+        if (movIA >= 0)
+        {
+            _triBoard[movIA] = "O";
+            if (TriVerificarGanador(_triBoard, "O", out var lineaO))
+            {
+                _triGanador         = "O";
+                _triLineasGanadoras = lineaO;
+                _triTurnoJugador    = false;
+                return;
+            }
+            if (_triBoard.All(c => c != null)) { _triGanador = "empate"; _triTurnoJugador = false; return; }
+        }
+
+        _triTurnoJugador = true;
+    }
+
+    private int TriMoverIA() => _triDificultad switch
+    {
+        "facil"   => TriMovRandom(),
+        "medio"   => TriMovMedio(),
+        "dificil" => TriMovMinimax(),
+        _         => TriMovRandom()
+    };
+
+    private int TriMovRandom()
+    {
+        var libres = Enumerable.Range(0, 9).Where(i => _triBoard[i] == null).ToList();
+        return libres.Count == 0 ? -1 : libres[_triRng.Next(libres.Count)];
+    }
+
+    private int TriMovMedio()
+    {
+        foreach (var l in _triLineas)
+        {
+            if (l.Count(i => _triBoard[i] == null) == 1 && l.Count(i => _triBoard[i] == "O") == 2)
+                return l.First(i => _triBoard[i] == null);
+        }
+        foreach (var l in _triLineas)
+        {
+            if (l.Count(i => _triBoard[i] == null) == 1 && l.Count(i => _triBoard[i] == "X") == 2)
+                return l.First(i => _triBoard[i] == null);
+        }
+        return TriMovRandom();
+    }
+
+    private int TriMovMinimax()
+    {
+        var mejorVal = int.MinValue;
+        var mejorMov = -1;
+        for (int i = 0; i < 9; i++)
+        {
+            if (_triBoard[i] != null) continue;
+            _triBoard[i] = "O";
+            var val = TriMinimax(_triBoard, false, 0);
+            _triBoard[i] = null;
+            if (val > mejorVal) { mejorVal = val; mejorMov = i; }
+        }
+        return mejorMov;
+    }
+
+    private int TriMinimax(string?[] b, bool esIA, int profundidad)
+    {
+        if (TriVerificarGanador(b, "O", out _)) return 10 - profundidad;
+        if (TriVerificarGanador(b, "X", out _)) return profundidad - 10;
+        if (b.All(c => c != null)) return 0;
+
+        if (esIA)
+        {
+            var mejor = int.MinValue;
+            for (int i = 0; i < 9; i++)
+            {
+                if (b[i] != null) continue;
+                b[i] = "O";
+                mejor = Math.Max(mejor, TriMinimax(b, false, profundidad + 1));
+                b[i] = null;
+            }
+            return mejor;
+        }
+        else
+        {
+            var peor = int.MaxValue;
+            for (int i = 0; i < 9; i++)
+            {
+                if (b[i] != null) continue;
+                b[i] = "X";
+                peor = Math.Min(peor, TriMinimax(b, true, profundidad + 1));
+                b[i] = null;
+            }
+            return peor;
+        }
+    }
+
+    private static bool TriVerificarGanador(string?[] b, string jugador, out HashSet<int> linea)
+    {
+        foreach (var l in _triLineas)
+        {
+            if (l.All(i => b[i] == jugador))
+            {
+                linea = new HashSet<int>(l);
+                return true;
+            }
+        }
+        linea = new();
+        return false;
+    }
+
+    // ── Memoria (parejas) ────────────────────────────────────────────────────
+    private record MemCard(string Emoji, bool IsFlipped, bool IsMatched);
+    private List<MemCard> _memCards       = new();
+    private int?          _memPrimero     = null;
+    private bool          _memBloqueado   = false;
+    private int           _memPares       = 0;
+    private int           _memIntentos    = 0;
+
+    private void MemIniciar()
+    {
+        var emojis = new[] { "🌮","🎸","🦊","🌺","🎯","🚀","⚡","🍕" };
+        _memCards = emojis
+            .SelectMany(e => new[] { new MemCard(e,false,false), new MemCard(e,false,false) })
+            .OrderBy(_ => _triRng.Next())
+            .ToList();
+        _memPrimero = null; _memBloqueado = false; _memPares = 0; _memIntentos = 0;
+    }
+
+    private async Task MemVoltearAsync(int idx)
+    {
+        if (_memBloqueado) return;
+        var card = _memCards[idx];
+        if (card.IsFlipped || card.IsMatched) return;
+
+        _memCards[idx] = card with { IsFlipped = true };
+
+        if (_memPrimero == null) { _memPrimero = idx; return; }
+
+        _memIntentos++;
+        var primero = _memCards[_memPrimero.Value];
+
+        if (primero.Emoji == card.Emoji)
+        {
+            _memCards[_memPrimero.Value] = primero with { IsMatched = true };
+            _memCards[idx]               = _memCards[idx] with { IsMatched = true };
+            _memPares++;
+            _memPrimero = null;
+        }
+        else
+        {
+            _memBloqueado = true;
+            StateHasChanged();
+            await Task.Delay(900);
+            _memCards[_memPrimero.Value] = primero with { IsFlipped = false };
+            _memCards[idx]               = _memCards[idx] with { IsFlipped = false };
+            _memPrimero = null; _memBloqueado = false;
+        }
+    }
+
+    // ── Buscaminas ───────────────────────────────────────────────────────────
+    private enum CeldaEstado { Hidden, Revealed, Flagged }
+    private record BusCelda(bool IsMine, CeldaEstado Estado, int Vecinos);
+    private BusCelda[] _busGrid      = Array.Empty<BusCelda>();
+    private bool       _busModoFlag  = false;
+    private bool       _busGameOver  = false;
+    private bool       _busWin       = false;
+    private bool       _busPrimerClick = true;
+    private int        _busBanderas  = 0;
+    private const int  BusRows = 9, BusCols = 9, BusMinas = 10;
+
+    private void BusIniciar()
+    {
+        _busGrid = Enumerable.Range(0, BusRows * BusCols)
+            .Select(_ => new BusCelda(false, CeldaEstado.Hidden, 0)).ToArray();
+        _busModoFlag = false; _busGameOver = false; _busWin = false;
+        _busPrimerClick = true; _busBanderas = 0;
+    }
+
+    private void BusClick(int idx)
+    {
+        if (_busGameOver || _busWin) return;
+        var c = _busGrid[idx];
+
+        if (_busModoFlag)
+        {
+            if (c.Estado == CeldaEstado.Hidden)
+                { _busGrid[idx] = c with { Estado = CeldaEstado.Flagged }; _busBanderas++; }
+            else if (c.Estado == CeldaEstado.Flagged)
+                { _busGrid[idx] = c with { Estado = CeldaEstado.Hidden }; _busBanderas--; }
+            BusVerificarWin(); return;
+        }
+
+        if (c.Estado != CeldaEstado.Hidden) return;
+
+        if (_busPrimerClick) { BusPonerMinas(idx); _busPrimerClick = false; }
+
+        if (_busGrid[idx].IsMine)
+        {
+            _busGameOver = true;
+            for (int i = 0; i < _busGrid.Length; i++)
+                if (_busGrid[i].IsMine) _busGrid[i] = _busGrid[i] with { Estado = CeldaEstado.Revealed };
+            return;
+        }
+        BusReveal(idx);
+        BusVerificarWin();
+    }
+
+    private void BusPonerMinas(int excluir)
+    {
+        var minas = Enumerable.Range(0, BusRows * BusCols)
+            .Where(i => i != excluir).OrderBy(_ => _triRng.Next()).Take(BusMinas).ToHashSet();
+        for (int i = 0; i < _busGrid.Length; i++)
+            _busGrid[i] = _busGrid[i] with { IsMine = minas.Contains(i) };
+        for (int i = 0; i < _busGrid.Length; i++)
+            _busGrid[i] = _busGrid[i] with { Vecinos = BusVecinos(i).Count(v => _busGrid[v].IsMine) };
+    }
+
+    private IEnumerable<int> BusVecinos(int idx)
+    {
+        int r = idx / BusCols, col = idx % BusCols;
+        for (int dr = -1; dr <= 1; dr++)
+            for (int dc = -1; dc <= 1; dc++)
+            {
+                if (dr == 0 && dc == 0) continue;
+                int nr = r + dr, nc = col + dc;
+                if (nr >= 0 && nr < BusRows && nc >= 0 && nc < BusCols)
+                    yield return nr * BusCols + nc;
+            }
+    }
+
+    private void BusReveal(int idx)
+    {
+        if (_busGrid[idx].Estado != CeldaEstado.Hidden) return;
+        _busGrid[idx] = _busGrid[idx] with { Estado = CeldaEstado.Revealed };
+        if (_busGrid[idx].Vecinos == 0 && !_busGrid[idx].IsMine)
+            foreach (var v in BusVecinos(idx)) BusReveal(v);
+    }
+
+    private void BusVerificarWin() =>
+        _busWin = _busGrid.Where(c => !c.IsMine).All(c => c.Estado == CeldaEstado.Revealed);
+
+    // ── Wordle ───────────────────────────────────────────────────────────────
+    private static readonly string[] _wordleBank =
+    [
+        "CAMPO","FINCA","PLUMA","BRISA","CLARO","FUEGO","MADRE","NOCHE","PERLA","TIGRE",
+        "TRIGO","BARRO","PATIO","CARRO","GUSTO","PULPO","LARGO","CORTO","NEGRO","BLUSA",
+        "CARTA","DULCE","FRESA","GLOBO","HUEVO","LLAVE","MARCO","PLATO","POLLO","QUESO",
+        "RELOJ","SALSA","TARTA","VERDE","VIAJE","OVEJA","RATON","LAPIZ","ARBOL","LIMON",
+        "MELON","CEBRA","HIELO","JABON","LUNAR","MANGO","MUNDO","NUEVO","PESCA","PLAYA",
+        "PRADO","PRIMA","TURNO","BRAVO","CALOR","CHICO","CINCO","CORZO","DICHO","DUELO",
+        "FLACO","GRANO","GRUTA","HAMPA","JARRA","LITRO","MULTA","NARDO","OJALA","PALCO"
+    ];
+
+    private string   _wordlePalabraActual = "";
+    private string   _wordleInput         = "";
+    private string   _wordleError         = "";
+    private bool     _wordleGameOver      = false;
+    private bool     _wordleGanaste       = false;
+    private List<string>   _wordleIntentos = new();
+    private List<string[]> _wordleColores  = new();
+
+    private void WordleReiniciar()
+    {
+        _wordlePalabraActual = _wordleBank[_triRng.Next(_wordleBank.Length)];
+        _wordleInput = ""; _wordleError = ""; _wordleGameOver = false; _wordleGanaste = false;
+        _wordleIntentos = new(); _wordleColores = new();
+    }
+
+    private void WordleOnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") WordleEnviar();
+    }
+
+    private void WordleEnviar()
+    {
+        _wordleError = "";
+        var intento = _wordleInput.Trim().ToUpper();
+        if (intento.Length != 5) { _wordleError = "Escribe exactamente 5 letras."; return; }
+
+        _wordleIntentos.Add(intento);
+        _wordleColores.Add(WordleCalcColores(intento, _wordlePalabraActual));
+        _wordleInput = "";
+
+        if (intento == _wordlePalabraActual) { _wordleGanaste = true; _wordleGameOver = true; return; }
+        if (_wordleIntentos.Count >= 6) _wordleGameOver = true;
+    }
+
+    private static string[] WordleCalcColores(string intento, string palabra)
+    {
+        var colores = new string[5];
+        var restantes = new List<char>(palabra);
+
+        for (int i = 0; i < 5; i++)
+        {
+            if (intento[i] == palabra[i]) { colores[i] = "verde"; restantes.Remove(intento[i]); }
+        }
+        for (int i = 0; i < 5; i++)
+        {
+            if (colores[i] == "verde") continue;
+            if (restantes.Contains(intento[i])) { colores[i] = "amarillo"; restantes.Remove(intento[i]); }
+            else colores[i] = "";
+        }
+        return colores;
+    }
+
+    // ── Simón Says ───────────────────────────────────────────────────────────
+    private List<int> _simonSecuencia  = new();
+    private List<int> _simonJugador    = new();
+    private int       _simonRonda      = 0;
+    private bool      _simonActivo     = false;
+    private bool      _simonMostrando  = false;
+    private int       _simonFlash      = -1;
+    private bool      _simonGameOver   = false;
+
+    private async Task SimonIniciarAsync()
+    {
+        _simonSecuencia = new(); _simonJugador = new();
+        _simonRonda = 0; _simonGameOver = false; _simonActivo = true;
+        await SimonSiguienteRondaAsync();
+    }
+
+    private async Task SimonSiguienteRondaAsync()
+    {
+        _simonRonda++;
+        _simonSecuencia.Add(_triRng.Next(4));
+        _simonJugador = new();
+        _simonMostrando = true;
+        StateHasChanged();
+        await Task.Delay(600);
+
+        foreach (var color in _simonSecuencia)
+        {
+            _simonFlash = color; StateHasChanged(); await Task.Delay(500);
+            _simonFlash = -1;   StateHasChanged(); await Task.Delay(250);
+        }
+        _simonMostrando = false;
+        StateHasChanged();
+    }
+
+    private async Task SimonClickColorAsync(int color)
+    {
+        if (_simonMostrando || !_simonActivo || _simonGameOver) return;
+        _simonJugador.Add(color);
+        var pos = _simonJugador.Count - 1;
+
+        if (_simonJugador[pos] != _simonSecuencia[pos])
+        {
+            _simonGameOver = true; _simonActivo = false; return;
+        }
+        if (_simonJugador.Count == _simonSecuencia.Count)
+        {
+            StateHasChanged();
+            await Task.Delay(800);
+            await SimonSiguienteRondaAsync();
+        }
+    }
+
+    // ── 2048 ─────────────────────────────────────────────────────────────────
+    private int[]          _g2048     = new int[16];
+    private int            _g2048Score = 0;
+    private bool           _g2048Over  = false;
+    private bool           _g2048Won   = false;
+    private ElementReference _g2048Ref;
+
+    private async Task G2048FocusAsync() => await _g2048Ref.FocusAsync();
+
+    private void G2048Iniciar()
+    {
+        _g2048 = new int[16]; _g2048Score = 0; _g2048Over = false; _g2048Won = false;
+        G2048AddRandom(); G2048AddRandom();
+    }
+
+    private void G2048OnKey(KeyboardEventArgs e)
+    {
+        if (_g2048Over) return;
+        var moved = e.Key switch
+        {
+            "ArrowLeft"  => G2048Move(0),
+            "ArrowRight" => G2048Move(1),
+            "ArrowUp"    => G2048Move(2),
+            "ArrowDown"  => G2048Move(3),
+            _            => false
+        };
+        if (moved) { G2048AddRandom(); if (!G2048CanMove()) _g2048Over = true; }
+    }
+
+    private bool G2048Move(int dir)
+    {
+        var prev = (int[])_g2048.Clone();
+        for (int i = 0; i < 4; i++)
+        {
+            var line = G2048GetLine(i, dir);
+            line = G2048Slide(line);
+            G2048SetLine(i, dir, line);
+        }
+        return !prev.SequenceEqual(_g2048);
+    }
+
+    private int[] G2048GetLine(int i, int dir) => dir switch
+    {
+        0 => Enumerable.Range(0,4).Select(j => _g2048[i*4+j]).ToArray(),
+        1 => Enumerable.Range(0,4).Select(j => _g2048[i*4+(3-j)]).ToArray(),
+        2 => Enumerable.Range(0,4).Select(j => _g2048[j*4+i]).ToArray(),
+        3 => Enumerable.Range(0,4).Select(j => _g2048[(3-j)*4+i]).ToArray(),
+        _ => new int[4]
+    };
+
+    private void G2048SetLine(int i, int dir, int[] line)
+    {
+        switch (dir)
+        {
+            case 0: for (int j=0;j<4;j++) _g2048[i*4+j]      = line[j]; break;
+            case 1: for (int j=0;j<4;j++) _g2048[i*4+(3-j)]  = line[j]; break;
+            case 2: for (int j=0;j<4;j++) _g2048[j*4+i]      = line[j]; break;
+            case 3: for (int j=0;j<4;j++) _g2048[(3-j)*4+i]  = line[j]; break;
+        }
+    }
+
+    private int[] G2048Slide(int[] line)
+    {
+        var vals = line.Where(x => x > 0).ToList();
+        for (int i = 0; i < vals.Count - 1; i++)
+        {
+            if (vals[i] != vals[i+1]) continue;
+            vals[i] *= 2;
+            _g2048Score += vals[i];
+            if (vals[i] >= 2048) _g2048Won = true;
+            vals.RemoveAt(i+1);
+        }
+        while (vals.Count < 4) vals.Add(0);
+        return vals.ToArray();
+    }
+
+    private void G2048AddRandom()
+    {
+        var empty = Enumerable.Range(0, 16).Where(i => _g2048[i] == 0).ToList();
+        if (empty.Count == 0) return;
+        _g2048[empty[_triRng.Next(empty.Count)]] = _triRng.Next(10) < 9 ? 2 : 4;
+    }
+
+    private bool G2048CanMove()
+    {
+        for (int i = 0; i < 16; i++)
+        {
+            if (_g2048[i] == 0) return true;
+            if (i % 4 < 3 && _g2048[i] == _g2048[i+1]) return true;
+            if (i < 12    && _g2048[i] == _g2048[i+4]) return true;
+        }
+        return false;
+    }
+
+    private static string G2048TileColor(int v) => v switch
+    {
+        2    => "#eee4da", 4    => "#ede0c8", 8    => "#f2b179", 16  => "#f59563",
+        32   => "#f67c5f", 64   => "#f65e3b", 128  => "#edcf72", 256 => "#edcc61",
+        512  => "#edc850", 1024 => "#edc53f", 2048 => "#edc22e",
+        _    => v > 2048 ? "#3c3a32" : "#cdc1b4"
+    };
+
+    private static string G2048TileTextColor(int v) => v > 4 ? "#f9f6f2" : "#776e65";
+
+    // â"€â"€ Integraciones (Administracion) â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
     private async Task OnUsaVisionsCambiadoAsync(bool nuevoValor)
     {
         if (!nuevoValor)
@@ -862,18 +1803,18 @@
         }
     }
 
-    // â”€â”€ Inventario y Produccion (Administracion) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // â"€â"€ Inventario y Produccion (Administracion) â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
     private string _modoLotes = "FIFO";
     private bool _manejarVencimientos;
     private int _diasAlertaVencimiento = 7;
     private bool _guardandoInventario;
 
-    // â”€â”€ Numeracion de Documentos (Administracion) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // â"€â"€ Numeracion de Documentos (Administracion) â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
     private string _modoNroDoc = "Manual";
     private long _ultimoNroDocSecuencial = 0;
     private bool _guardandoNroDoc;
 
-    // â”€â”€ Produccion (Personal) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // â"€â"€ Produccion (Personal) â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
     private async Task OnAutoCodigoOPCambiadoAsync(bool v)    => await Preferencias.EstablecerAutoCodigoOPAsync(v);
     private async Task OnPrefijoOPCambiadoAsync(string v)     { if (!string.IsNullOrWhiteSpace(v)) await Preferencias.EstablecerPrefijoOPAsync(v); }
     private async Task OnAutoNumeroLoteCambiadoAsync(bool v)  => await Preferencias.EstablecerAutoNumeroLoteAsync(v);
@@ -917,12 +1858,51 @@
         catch (HttpRequestException ex) { Snackbar.Add(ex.Message, Severity.Error); }
     }
 
-    // â”€â”€ Mi Negocio (Administracion) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    private async Task OnPreciosPorSedeCambiadoAsync(bool nuevoValor)
+    {
+        try
+        {
+            await ConfiguracionEmpresa.ActualizarPreciosPorSedeAsync(nuevoValor);
+            Snackbar.Add(nuevoValor
+                ? "Precios por sede activados. Al facturar se usara el precio configurado para cada centro de costo."
+                : "Precios por sede desactivados. Se usara el precio estandar del articulo.",
+                Severity.Success);
+        }
+        catch (HttpRequestException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    private async Task OnVenderSinStockCambiadoAsync(bool nuevoValor)
+    {
+        try
+        {
+            await ConfiguracionEmpresa.ActualizarVenderSinStockAsync(nuevoValor);
+            Snackbar.Add(nuevoValor
+                ? "Vender sin stock activado."
+                : "Vender sin stock desactivado. El sistema validará existencias al facturar.",
+                Severity.Success);
+        }
+        catch (HttpRequestException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    private async Task OnSistemaMedidasCambiadoAsync(bool nuevoValor)
+    {
+        try
+        {
+            await ConfiguracionEmpresa.ActualizarSistemaMedidasAsync(nuevoValor);
+            Snackbar.Add(nuevoValor
+                ? "Sistema de Medidas activado."
+                : "Sistema de Medidas desactivado.",
+                Severity.Success);
+        }
+        catch (HttpRequestException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    // â"€â"€ Mi Negocio (Administracion) â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
     private string _nombreEmpresa = "";
     private string? _nombrePropietario;
     private bool _procesandoLogo;
 
-    // â”€â”€ Mi Perfil â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // â"€â"€ Mi Perfil â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
     private string _perfilNombres = "";
     private string _perfilApellidos = "";
     private bool _guardandoPerfil;
@@ -1057,4 +2037,6 @@
         }
     }
 }
+
+
 

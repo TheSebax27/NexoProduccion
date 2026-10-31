@@ -1,0 +1,64 @@
+@inject INexoApiClient ApiClient
+@inject ISnackbar Snackbar
+@using NexoWeb.Common.Dtos
+@using NexoWeb.Common.ApiClient
+@using MudBlazor
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">Asignar referencia existente</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            Código externo: <strong>@CodigoExterno</strong>
+        </MudText>
+        <MudText Typo="Typo.body2" Class="mb-2">
+            Busca el artículo en NEXO al que corresponde este código y se guardará como código de barras alternativo.
+        </MudText>
+        <ArticuloAutocomplete @ref="_autocomplete"
+                              Value="_articuloSeleccionado"
+                              ValueChanged="OnArticuloChanged"
+                              Label="Artículo NEXO" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancelar">Cancelar</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled"
+                   OnClick="ConfirmarAsync"
+                   Disabled="_articuloSeleccionado is null || _guardando">
+            @(_guardando ? "Guardando…" : "Asignar")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private MudDialogInstance MudDialog { get; set; } = null!;
+    [Parameter] public string CodigoExterno { get; set; } = "";
+
+    private ArticuloItem? _articuloSeleccionado;
+    private ArticuloAutocomplete? _autocomplete;
+    private bool _guardando;
+
+    private void OnArticuloChanged(ArticuloItem? art) => _articuloSeleccionado = art;
+
+    private void Cancelar() => MudDialog.Cancel();
+
+    private async Task ConfirmarAsync()
+    {
+        if (_articuloSeleccionado is null) return;
+        _guardando = true;
+        try
+        {
+            // Guarda el código externo como Barras del artículo seleccionado
+            await ApiClient.PatchAsync<object, object>(
+                $"api/catalogo/articulos/{_articuloSeleccionado.ArticuloID}/barras",
+                new { Barras = CodigoExterno });
+            Snackbar.Add($"Código '{CodigoExterno}' asignado a '{_articuloSeleccionado.Nombre}'.", Severity.Success);
+            MudDialog.Close(DialogResult.Ok(_articuloSeleccionado));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally { _guardando = false; }
+    }
+}

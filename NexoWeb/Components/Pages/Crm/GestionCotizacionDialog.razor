@@ -10,7 +10,14 @@
             <MudChip T="string" Size="Size.Small">Total: @_cotizacionActual.Total.ToString("C0")</MudChip>
             @if (_cotizacionActual.FacturaID is not null)
             {
-                <MudChip T="string" Size="Size.Small" Color="Color.Info">Factura #@_cotizacionActual.FacturaID</MudChip>
+                @if (_cotizacionActual.TipDocFactura == "COTIZACION")
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning">En VISIONS (staging)</MudChip>
+                }
+                else
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Info">Factura #@_cotizacionActual.FacturaID</MudChip>
+                }
             }
         </div>
 
@@ -28,7 +35,14 @@
                     <MudTh Style="text-align:right">Subtotal</MudTh>
                 </HeaderContent>
                 <RowTemplate>
-                    <MudTd DataLabel="Articulo">@context.SkuArticulo - @context.NombreArticulo</MudTd>
+                    <MudTd DataLabel="Articulo">
+                        @if (context.ComboID.HasValue)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Secondary"
+                                     Icon="@Icons.Material.Filled.LocalOffer" Class="ma-0 mr-1">COMBO</MudChip>
+                        }
+                        @(context.SkuArticulo is not null ? $"{context.SkuArticulo} - " : "")@context.NombreArticulo
+                    </MudTd>
                     <MudTd DataLabel="Cantidad" Style="text-align:right">@context.Cantidad.ToString("0.##")</MudTd>
                     <MudTd DataLabel="Precio Unit." Style="text-align:right">@context.PrecioUnitario.ToString("C0")</MudTd>
                     <MudTd DataLabel="Subtotal" Style="text-align:right">@context.Subtotal.ToString("C0")</MudTd>
@@ -36,9 +50,9 @@
             </MudTable>
         }
 
-        @if (_cotizacionActual.FacturaID is null)
-        {
-            <div class="d-flex flex-wrap" style="gap: 0.5rem;">
+        <div class="d-flex flex-wrap" style="gap: 0.5rem;">
+            @if (_cotizacionActual.FacturaID is null)
+            {
                 @if (_cotizacionActual.Estado == "BORRADOR")
                 {
                     <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => CambiarEstadoAsync("ENVIADA"))">Marcar Enviada</MudButton>
@@ -50,12 +64,23 @@
                 }
                 @if (_cotizacionActual.Estado == "ACEPTADA")
                 {
+                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Warning" OnClick="EnviarAVisionsAsync" Disabled="_convirtiendo">
+                        Enviar a VISIONS
+                    </MudButton>
                     <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="ConvertirAFacturaAsync" Disabled="_convirtiendo">
                         Generar Factura
                     </MudButton>
                 }
-            </div>
-        }
+            }
+            else if (_cotizacionActual.TipDocFactura == "COTIZACION")
+            {
+                @* Tiene staging en VISIONS pendiente de confirmar — solo permite generar factura definitiva *@
+                <MudChip T="string" Size="Size.Small" Color="Color.Warning">Enviada a VISIONS (pendiente)</MudChip>
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="ConvertirAFacturaAsync" Disabled="_convirtiendo">
+                    Generar Factura
+                </MudButton>
+            }
+        </div>
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="Cerrar">Cerrar</MudButton>
@@ -111,6 +136,29 @@
             {
                 _cotizacionActual = _cotizacionActual with { FacturaID = respuesta.FacturaId, Estado = "ACEPTADA" };
                 Snackbar.Add($"Factura #{respuesta.FacturaId} generada correctamente.", Severity.Success);
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _convirtiendo = false;
+        }
+    }
+
+    private async Task EnviarAVisionsAsync()
+    {
+        _convirtiendo = true;
+        try
+        {
+            var respuesta = await ApiClient.PostAsync<object?, ConvertirCotizacionResponse>(
+                $"api/crm/cotizaciones/{_cotizacionActual.CotizacionID}/enviar-a-visions", null);
+            if (respuesta is not null)
+            {
+                _cotizacionActual = _cotizacionActual with { FacturaID = respuesta.FacturaId, TipDocFactura = "COTIZACION" };
+                Snackbar.Add("Cotización enviada a VISIONS. Quedará pendiente hasta que se facture.", Severity.Success);
             }
         }
         catch (HttpRequestException ex)

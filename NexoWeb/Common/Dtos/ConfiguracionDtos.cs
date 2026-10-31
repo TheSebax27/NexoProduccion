@@ -6,7 +6,10 @@ public record ConfiguracionEmpresaResponse(
     bool UsaVisions,
     bool ManejarVencimientos, int DiasAlertaVencimiento, string ModoLotes,
     string ModoNroDoc, long UltimoNroDocSecuencial,
-    bool VentaDesdeReceta);
+    bool VentaDesdeReceta,
+    bool SistemaMedidas,
+    bool VenderSinStock = false,
+    bool PreciosPorSede = false);
 
 public record ActualizarNombreEmpresaRequest(string NombreEmpresa, string? NombrePropietario);
 public record ActualizarLogoEmpresaRequest(string Base64, string ContentType);
@@ -15,3 +18,16 @@ public record ActualizarConfigInventarioRequest(bool ManejarVencimientos, int Di
 public record ConfigNroDocResponse(string ModoNroDoc, long UltimoNroDocSecuencial);
 public record ActualizarConfigNroDocRequest(string ModoNroDoc, long UltimoNroDocSecuencial);
 public record ActualizarVentaDesdeRecetaRequest(bool VentaDesdeReceta);
+public record ActualizarSistemaMedidasRequest(bool SistemaMedidas);
+public record ActualizarVenderSinStockRequest(bool VenderSinStock);
+public record ActualizarPreciosPorSedeRequest(bool PreciosPorSede);
+
+// Dimensiones físicas por artículo (módulo Sistema de Medidas)
+public record MedidaArticuloResponse(
+    int ArticuloID,
+    decimal? Largo, decimal? Ancho, decimal? Espesor, decimal? Diametro,
+    string UnidadMedida, string? Notas);
+
+public record ActualizarMedidaRequest(
+    decimal? Largo, decimal? Ancho, decimal? Espesor, decimal? Diametro,
+    string UnidadMedida, string? Notas);

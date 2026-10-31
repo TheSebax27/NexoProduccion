@@ -1,0 +1,184 @@
+@page "/reportes/comparativo-sedes"
+@attribute [Authorize]
+@inject INexoApiClient ApiClient
+@inject NexoWeb.Common.Auth.PreferenciasState Preferencias
+@using NexoWeb.Common.Dtos
+
+<PageTitle>Comparativo Sedes — NEXO</PageTitle>
+
+<div class="inv-header">
+    <div class="inv-header__left">
+        <h1 class="inv-header__title">
+            <MudIcon Icon="@Icons.Material.Filled.CompareArrows" Class="inv-header__icon" />
+            Comparativo Sedes / Centros de Costo
+        </h1>
+        <p class="inv-header__sub">Ventas netas, compras recibidas y valor de stock por centro de costo en el período.</p>
+    </div>
+</div>
+
+@* ── Filtros ──────────────────────────────────────────────────────────── *@
+<div class="kx-filtros">
+    <MudDatePicker @bind-Date="_desde" Label="Desde" DateFormat="dd/MM/yyyy"
+                   PickerVariant="PickerVariant.Dialog" Variant="Variant.Outlined"
+                   Style="flex:1; min-width:140px;" />
+    <MudDatePicker @bind-Date="_hasta" Label="Hasta" DateFormat="dd/MM/yyyy"
+                   PickerVariant="PickerVariant.Dialog" Variant="Variant.Outlined"
+                   Style="flex:1; min-width:140px;" />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ConsultarAsync"
+               Disabled="_cargando" StartIcon="@Icons.Material.Filled.Search"
+               Style="flex-shrink:0; align-self:flex-end; height:56px; padding: 0 1.5rem;">
+        @(_cargando ? "Consultando..." : "Consultar")
+    </MudButton>
+</div>
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+}
+
+@if (_cargando)
+{
+    <div class="inv-skeleton">
+        @for (int i = 0; i < 5; i++) { <div class="inv-skeleton__row"></div> }
+    </div>
+}
+else if (_items.Count > 0)
+{
+    @if (Preferencias.VistaListado == "tarjetas")
+    {
+        @* ── Vista tarjetas (móvil) ─────────────────────────────── *@
+        <div class="inv-grid">
+            @foreach (var item in _items)
+            {
+                <div class="kx-card">
+                    <div class="kx-card__head">
+                        <div>
+                            <div class="kx-card__articulo">@item.CentroCosto</div>
+                        </div>
+                    </div>
+                    <div class="kx-card__rows">
+                        <div class="kx-card__row">
+                            <span>Ventas Netas</span>
+                            <strong class="inv-valor--verde">@item.TotalVentasNeto.ToString("C0")</strong>
+                        </div>
+                        <div class="kx-card__row">
+                            <span># Facturas</span>
+                            <span>@item.CantidadFacturas</span>
+                        </div>
+                        <div class="kx-card__row">
+                            <span>Entradas (valor)</span>
+                            <strong>@item.TotalEntradas.ToString("C0")</strong>
+                        </div>
+                        <div class="kx-card__row">
+                            <span>Stock Actual</span>
+                            <span>@item.StockValorActual.ToString("C0")</span>
+                        </div>
+                    </div>
+                </div>
+            }
+            @* Totales *@
+            <div class="kx-card" style="border-color: var(--mud-palette-primary); background: var(--n-surface-2);">
+                <div class="kx-card__head">
+                    <div class="kx-card__articulo" style="font-weight:700;">TOTALES</div>
+                </div>
+                <div class="kx-card__rows">
+                    <div class="kx-card__row">
+                        <span>Ventas Netas</span>
+                        <strong class="inv-valor--verde">@_items.Sum(i => i.TotalVentasNeto).ToString("C0")</strong>
+                    </div>
+                    <div class="kx-card__row">
+                        <span># Facturas</span>
+                        <span>@_items.Sum(i => i.CantidadFacturas)</span>
+                    </div>
+                    <div class="kx-card__row">
+                        <span>Entradas (valor)</span>
+                        <strong>@_items.Sum(i => i.TotalEntradas).ToString("C0")</strong>
+                    </div>
+                    <div class="kx-card__row">
+                        <span>Stock Actual</span>
+                        <span>@_items.Sum(i => i.StockValorActual).ToString("C0")</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    else
+    {
+        @* ── Vista tabla (escritorio) ───────────────────────────── *@
+        <div class="inv-table-wrap">
+            <table class="inv-table">
+                <thead>
+                    <tr>
+                        <th>Centro de Costo</th>
+                        <th class="inv-table__num">Ventas Netas</th>
+                        <th class="inv-table__num"># Facturas</th>
+                        <th class="inv-table__num">Entradas (valor)</th>
+                        <th class="inv-table__num">Uds. Entradas</th>
+                        <th class="inv-table__num">Stock Actual</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in _items)
+                    {
+                        <tr class="inv-table__row">
+                            <td><strong>@item.CentroCosto</strong></td>
+                            <td class="inv-table__num inv-valor--verde">@item.TotalVentasNeto.ToString("C0")</td>
+                            <td class="inv-table__num">@item.CantidadFacturas</td>
+                            <td class="inv-table__num">@item.TotalEntradas.ToString("C0")</td>
+                            <td class="inv-table__num inv-muted">@item.CantidadEntradas.ToString("N2")</td>
+                            <td class="inv-table__num">@item.StockValorActual.ToString("C0")</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr style="font-weight:700; border-top: 2px solid var(--n-border);">
+                        <td>TOTALES</td>
+                        <td class="inv-table__num inv-valor--verde">@_items.Sum(i => i.TotalVentasNeto).ToString("C0")</td>
+                        <td class="inv-table__num">@_items.Sum(i => i.CantidadFacturas)</td>
+                        <td class="inv-table__num">@_items.Sum(i => i.TotalEntradas).ToString("C0")</td>
+                        <td class="inv-table__num inv-muted">@_items.Sum(i => i.CantidadEntradas).ToString("N2")</td>
+                        <td class="inv-table__num">@_items.Sum(i => i.StockValorActual).ToString("C0")</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    }
+}
+else if (_consultaEjecutada)
+{
+    <div class="inv-vacio">
+        <MudIcon Icon="@Icons.Material.Outlined.SearchOff" Style="font-size:3rem; color:var(--n-text-3); display:block; margin-bottom:.75rem;" />
+        <p>No hay centros de costo con datos para el período indicado.</p>
+    </div>
+}
+else
+{
+    <div class="inv-vacio">
+        <MudIcon Icon="@Icons.Material.Outlined.FilterList" Style="font-size:2.5rem; color:var(--n-text-3); display:block; margin-bottom:.75rem;" />
+        <p>Selecciona el período y presiona <strong>Consultar</strong> para generar el comparativo.</p>
+    </div>
+}
+
+@code {
+    private List<ComparativoSedeItem> _items          = new();
+    private DateTime? _desde = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime? _hasta = DateTime.Today;
+    private bool  _cargando;
+    private bool  _consultaEjecutada;
+    private string? _error;
+
+    private async Task ConsultarAsync()
+    {
+        _cargando = true; _error = null; _consultaEjecutada = true;
+        try
+        {
+            var q = new List<string>();
+            if (_desde.HasValue) q.Add($"desde={_desde.Value:yyyy-MM-dd}");
+            if (_hasta.HasValue) q.Add($"hasta={_hasta.Value:yyyy-MM-dd}");
+            var ruta = "api/reportes/comparativo-sedes" + (q.Count > 0 ? "?" + string.Join("&", q) : "");
+            _items = await ApiClient.GetAsync<List<ComparativoSedeItem>>(ruta) ?? new();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _cargando = false; }
+    }
+}

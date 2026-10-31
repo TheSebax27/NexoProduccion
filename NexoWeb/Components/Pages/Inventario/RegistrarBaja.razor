@@ -32,8 +32,13 @@
     </div>
 
     @* ── Info artículo si está seleccionado ───────────────────────── *@
-    @if (ArticuloSeleccionado is { } artInfo && _stockArticulo is { } s)
+    @if (_stockCargando)
     {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-2" />
+    }
+    @if (ArticuloSeleccionado is { } artInfo && !_stockCargando)
+    {
+        var stockMostrar = _stockEnBodegaSeleccionada;
         <div class="inv-art-info">
             <div class="inv-art-info__item">
                 <span class="inv-muted">Presentación</span>
@@ -44,17 +49,17 @@
                 </strong>
             </div>
             <div class="inv-art-info__item">
-                <span class="inv-muted">Stock disponible</span>
+                <span class="inv-muted">Stock @(_bodegaId.HasValue ? "en bodega" : "total")</span>
                 @if (artInfo.EsFraccionado && artInfo.Fracciones is > 0)
                 {
                     var embNombre    = artInfo.PresentacionNombre ?? artInfo.PresentacionCodigo?.ToUpper() ?? "embalajes";
-                    var cajasTotales = Math.Floor(s.CantidadActual);
-                    var undSueltas   = Math.Round((s.CantidadActual - cajasTotales) * artInfo.Fracciones!.Value);
+                    var cajasTotales = Math.Floor(stockMostrar);
+                    var undSueltas   = Math.Round((stockMostrar - cajasTotales) * artInfo.Fracciones!.Value);
                     <strong>@($"{cajasTotales:N0} {embNombre.ToLower()} + {undSueltas:N0} und")</strong>
                 }
                 else
                 {
-                    <strong>@s.CantidadActual.ToString("N2") @(artInfo.PresentacionCodigo ?? "")</strong>
+                    <strong>@stockMostrar.ToString("N2") @(artInfo.PresentacionCodigo ?? "")</strong>
                 }
             </div>
         </div>
@@ -88,7 +93,7 @@
                                  Format="N0" Variant="Variant.Outlined" />
             </div>
             <div class="inv-cant-total">
-                Total baja: <strong>@(_cantidadPerdida.ToString("N5"))</strong> @labelEmb =
+                Total baja: <strong>@(_cantidadPerdida.ToString("N4"))</strong> @labelEmb =
                 <strong>@((_cantidadPerdida * artBaja.Fracciones!.Value).ToString("N0"))</strong> und
             </div>
             <button class="inv-modo-link" @onclick="@(() => _modoManual = true)">
@@ -125,13 +130,17 @@
             }
         }
 
+        @if (_stockCargando)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-1" Style="max-width:300px" />
+        }
         @if (_bodegaId.HasValue && _articuloId.HasValue)
         {
             var stockBodega = _stock.Where(s => s.ArticuloID == _articuloId && s.BodegaID == _bodegaId).Sum(s => s.CantidadActual);
             if (_cantidadPerdida > stockBodega && stockBodega > 0)
             {
                 <div class="inv-alerta-cant">
-                    ⚠ La cantidad supera el stock disponible en esta bodega (@stockBodega.ToString("N5")).
+                    ⚠ La cantidad supera el stock disponible en esta bodega (@stockBodega.ToString("N2")).
                 </div>
             }
         }
@@ -169,7 +178,7 @@
             @if (_fechaBajaPersonalizada)
             {
                 <MudDatePicker @bind-Date="_fechaBaja" Variant="Variant.Outlined"
-                               MaxDate="DateTime.Today" Placeholder="Selecciona fecha"
+                               MaxDate="NexoWeb.Common.ColombiaClock.Today" Placeholder="Selecciona fecha"
                                DateFormat="dd/MM/yyyy" Class="flex-1" />
             }
         </div>
@@ -219,10 +228,14 @@
 
     private ArticuloItem? ArticuloSeleccionado => _articuloSeleccionado;
 
-    private StockConsolidadoItem? _stockArticulo =>
+    // Stock del artículo filtrado por bodega seleccionada (suma de lotes).
+    // Si no hay bodega seleccionada muestra el total de todas las bodegas.
+    private decimal _stockEnBodegaSeleccionada =>
         _articuloId.HasValue
-            ? _stock.Where(s => s.ArticuloID == _articuloId.Value).OrderByDescending(s => s.CantidadActual).FirstOrDefault()
-            : null;
+            ? _bodegaId.HasValue
+                ? _stock.Where(s => s.ArticuloID == _articuloId.Value && s.BodegaID == _bodegaId.Value).Sum(s => s.CantidadActual)
+                : _stock.Where(s => s.ArticuloID == _articuloId.Value).Sum(s => s.CantidadActual)
+            : 0m;
 
     private List<BodegaItem> _bodegasConStock =>
         _articuloId is null
@@ -233,28 +246,40 @@
         _articuloSeleccionado is not null && _bodegaId.HasValue && _motivoId.HasValue &&
         _cantidadPerdida > 0 && _observacion.Trim().Length >= 5;
 
+    private bool _stockCargando;
+
     protected override async Task OnInitializedAsync()
     {
         var t2 = ApiClient.GetAsync<List<BodegaItem>>("api/catalogo/bodegas");
-        var t3 = ApiClient.GetAsync<List<StockConsolidadoItem>>("api/inventario/stock");
         var t4 = ApiClient.GetAsync<List<MotivoPerdidaItem>>("api/inventario/motivos-perdida");
-        await Task.WhenAll(t2, t3, t4);
+        await Task.WhenAll(t2, t4);
         _bodegas = await t2 ?? new();
-        _stock   = await t3 ?? new();
         _motivos = await t4 ?? new();
     }
 
-    private void OnArticuloCambiado(ArticuloItem? art)
+    private async Task OnArticuloCambiado(ArticuloItem? art)
     {
         _articuloSeleccionado = art;
-        _modoManual  = false;
-        _cajas       = 0;
-        _unidades    = 0;
+        _modoManual      = false;
+        _cajas           = 0;
+        _unidades        = 0;
         _cantidadPerdida = 0;
-        if (_bodegaId.HasValue && _bodegasConStock.All(b => b.BodegaID != _bodegaId.Value))
-            _bodegaId = null;
-        if (_bodegasConStock.Count == 1)
-            _bodegaId = _bodegasConStock[0].BodegaID;
+        _bodegaId        = null;
+        _stock           = new();
+
+        if (art is not null)
+        {
+            _stockCargando = true;
+            try
+            {
+                _stock = await ApiClient.GetAsync<List<StockConsolidadoItem>>(
+                    $"api/inventario/stock?articuloId={art.ArticuloID}") ?? new();
+            }
+            finally { _stockCargando = false; }
+
+            if (_bodegasConStock.Count == 1)
+                _bodegaId = _bodegasConStock[0].BodegaID;
+        }
     }
 
     private void RecalcularDesdeCajas()
@@ -287,7 +312,7 @@
         var art2 = ArticuloSeleccionado;
         var embLabel = art2?.PresentacionNombre ?? art2?.PresentacionCodigo?.ToUpper() ?? "embalajes";
         var cantDisplay = art2?.EsFraccionado == true && art2.Fracciones is > 0
-            ? $"{_cantidadPerdida:N5} {embLabel.ToLower()} ({_cantidadPerdida * art2.Fracciones!.Value:N0} und)"
+            ? $"{_cantidadPerdida:N4} {embLabel.ToLower()} ({_cantidadPerdida * art2.Fracciones!.Value:N0} und)"
             : $"{_cantidadPerdida:N2} {pres}";
 
         var consumoDiario = _stock.Where(s => s.ArticuloID == _articuloId).FirstOrDefault()?.ConsumoDiarioProm;

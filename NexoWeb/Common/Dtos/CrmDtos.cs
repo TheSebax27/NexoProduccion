@@ -100,6 +100,10 @@ public record NotaLeadItem(
     string? EtapaOrigen, string? EtapaDestino, string? Usuario, DateTime Fecha);
 public record CrearNotaLeadRequest(string Texto, string Tipo = "MANUAL", string? EtapaOrigen = null, string? EtapaDestino = null);
 
+public record NotaClienteItem(
+    int NotaID, int ClienteID, string Texto, string Tipo, string? Usuario, DateTime Fecha);
+public record CrearNotaClienteRequest(string Texto);
+
 // ---------- Pipeline unificado (Leads + Oportunidades en una sola vista) ----------
 public record PipelineItem(
     string Tipo, int ID, int? LeadID, int? OportunidadID, int? ClienteID, string? ExternalIdCliente,
@@ -147,15 +151,15 @@ public record CrearActividadRequest(
 public record CompletarActividadRequest(bool Completada);
 
 // ---------- Cotizaciones (agosto 2026) ----------
-public record LineaCotizacionInput(int ArticuloID, decimal Cantidad, decimal PrecioUnitario);
+public record LineaCotizacionInput(int? ArticuloID, decimal Cantidad, decimal PrecioUnitario, int? ComboID = null);
 public record CotizacionItem(
     int CotizacionID, int ClienteID, string Cliente, int? OportunidadID, string? OportunidadNombre,
     DateTime Fecha, DateTime? ValidoHasta, string Estado, string? Notas, int? FacturaID, decimal Total,
-    int? CentroCostoID = null, string? CentroCosto = null
+    int? CentroCostoID = null, string? CentroCosto = null, string? TipDocFactura = null
 );
 public record CrearCotizacionRequest(int ClienteID, int? OportunidadID, DateTime Fecha, DateTime? ValidoHasta, string? Notas, List<LineaCotizacionInput> Lineas, int? CentroCostoID = null);
 public record ActualizarEstadoCotizacionRequest(string Estado);
-public record CotizacionLineaItem(int LineaID, int CotizacionID, int ArticuloID, string SkuArticulo, string NombreArticulo, decimal Cantidad, decimal PrecioUnitario, decimal Subtotal);
+public record CotizacionLineaItem(int LineaID, int CotizacionID, int? ArticuloID, string? SkuArticulo, string NombreArticulo, decimal Cantidad, decimal PrecioUnitario, decimal Subtotal, int? ComboID = null);
 public record ConvertirCotizacionResponse(int FacturaId);
 
 // ---------- Métricas del Pipeline ----------

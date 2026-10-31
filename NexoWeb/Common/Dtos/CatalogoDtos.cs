@@ -222,7 +222,7 @@ public record ActualizarProveedorRequest(
 );
 
 // Informa si un NIT ya está registrado como cliente y/o proveedor en NEXO
-public record DualRolInfo(bool EsCliente, int? ClienteID, bool EsProveedor, int? ProveedorID);
+public record DualRolInfo(bool EsCliente, int? ClienteID, bool EsProveedor, int? ProveedorID, string? ClienteExternalId = null);
 
 // Auditoría de cambios de precio por artículo
 public record HistorialPrecioItem(
@@ -274,3 +274,7 @@ public record PresentacionItem(string Codigo, string Presentacion, decimal? Frac
 }
 public record CrearPresentacionRequest(string Codigo, string Presentacion, decimal? Fracciones = null, string? Tipo = null);
 public record ActualizarPresentacionRequest(string Presentacion, decimal? Fracciones = null, string? Tipo = null);
+
+// Precios por sede/centro de costo
+public record PrecioPorCentroItem(int ArticuloID, int CentroCostoID, string NombreCentro, decimal PPublico, decimal? PBodega, decimal? PCredito);
+public record UpsertPrecioPorCentroRequest(int ArticuloID, int CentroCostoID, decimal PPublico, decimal? PBodega, decimal? PCredito);

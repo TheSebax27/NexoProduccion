@@ -125,6 +125,11 @@ public record NotaLeadItem(
     string? EtapaOrigen, string? EtapaDestino, string? Usuario, DateTime Fecha);
 public record CrearNotaLeadRequest(string Texto, string Tipo = "MANUAL", string? EtapaOrigen = null, string? EtapaDestino = null);
 
+// ---------- Notas de Cliente ----------
+public record NotaClienteItem(
+    int NotaID, int ClienteID, string Texto, string Tipo, string? Usuario, DateTime Fecha);
+public record CrearNotaClienteRequest(string Texto);
+
 // ---------- Pipeline unificado (Leads + Oportunidades en una sola vista) ----------
 // Tipo: "LEAD" para registros de Crm.Leads sin oportunidad vinculada.
 //       "OPORTUNIDAD" para registros de Crm.Oportunidades.
@@ -178,15 +183,15 @@ public record CrearActividadRequest(
 public record CompletarActividadRequest(bool Completada);
 
 // ---------- Cotizaciones (agosto 2026) ----------
-public record LineaCotizacionInput(int ArticuloID, decimal Cantidad, decimal PrecioUnitario);
+public record LineaCotizacionInput(int? ArticuloID, decimal Cantidad, decimal PrecioUnitario, int? ComboID = null);
 public record CotizacionItem(
     int CotizacionID, int ClienteID, string Cliente, int? OportunidadID, string? OportunidadNombre,
     DateTime Fecha, DateTime? ValidoHasta, string Estado, string? Notas, int? FacturaID, decimal Total,
-    int? CentroCostoID = null, string? CentroCosto = null
+    int? CentroCostoID = null, string? CentroCosto = null, string? TipDocFactura = null
 );
 public record CrearCotizacionRequest(int ClienteID, int? OportunidadID, DateTime Fecha, DateTime? ValidoHasta, string? Notas, List<LineaCotizacionInput> Lineas, int? CentroCostoID = null);
 public record ActualizarEstadoCotizacionRequest(string Estado);
-public record CotizacionLineaItem(int LineaID, int CotizacionID, int ArticuloID, string SkuArticulo, string NombreArticulo, decimal Cantidad, decimal PrecioUnitario, decimal Subtotal);
+public record CotizacionLineaItem(int LineaID, int CotizacionID, int? ArticuloID, string? SkuArticulo, string NombreArticulo, decimal Cantidad, decimal PrecioUnitario, decimal Subtotal, int? ComboID = null);
 public record ConvertirCotizacionResponse(int FacturaId);
 
 // Datos para generar el PDF de una cotización
@@ -225,3 +230,49 @@ public record PrediccionCompraItem(
     DateTime? UltimaCompra,
     DateTime? ProximaCompraEsperada,
     int TotalCompras);
+
+// Panel recompra: todos los clientes con prediccion de urgencia
+public record PanelRecompraItem(
+    int ClienteID, string ExternalId, string Nombre, string? Telefono, string? Email,
+    string? Responsable,
+    DateTime? UltimaCompra, double? PromedioDias, DateTime? ProximaCompra,
+    int TotalCompras,
+    // Calculados:
+    int? DiasDesdeUltima,    // dias desde ultima compra (null si nunca compro)
+    int? DiasRestantes,       // positivo = aun tiempo, negativo = pasado de la fecha
+    string Urgencia           // VENCIDO / HOY / PROXIMO / NORMAL / SIN_HISTORIAL
+);
+
+// Comisiones
+public record ConfigComisionItem(
+    int ConfigID, int EmpleadoID, string NombreEmpleado,
+    decimal PorcentajeBase, decimal MetaMensual, decimal BonoPorMeta, bool Activo);
+
+public record GuardarConfigComisionRequest(
+    int EmpleadoID, decimal PorcentajeBase, decimal MetaMensual, decimal BonoPorMeta);
+
+public record DashboardComisionItem(
+    int EmpleadoID, string NombreEmpleado,
+    decimal MetaMensual, decimal PorcentajeBase, decimal BonoPorMeta,
+    decimal TotalVentas, decimal ComisionBase, decimal Bono, decimal TotalComision,
+    int TotalFacturas, double PorcentajeMeta);
+
+public record ResumenComisionesItem(
+    int EmpleadoID, string NombreEmpleado,
+    decimal MetaMensual, decimal TotalVentas,
+    decimal TotalComision, double PorcentajeMeta, int TotalFacturas);
+
+// WhatsApp multi-numero
+public record NumeroWhatsAppItem(
+    int NumeroWAID, string Descripcion, string Numero,
+    int? EmpleadoID, string? NombreEmpleado,
+    int? CentroCostoID, string? NombreCentroCosto,
+    bool Activo);
+
+public record CrearNumeroWhatsAppRequest(
+    string Descripcion, string Numero,
+    int? EmpleadoID, int? CentroCostoID);
+
+// Historial proveedor
+public record EventoHistorialProveedorItem(
+    string TipoEvento, DateTime Fecha, string Titulo, string? Detalle);

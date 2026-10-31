@@ -22,7 +22,7 @@ public class DashboardController : ControllerBase
     public async Task<ActionResult<IEnumerable<PlanVsRealPunto>>> PlanVsReal(
         [FromQuery] DateTime? desde, [FromQuery] DateTime? hasta)
     {
-        var hastaFinal = hasta ?? DateTime.Today;
+        var hastaFinal = hasta ?? NexoApi.Common.ColombiaClock.Today;
         var desdeFinal = desde ?? hastaFinal.AddDays(-14);
         return Ok(await _service.ObtenerPlanVsRealAsync(desdeFinal, hastaFinal));
     }
@@ -35,7 +35,7 @@ public class DashboardController : ControllerBase
     public async Task<ActionResult<IEnumerable<PerdidaPorMotivoItem>>> PerdidasPorMotivo(
         [FromQuery] DateTime? desde, [FromQuery] DateTime? hasta)
     {
-        var hastaFinal = hasta ?? DateTime.Today;
+        var hastaFinal = hasta ?? NexoApi.Common.ColombiaClock.Today;
         var desdeFinal = desde ?? hastaFinal.AddDays(-30);
         return Ok(await _service.ObtenerPerdidasPorMotivoAsync(desdeFinal, hastaFinal));
     }
@@ -55,7 +55,7 @@ public class DashboardController : ControllerBase
     [Authorize]
     public async Task<ActionResult<ResumenCrmItem>> ResumenCrm([FromQuery] DateTime? desde, [FromQuery] DateTime? hasta)
     {
-        var hastaFinal = hasta ?? DateTime.Today;
+        var hastaFinal = hasta ?? NexoApi.Common.ColombiaClock.Today;
         var desdeFinal = desde ?? hastaFinal.AddDays(-30);
         return Ok(await _service.ObtenerResumenCrmAsync(desdeFinal, hastaFinal));
     }
@@ -77,7 +77,7 @@ public class DashboardController : ControllerBase
     public async Task<ActionResult<ResumenFacturacionItem>> ResumenFacturacion(
         [FromQuery] DateTime? desde, [FromQuery] DateTime? hasta)
     {
-        var hastaFinal = hasta ?? DateTime.Today;
+        var hastaFinal = hasta ?? NexoApi.Common.ColombiaClock.Today;
         var desdeFinal = desde ?? hastaFinal.AddDays(-30);
         return Ok(await _service.ObtenerResumenFacturacionAsync(desdeFinal, hastaFinal));
     }
@@ -90,7 +90,7 @@ public class DashboardController : ControllerBase
     public async Task<ActionResult<IEnumerable<TopClienteItem>>> TopClientes(
         [FromQuery] DateTime? desde, [FromQuery] DateTime? hasta, [FromQuery] int top = 10)
     {
-        var hastaFinal = hasta ?? DateTime.Today;
+        var hastaFinal = hasta ?? NexoApi.Common.ColombiaClock.Today;
         var desdeFinal = desde ?? hastaFinal.AddMonths(-3);
         return Ok(await _service.ObtenerTopClientesAsync(desdeFinal, hastaFinal, top));
     }
@@ -99,7 +99,7 @@ public class DashboardController : ControllerBase
     public async Task<ActionResult<IEnumerable<TopArticuloItem>>> TopArticulos(
         [FromQuery] DateTime? desde, [FromQuery] DateTime? hasta, [FromQuery] int top = 10)
     {
-        var hastaFinal = hasta ?? DateTime.Today;
+        var hastaFinal = hasta ?? NexoApi.Common.ColombiaClock.Today;
         var desdeFinal = desde ?? hastaFinal.AddMonths(-3);
         return Ok(await _service.ObtenerTopArticulosAsync(desdeFinal, hastaFinal, top));
     }
@@ -108,7 +108,7 @@ public class DashboardController : ControllerBase
     public async Task<ActionResult<IEnumerable<MargenArticuloItem>>> MargenArticulos(
         [FromQuery] DateTime? desde, [FromQuery] DateTime? hasta, [FromQuery] int top = 20)
     {
-        var hastaFinal = hasta ?? DateTime.Today;
+        var hastaFinal = hasta ?? NexoApi.Common.ColombiaClock.Today;
         var desdeFinal = desde ?? hastaFinal.AddMonths(-3);
         return Ok(await _service.ObtenerMargenPorArticuloAsync(desdeFinal, hastaFinal, top));
     }
@@ -116,6 +116,11 @@ public class DashboardController : ControllerBase
     [HttpGet("alertas-stock")]
     public async Task<ActionResult<IEnumerable<AlertaStockItem>>> AlertasStock()
         => Ok(await _service.ObtenerAlertasStockAsync());
+
+    [HttpGet("movimientos-inventario")]
+    public async Task<ActionResult<MovimientosInventarioPeriodo>> MovimientosInventario(
+        [FromQuery] DateTime desde, [FromQuery] DateTime hasta)
+        => Ok(await _service.ObtenerMovimientosInventarioPeriodoAsync(desde, hasta));
 
     [HttpGet("comparativa-yoy")]
     public async Task<ActionResult<IEnumerable<ComparativaMesItem>>> ComparativaYoY([FromQuery] int meses = 12)
@@ -137,25 +142,45 @@ public class DashboardController : ControllerBase
     public async Task<ActionResult<IEnumerable<ParComplementarioItem>>> ParesComplementarios([FromQuery] int top = 10)
         => Ok(await _service.ObtenerParesComplementariosAsync(top));
 
+    [HttpGet("comparativo-sedes")]
+    public async Task<ActionResult<IEnumerable<ComparativoSedeResumenItem>>> ComparativoSedes(
+        [FromQuery] DateTime? desde, [FromQuery] DateTime? hasta)
+    {
+        var hoy = NexoApi.Common.ColombiaClock.Today;
+        var hastaFinal = hasta ?? hoy;
+        var desdeFinal = desde ?? new DateTime(hoy.Year, hoy.Month, 1);
+        return Ok(await _service.ObtenerComparativoSedesAsync(desdeFinal, hastaFinal));
+    }
+
+    [HttpGet("ventas-articulo-por-sede")]
+    public async Task<ActionResult<IEnumerable<VentasArticuloPorSedeItem>>> VentasArticuloPorSede(
+        [FromQuery] int articuloId, [FromQuery] DateTime? desde, [FromQuery] DateTime? hasta)
+    {
+        var hoy = NexoApi.Common.ColombiaClock.Today;
+        var hastaFinal = hasta ?? hoy;
+        var desdeFinal = desde ?? new DateTime(hoy.Year, hoy.Month, 1);
+        return Ok(await _service.ObtenerVentasArticuloPorSedeAsync(articuloId, desdeFinal, hastaFinal));
+    }
+
     [HttpGet("exportar/excel")]
     public async Task<IActionResult> ExportarExcel([FromQuery] DateTime? desde, [FromQuery] DateTime? hasta)
     {
-        var hastaFinal = hasta ?? DateTime.Today;
+        var hastaFinal = hasta ?? NexoApi.Common.ColombiaClock.Today;
         var desdeFinal = desde ?? hastaFinal.AddDays(-30);
         var archivo = await _exportService.GenerarExcelAsync(desdeFinal, hastaFinal);
 
         return File(archivo, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            $"NEXO-Reporte-{DateTime.Now:yyyyMMdd-HHmm}.xlsx");
+            $"NEXO-Reporte-{NexoApi.Common.ColombiaClock.Now:yyyyMMdd-HHmm}.xlsx");
     }
 
     [HttpGet("exportar/pdf")]
     public async Task<IActionResult> ExportarPdf([FromQuery] DateTime? desde, [FromQuery] DateTime? hasta)
     {
-        var hastaFinal = hasta ?? DateTime.Today;
+        var hastaFinal = hasta ?? NexoApi.Common.ColombiaClock.Today;
         var desdeFinal = desde ?? hastaFinal.AddDays(-30);
         var archivo = await _exportService.GenerarPdfAsync(desdeFinal, hastaFinal);
 
-        return File(archivo, "application/pdf", $"NEXO-Reporte-{DateTime.Now:yyyyMMdd-HHmm}.pdf");
+        return File(archivo, "application/pdf", $"NEXO-Reporte-{NexoApi.Common.ColombiaClock.Now:yyyyMMdd-HHmm}.pdf");
     }
 
     [HttpGet("ventas-por-departamento")]

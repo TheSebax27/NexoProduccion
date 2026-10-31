@@ -313,7 +313,8 @@ public class TareaInicializarVisions
                         NroDocVisions   = @NroDocVisions,
                         TipDocVisions   = @TipDocVisions,
                         FechaConfirmada = GETDATE()
-                    WHERE FacturaID = @FacturaID;
+                    WHERE FacturaID = @FacturaID
+                      AND Estado = 'PENDIENTE';
                 END");
 
             // Staging de pedidos (órdenes de compra) NEXO → Visions Entradas.
@@ -385,8 +386,36 @@ public class TareaInicializarVisions
                         NroDocVisions   = @NroDocVisions,
                         TipDocVisions   = @TipDocVisions,
                         FechaConfirmada = GETDATE()
-                    WHERE PedidoID = @PedidoID;
+                    WHERE PedidoID = @PedidoID
+                      AND Estado = 'PENDIENTE';
                 END");
+
+            // Staging de combos NEXO ↔ Visions.
+            await connection.ExecuteAsync(@"
+                IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'NEXO_Combos')
+                CREATE TABLE dbo.NEXO_Combos (
+                    ComboID          INT           NOT NULL IDENTITY CONSTRAINT PK_NEXO_Combos PRIMARY KEY,
+                    NexoComboID      INT           NULL,
+                    ReferenciaVisions NVARCHAR(30) NOT NULL DEFAULT '',
+                    Nombre           NVARCHAR(200) NOT NULL DEFAULT '',
+                    Descripcion      NVARCHAR(500) NOT NULL DEFAULT '',
+                    PrecioManual     DECIMAL(18,2) NOT NULL DEFAULT 0,
+                    Estado           NVARCHAR(20)  NOT NULL DEFAULT 'Activo',
+                    Origen           NVARCHAR(10)  NOT NULL DEFAULT 'NEXO',
+                    FechaModificacion DATETIME     NOT NULL DEFAULT GETDATE(),
+                    Exportado        BIT           NOT NULL DEFAULT 0,
+                    Eliminado        BIT           NOT NULL DEFAULT 0
+                );");
+
+            await connection.ExecuteAsync(@"
+                IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'NEXO_CombosLineas')
+                CREATE TABLE dbo.NEXO_CombosLineas (
+                    ComboID    INT           NOT NULL,
+                    Orden      INT           NOT NULL,
+                    Referencia NVARCHAR(30)  NOT NULL DEFAULT '',
+                    Cantidad   DECIMAL(18,4) NOT NULL DEFAULT 0,
+                    CONSTRAINT PK_NEXO_CombosLineas PRIMARY KEY (ComboID, Orden)
+                );");
 
             // Parámetros requeridos en Visions para la integración NEXO.
             // 1518 (SINCANTSA): habilita búsqueda de cantidades al grabar salidas.
@@ -401,6 +430,15 @@ public class TareaInicializarVisions
                     VALUES (1905, 'NEXO', '1', 'MANEJAN NEXO', 'HABILITAR')
                 ELSE IF EXISTS (SELECT 1 FROM dbo.PARAMETROS WHERE CONSECUTIVO = 1905 AND VALOR = '0')
                     UPDATE dbo.PARAMETROS SET VALOR = '1' WHERE CONSECUTIVO = 1905;");
+
+            // Migracion: UNIQUE constraint en FacturaID para evitar duplicados por race condition.
+            await connection.ExecuteAsync(@"
+                IF NOT EXISTS (
+                    SELECT 1 FROM sys.indexes
+                    WHERE name = 'UQ_NEXO_FactPend_FacturaID'
+                      AND object_id = OBJECT_ID('dbo.NEXO_FacturasPendientes'))
+                ALTER TABLE dbo.NEXO_FacturasPendientes
+                ADD CONSTRAINT UQ_NEXO_FactPend_FacturaID UNIQUE (FacturaID);");
 
             // Sanear NULLs heredados de versiones anteriores del agente.
             // FechaCambio NULL en NEXO_TarjetasCambios impide que Dapper mapee DateTime y el batch falla.
@@ -421,6 +459,34 @@ public class TareaInicializarVisions
                 WHERE FULTV IS NULL OR FULTC IS NULL OR DFI IS NULL OR DFF IS NULL;");
             if (tarjetasReparadas > 0)
                 _logger.LogWarning("SaneamientoNulls: {N} articulos en TARJETA tenian fechas NULL — corregidos.", tarjetasReparadas);
+
+            // Tracking de precio real exportado por línea: detecta ediciones de precio en Visions.
+            await connection.ExecuteAsync(@"
+                IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'NEXO_VentasExportadasPrecios')
+                CREATE TABLE dbo.NEXO_VentasExportadasPrecios (
+                    CENTROCOSTO  SMALLINT      NOT NULL,
+                    TIPDOC       NVARCHAR(40)  NOT NULL,
+                    NRODOC       NVARCHAR(20)  NOT NULL,
+                    ORDEN        INT           NOT NULL,
+                    REFERENCIA   NVARCHAR(20)  NOT NULL,
+                    PRECIOREAL   DECIMAL(18,4) NOT NULL DEFAULT 0,
+                    CONSTRAINT PK_VentasExportadasPrecios
+                        PRIMARY KEY (CENTROCOSTO, TIPDOC, NRODOC, ORDEN, REFERENCIA)
+                );");
+
+            // Tabla de dedup para anulaciones: evita redetectar el mismo documento en cada ciclo.
+            await connection.ExecuteAsync(@"
+                IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'NEXO_VentasAnuladas')
+                CREATE TABLE dbo.NEXO_VentasAnuladas (
+                    CENTROCOSTO    INT           NOT NULL,
+                    TIPDOC         NVARCHAR(20)  NOT NULL,
+                    NRODOC         NVARCHAR(50)  NOT NULL,
+                    ORDEN          INT           NOT NULL,
+                    REFERENCIA     NVARCHAR(30)  NOT NULL,
+                    CANTIDAD       DECIMAL(18,4) NOT NULL,
+                    FechaAnulacion DATETIME      NOT NULL DEFAULT GETDATE(),
+                    CONSTRAINT PK_NEXO_VentasAnuladas PRIMARY KEY (CENTROCOSTO, TIPDOC, NRODOC, ORDEN, REFERENCIA)
+                );");
 
             _logger.LogInformation("Tablas NEXO_* verificadas/creadas en Visions correctamente");
         }

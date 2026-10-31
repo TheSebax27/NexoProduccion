@@ -1,4 +1,5 @@
 @using NexoWeb.Common.Dtos
+@inject IJSRuntime JS
 
 <MudDialog Style="min-width:480px">
     <DialogContent>
@@ -41,8 +42,10 @@
                     <MudItem xs="6">
                         <MudTextField @bind-Value="_password" Label="Contraseña" Required="true"
                                       RequiredError="Requerido" Variant="Variant.Outlined"
-                                      InputType="InputType.Password"
-                                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Lock" />
+                                      InputType="@(_verPwd ? InputType.Text : InputType.Password)"
+                                      Adornment="Adornment.End"
+                                      AdornmentIcon="@(_verPwd ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
+                                      OnAdornmentClick="@(() => _verPwd = !_verPwd)" />
                     </MudItem>
                 }
 
@@ -92,6 +95,7 @@
     private string _email = string.Empty;
     private string _username = string.Empty;
     private string _password = string.Empty;
+    private bool _verPwd;
     private int? _rolId;
     private int? _centroCostoId;
     private bool _estado = true;

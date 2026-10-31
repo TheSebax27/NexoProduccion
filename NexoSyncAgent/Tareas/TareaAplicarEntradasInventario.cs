@@ -59,7 +59,10 @@ public class TareaAplicarEntradasInventario
             return;
         }
 
-        if (evento.TipoEvento is "AJUSTE_INVENTARIO" or "ENTRADA_INVENTARIO" or "ENTRADA_PRODUCCION" or "BAJA_INVENTARIO" or "CONSUMO_INSUMO")
+        if (evento.TipoEvento is "AJUSTE_INVENTARIO" or "ENTRADA_INVENTARIO" or "ENTRADA_PRODUCCION"
+                              or "BAJA_INVENTARIO" or "CONSUMO_INSUMO"
+                              or "ENTRADA_PRODUCTO_TERMINADO" or "TRASPASO_RECIBIDO"
+                              or "RECEPCION_COMPRA")
         {
             AplicarEntradaInventario(evento);
             return;

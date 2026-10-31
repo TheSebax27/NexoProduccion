@@ -5,6 +5,8 @@
 @inject ISnackbar Snackbar
 @inject NexoWeb.Common.Auth.ConfiguracionEmpresaState ConfiguracionEmpresa
 @inject NexoWeb.Common.Auth.PreferenciasState Preferencias
+@inject IJSRuntime JS
+@inject NavigationManager Nav
 @using NexoWeb.Common.Dtos
 
 <PageTitle>Salidas - NEXO</PageTitle>
@@ -19,6 +21,11 @@
     </div>
     <div class="d-flex align-center" style="gap:8px">
         <VistaToggle OnCambio="StateHasChanged" />
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.RequestQuote"
+                   OnClick="@(() => Nav.NavigateTo("/facturacion/cotizaciones"))">
+            Cotización
+        </MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                    StartIcon="@Icons.Material.Filled.Add" OnClick="AbrirCreacionAsync">
             Nueva Factura
@@ -94,7 +101,10 @@
                         @context.SaldoPendiente.ToString("C0")
                     </MudTd>
                     <MudTd DataLabel="Estado">
-                        <MudChip T="string" Size="Size.Small" Color="@ColorEstado(context.Estado)">@EtiquetaEstado(context.Estado)</MudChip>
+                        <MudChip T="string" Size="Size.Small"
+                                 Color="@(context.VisionsConfirmado ? Color.Success : ColorEstado(context.Estado))">
+                            @(context.VisionsConfirmado ? "Pag. Visions" : EtiquetaEstado(context.Estado))
+                        </MudChip>
                     </MudTd>
                     <MudTd DataLabel="Visions">
                         @if (context.VisionsConfirmado)
@@ -104,6 +114,12 @@
                     </MudTd>
                     <MudTd DataLabel="Accion" Style="display:flex;gap:4px;align-items:center">
                         <MudButton Size="Size.Small" OnClick="@(() => AbrirGestionAsync(context))">Gestionar</MudButton>
+                        <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf" Color="Color.Default"
+                                       Size="Size.Small" Title="Descargar PDF"
+                                       OnClick="@(() => DescargarPdfAsync(context.FacturaID, context.NroDoc))" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Print" Color="Color.Default"
+                                       Size="Size.Small" Title="Imprimir"
+                                       OnClick="@(() => ImprimirFacturaAsync(context.FacturaID))" />
                         @if (!context.StockDescontado && !context.VisionsConfirmado)
                         {
                             <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Color="Color.Error"
@@ -127,9 +143,10 @@
                                 <div class="nexo-ec__name">@f.Cliente</div>
                                 @if (f.NitCliente is not null) { <div class="nexo-ec__sub">NIT @f.NitCliente</div> }
                             </div>
-                            <MudChip T="string" Size="Size.Small" Color="@ColorEstado(f.Estado)"
+                            <MudChip T="string" Size="Size.Small"
+                                     Color="@(f.VisionsConfirmado ? Color.Success : ColorEstado(f.Estado))"
                                      Style="margin-left:auto;font-size:0.68rem;height:22px;flex-shrink:0">
-                                @EtiquetaEstado(f.Estado)
+                                @(f.VisionsConfirmado ? "Pag. Visions" : EtiquetaEstado(f.Estado))
                             </MudChip>
                         </div>
                         <div class="nexo-ec__body">
@@ -156,6 +173,12 @@
                             </div>
                             <div style="display:flex;gap:4px">
                                 <MudButton Size="Size.Small" OnClick="@(() => AbrirGestionAsync(f))">Gestionar</MudButton>
+                                <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf" Color="Color.Default"
+                                               Size="Size.Small" Title="Descargar PDF"
+                                               OnClick="@(() => DescargarPdfAsync(f.FacturaID, f.NroDoc))" />
+                                <MudIconButton Icon="@Icons.Material.Filled.Print" Color="Color.Default"
+                                               Size="Size.Small" Title="Imprimir"
+                                               OnClick="@(() => ImprimirFacturaAsync(f.FacturaID))" />
                                 @if (!f.StockDescontado && !f.VisionsConfirmado)
                                 {
                                     <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Color="Color.Error"
@@ -250,7 +273,10 @@
                     <MudTd DataLabel="Total" Style="text-align:right">@context.Total.ToString("C0")</MudTd>
                     <MudTd DataLabel="Pagado" Style="text-align:right">@context.TotalPagado.ToString("C0")</MudTd>
                     <MudTd DataLabel="Estado">
-                        <MudChip T="string" Size="Size.Small" Color="@ColorEstado(context.Estado)">@EtiquetaEstado(context.Estado)</MudChip>
+                        <MudChip T="string" Size="Size.Small"
+                                 Color="@(context.VisionsConfirmado ? Color.Success : ColorEstado(context.Estado))">
+                            @(context.VisionsConfirmado ? "Pag. Visions" : EtiquetaEstado(context.Estado))
+                        </MudChip>
                     </MudTd>
                     <MudTd DataLabel="Inv.">
                         @if (context.StockDescontado)
@@ -268,6 +294,12 @@
                     </MudTd>
                     <MudTd DataLabel="Accion" Style="display:flex;gap:4px;align-items:center">
                         <MudButton Size="Size.Small" OnClick="@(() => AbrirGestionAsync(context))">Gestionar</MudButton>
+                        <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf" Color="Color.Default"
+                                       Size="Size.Small" Title="Descargar PDF"
+                                       OnClick="@(() => DescargarPdfAsync(context.FacturaID, context.NroDoc))" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Print" Color="Color.Default"
+                                       Size="Size.Small" Title="Imprimir"
+                                       OnClick="@(() => ImprimirFacturaAsync(context.FacturaID))" />
                         @if (context.VisionsConfirmado && !context.StockDescontado)
                         {
                             <MudButton Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined"
@@ -299,9 +331,10 @@
                                 <div class="nexo-ec__name">@f.Cliente</div>
                                 @if (f.NitCliente is not null) { <div class="nexo-ec__sub">NIT @f.NitCliente</div> }
                             </div>
-                            <MudChip T="string" Size="Size.Small" Color="@ColorEstado(f.Estado)"
+                            <MudChip T="string" Size="Size.Small"
+                                     Color="@(f.VisionsConfirmado ? Color.Success : ColorEstado(f.Estado))"
                                      Style="margin-left:auto;font-size:0.68rem;height:22px;flex-shrink:0">
-                                @EtiquetaEstado(f.Estado)
+                                @(f.VisionsConfirmado ? "Pag. Visions" : EtiquetaEstado(f.Estado))
                             </MudChip>
                         </div>
                         <div class="nexo-ec__body">
@@ -483,7 +516,9 @@
     </MudTabPanel>
 </MudTabs>
 
-@* ── Ventas recibidas desde Visions ── *@
+@* ── Ventas recibidas desde Visions (solo en Historial) ── *@
+@if (_tabActivo == 1)
+{
 <MudExpansionPanels Class="mt-4">
     <MudExpansionPanel Text="@($"Ventas de Visions ({_totalVisions:N0} documentos)")"
                        Icon="@Icons.Material.Filled.Store" IsInitiallyExpanded="true">
@@ -538,6 +573,7 @@
                     <MudTh>CC</MudTh>
                     <MudTh Style="text-align:right">Total</MudTh>
                     <MudTh Style="text-align:right">Líneas</MudTh>
+                    <MudTh></MudTh>
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd><MudChip T="string" Size="Size.Small" Color="@ColorTipDoc(context.TipDoc)">@context.TipDoc</MudChip></MudTd>
@@ -553,12 +589,18 @@
                             @context.Lineas
                         </MudButton>
                     </MudTd>
+                    <MudTd>
+                        <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf" Color="Color.Default"
+                                       Size="Size.Small" Title="Descargar PDF"
+                                       OnClick="@(() => DescargarPdfVisionsAsync(context.CentroCostoID, context.TipDoc, context.NroDoc))" />
+                    </MudTd>
                 </RowTemplate>
             </MudTable>
             </div>
         }
     </MudExpansionPanel>
 </MudExpansionPanels>
+} @* fin @if (_tabActivo == 1) *@
 
 @code {
     // ── Estado general ──
@@ -573,14 +615,14 @@
     private List<DevolucionItem> _devoluciones = new();
     private bool    _devCargando;
     private string? _devFiltroTipo;
-    private DateTime? _devDesde = DateTime.Today.AddDays(-30);
+    private DateTime? _devDesde = NexoWeb.Common.ColombiaClock.Today.AddDays(-30);
     private DateTime? _devHasta;
 
     // ── Tab Pendientes ──
     private List<FacturaItem> _pendientes = new();
     private bool   _cargandoPend = true;
     private int    _paginaPend = 1;
-    private const int _tamanoPend = 100;
+    private const int _tamanoPend = 50;
     private int    _totalPend = 0;
     private int    _totalPaginasPend => (int)Math.Ceiling((double)_totalPend / _tamanoPend);
 
@@ -592,10 +634,10 @@
     private int?    _filtroClienteId => _filtroCliente?.ClienteID;
     private int?    _filtroCentroCostoId;
     private string? _filtroEstado;
-    private DateTime? _filtroDesde = DateTime.Today.AddDays(-30);
+    private DateTime? _filtroDesde = NexoWeb.Common.ColombiaClock.Today.AddDays(-30);
     private DateTime? _filtroHasta;
     private int _pagina = 1;
-    private const int _tamano = 100;
+    private const int _tamano = 50;
     private int _total  = 0;
     private int _totalPaginas => (int)Math.Ceiling((double)_total / _tamano);
 
@@ -603,7 +645,7 @@
     private List<VentaVisionsItem> _ventasVisions = new();
     private bool    _vCargando;
     private string? _vTipDoc;
-    private DateTime? _vDesde = DateTime.Today.AddDays(-30);
+    private DateTime? _vDesde = NexoWeb.Common.ColombiaClock.Today.AddDays(-30);
     private DateTime? _vHasta;
     private int _vPagina = 1;
     private const int _vTamano = 50;
@@ -641,14 +683,25 @@
         var tareaVisions  = CargarVentasVisionsAsync();
         var tareaAlertas  = ApiClient.GetAsync<int>("api/facturacion/stock-fallido-count");
 
-        await Task.WhenAll(tareaCombos, tareaCentros, tareaPend, tareaHist, tareaVisions, tareaAlertas);
-        _stockFallidoCount = await tareaAlertas;
+        try { await Task.WhenAll(tareaCombos, tareaCentros, tareaPend, tareaHist, tareaVisions, tareaAlertas); }
+        catch (HttpRequestException) { /* errores parciales manejados individualmente abajo */ }
 
-        _combosActivos = (await tareaCombos ?? new()).Where(c => c.Estado != "Inactivo").ToList();
-        _centrosCosto = (await tareaCentros ?? new())
-            .Where(c => c.Estado)
-            .Select(c => new CentroCostoBasicoItem(c.CentroCostoID, c.Nombre, c.TieneVisions))
-            .ToList();
+        try { _stockFallidoCount = await tareaAlertas; } catch { }
+
+        try
+        {
+            _combosActivos = (await tareaCombos ?? new()).Where(c => c.Estado != "Inactivo").ToList();
+        }
+        catch { _combosActivos = new(); }
+
+        try
+        {
+            _centrosCosto = (await tareaCentros ?? new())
+                .Where(c => c.Estado)
+                .Select(c => new CentroCostoBasicoItem(c.CentroCostoID, c.Nombre, c.TieneVisions))
+                .ToList();
+        }
+        catch { _centrosCosto = new(); }
     }
 
     // ── Pendientes ──
@@ -744,7 +797,7 @@
         var dialog = await DialogService.ShowAsync<DevolucionDialog>("Nueva Devolución",
             new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true });
         var result = await dialog.Result;
-        if (!result.Canceled) await CargarDevolucionesAsync();
+        if (result?.Canceled == false) await CargarDevolucionesAsync();
     }
 
     // ── Diálogos ──
@@ -813,6 +866,47 @@
         catch (HttpRequestException ex)
         {
             Snackbar.Add($"Error al descontar stock: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task DescargarPdfAsync(int facturaId, string? nroDoc)
+    {
+        try
+        {
+            var bytes = await ApiClient.GetBytesAsync($"api/facturacion/facturas/{facturaId}/pdf");
+            var nombre = string.IsNullOrWhiteSpace(nroDoc) ? $"factura-{facturaId}.pdf" : $"factura-{nroDoc}.pdf";
+            await JS.InvokeVoidAsync("nexoDescargarArchivo", nombre, "application/pdf", Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"No se pudo generar el PDF: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task ImprimirFacturaAsync(int facturaId)
+    {
+        try
+        {
+            var bytes = await ApiClient.GetBytesAsync($"api/facturacion/facturas/{facturaId}/pdf");
+            await JS.InvokeVoidAsync("nexoImprimirPdf", Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"No se pudo imprimir: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task DescargarPdfVisionsAsync(int centroCostoId, string tipDoc, string nroDoc)
+    {
+        try
+        {
+            var url = $"api/integracion/ventas-visions/pdf?centroCostoId={centroCostoId}&tipDoc={Uri.EscapeDataString(tipDoc)}&nroDoc={Uri.EscapeDataString(nroDoc)}";
+            var bytes = await ApiClient.GetBytesAsync(url);
+            await JS.InvokeVoidAsync("nexoDescargarArchivo", $"visions-{nroDoc}.pdf", "application/pdf", Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"No se pudo generar el PDF: {ex.Message}", Severity.Error);
         }
     }
 

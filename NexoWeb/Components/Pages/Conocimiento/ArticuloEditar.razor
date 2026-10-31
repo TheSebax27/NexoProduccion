@@ -4,6 +4,7 @@
 @inject INexoApiClient Api
 @inject NavigationManager Nav
 @inject ISnackbar Snackbar
+@using Microsoft.AspNetCore.Components.Forms
 
 <PageTitle>@(_esNuevo ? "Nuevo Artículo" : "Editar Artículo") | NEXO ERP</PageTitle>
 
@@ -22,17 +23,61 @@
             <MudTextField @bind-Value="_titulo" Label="Título *" Variant="Variant.Outlined"
                           Counter="300" MaxLength="300" />
         </MudItem>
-        <MudItem xs="12" sm="6">
+        <MudItem xs="12" sm="4">
+            <MudSelect T="int?" @bind-Value="_grupoId" Label="Grupo" Variant="Variant.Outlined"
+                       Placeholder="Sin grupo" Clearable="true">
+                @foreach (var g in _grupos)
+                {
+                    <MudSelectItem T="int?" Value="@((int?)g.GrupoID)">@g.Nombre</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="4">
             <MudTextField @bind-Value="_categoria" Label="Categoría *" Variant="Variant.Outlined"
                           Placeholder="General, Bug, Procedimiento, FAQ..." />
         </MudItem>
-        <MudItem xs="12" sm="6">
+        <MudItem xs="12" sm="4">
             <MudTextField @bind-Value="_tags" Label="Tags (coma separados)" Variant="Variant.Outlined"
                           Placeholder="inventario, facturación, login..." />
         </MudItem>
         <MudItem xs="12">
             <MudTextField @bind-Value="_contenido" Label="Contenido *" Variant="Variant.Outlined"
                           Lines="16" Placeholder="Escribe el artículo aquí. Puedes usar saltos de línea." />
+        </MudItem>
+        <MudItem xs="12">
+            <div class="d-flex align-center gap-3">
+                <MudFileUpload T="IBrowserFile" FilesChanged="SubirImagenAsync"
+                               Accept=".jpg,.jpeg,.png,.gif,.webp" MaximumFileCount="1">
+                    <ActivatorContent>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Default"
+                                   StartIcon="@Icons.Material.Filled.AddPhotoAlternate"
+                                   Disabled="_subiendoImagen">
+                            @if (_subiendoImagen)
+                            { <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-1" /> }
+                            Agregar imagen
+                        </MudButton>
+                    </ActivatorContent>
+                </MudFileUpload>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    JPG · PNG · GIF · WebP · máx 10 MB.
+                </MudText>
+            </div>
+            @if (_imagenesAdjuntas.Count > 0)
+            {
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                    @foreach (var img in _imagenesAdjuntas)
+                    {
+                        var imgUrl = img;
+                        <div style="position:relative;display:inline-block">
+                            <img src="/@imgUrl" alt="imagen adjunta"
+                                 style="height:80px;border-radius:6px;object-fit:cover;border:1px solid var(--mud-palette-lines-default)" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small"
+                                           Style="position:absolute;top:-8px;right:-8px;background:var(--mud-palette-surface)"
+                                           OnClick="@(() => _imagenesAdjuntas.Remove(imgUrl))" />
+                        </div>
+                    }
+                </div>
+            }
         </MudItem>
         @if (!_esNuevo)
         {
@@ -61,36 +106,88 @@
 
     private bool _esNuevo => ArticuloID == 0;
     private bool _guardando;
+    private bool _subiendoImagen;
+
+    private record GrupoItem(int GrupoID, string Nombre);
+    private record ImagenUploadResponse(string Url);
+    private record ArticuloItem(
+        int ArticuloID, string Titulo, string Contenido, string Categoria,
+        string? Tags, int? GrupoID, string? GrupoNombre, int AutorID, string? AutorNombre,
+        DateTime FechaCreacion, DateTime FechaActualizacion, bool Activo, int Vistas);
+
+    private static readonly System.Text.RegularExpressions.Regex _imgMd =
+        new(@"!\[[^\]]*\]\(([^)]+)\)", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private List<GrupoItem> _grupos = [];
     private string _titulo = string.Empty;
     private string _contenido = string.Empty;
     private string _categoria = "General";
     private string? _tags;
+    private int? _grupoId;
     private bool _activo = true;
-
-    private record ArticuloItem(
-        int ArticuloID, string Titulo, string Contenido, string Categoria,
-        string? Tags, int AutorID, string? AutorNombre,
-        DateTime FechaCreacion, DateTime FechaActualizacion, bool Activo, int Vistas);
+    private List<string> _imagenesAdjuntas = [];
 
     protected override async Task OnInitializedAsync()
     {
+        _grupos = (await Api.GetAsync<List<GrupoItem>>("api/conocimiento/grupos") ?? []);
+
         if (!_esNuevo)
         {
             var art = await Api.GetAsync<ArticuloItem>($"api/conocimiento/{ArticuloID}");
             if (art is not null)
             {
                 _titulo    = art.Titulo;
-                _contenido = art.Contenido;
                 _categoria = art.Categoria;
                 _tags      = art.Tags;
                 _activo    = art.Activo;
+                _grupoId   = art.GrupoID.HasValue && _grupos.Any(g => g.GrupoID == art.GrupoID)
+                             ? art.GrupoID : null;
+                // Separar imágenes embebidas del texto
+                _imagenesAdjuntas = _imgMd.Matches(art.Contenido)
+                    .Select(m => m.Groups[1].Value)
+                    .ToList();
+                _contenido = _imgMd.Replace(art.Contenido, "").Trim();
             }
         }
     }
 
+    private async Task SubirImagenAsync(IBrowserFile archivo)
+    {
+        _subiendoImagen = true;
+        try
+        {
+            const long maxSize = 10 * 1024 * 1024;
+            await using var stream = archivo.OpenReadStream(maxSize);
+            using var content = new MultipartFormDataContent();
+            using var mem = new MemoryStream();
+            await stream.CopyToAsync(mem);
+            mem.Position = 0;
+            using var fc = new StreamContent(mem);
+            fc.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(
+                archivo.ContentType.Length > 0 ? archivo.ContentType : "application/octet-stream");
+            content.Add(fc, "file", archivo.Name);
+            var resp = await Api.PostMultipartAsync<ImagenUploadResponse>("api/conocimiento/imagenes", content);
+            if (resp is not null)
+            {
+                _imagenesAdjuntas.Add(resp.Url);
+                Snackbar.Add("Imagen agregada.", Severity.Success);
+            }
+        }
+        catch (Exception ex) { Snackbar.Add($"Error al subir imagen: {ex.Message}", Severity.Error); }
+        finally { _subiendoImagen = false; }
+    }
+
+    private string ContenidoFinal()
+    {
+        if (_imagenesAdjuntas.Count == 0) return _contenido;
+        var imgs = string.Join("\n", _imagenesAdjuntas.Select(u => $"![imagen]({u})"));
+        return string.IsNullOrWhiteSpace(_contenido) ? imgs : $"{_contenido}\n{imgs}";
+    }
+
     private async Task Guardar()
     {
-        if (string.IsNullOrWhiteSpace(_titulo) || string.IsNullOrWhiteSpace(_contenido))
+        var contenidoFinal = ContenidoFinal();
+        if (string.IsNullOrWhiteSpace(_titulo) || string.IsNullOrWhiteSpace(contenidoFinal))
         {
             Snackbar.Add("Título y contenido son requeridos.", Severity.Warning);
             return;
@@ -100,14 +197,14 @@
         if (_esNuevo)
         {
             await Api.PostAsync("api/conocimiento",
-                new { Titulo = _titulo, Contenido = _contenido, Categoria = _categoria, Tags = _tags });
+                new { Titulo = _titulo, Contenido = contenidoFinal, Categoria = _categoria, Tags = _tags, GrupoID = _grupoId });
             Snackbar.Add("Artículo creado.", Severity.Success);
             Nav.NavigateTo("/conocimiento");
         }
         else
         {
             await Api.PutAsync($"api/conocimiento/{ArticuloID}",
-                new { Titulo = _titulo, Contenido = _contenido, Categoria = _categoria, Tags = _tags, Activo = _activo });
+                new { Titulo = _titulo, Contenido = contenidoFinal, Categoria = _categoria, Tags = _tags, Activo = _activo, GrupoID = _grupoId });
             Snackbar.Add("Artículo actualizado.", Severity.Success);
             Nav.NavigateTo($"/conocimiento/{ArticuloID}");
         }

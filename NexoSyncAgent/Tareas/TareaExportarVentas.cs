@@ -10,6 +10,7 @@ public class TareaExportarVentas
     // DetalleTarjeta/CostoTarjeta/PPublicoTarjeta: lo que ya tiene Visions para
     // esa REFERENCIA en dbo.TARJETA -- viajan como sugerencia por si NEXO no
     // tiene mapeo para este articulo todavia.
+    // PVenta/DsVenta: precio y descuento reales del renglón en MOVDETALLES.
     // NIT/Cliente: datos del comprador para que NEXO cree el cliente si no existe.
     // El orden de parámetros debe coincidir exactamente con el orden de columnas del SELECT.
     // Dapper mapea records por posición, no por nombre.
@@ -28,7 +29,13 @@ public class TareaExportarVentas
         string? ClienteEmpresa,
         string? ClienteTelefono, string? ClienteDireccion,
         string? ClienteCiudad, string? ClienteDepartamento,
-        string? ClienteCodigoMuni, string? ClienteCodigoDept);
+        string? ClienteCodigoMuni, string? ClienteCodigoDept,
+        // CAJA.HORASISTEMA: hora de grabación real (FECDOC solo guarda la fecha)
+        string? HoraSistema,
+        // Precio y descuento reales del renglón (MOVDETALLES), no del catálogo
+        decimal? PVenta, decimal? DsVenta,
+        // Subtotal de línea (antes de IVA): recupera precio real cuando PRECIO=0 pero la venta sí tuvo valor
+        decimal SubTotal);
 
     private readonly INexoApiClient _apiClient;
     private readonly IVisionsConnectionFactory _visionsDb;
@@ -98,15 +105,27 @@ public class TareaExportarVentas
                    u.CIUDAD                                                AS ClienteCiudad,
                    u.DEPARTAMENTO                                          AS ClienteDepartamento,
                    u.CIUDADCODIGO                                          AS ClienteCodigoMuni,
-                   u.DEPARTAMENTOCODIGO                                    AS ClienteCodigoDept
+                   u.DEPARTAMENTOCODIGO                                    AS ClienteCodigoDept,
+                   -- Hora real del POS: CAJA.HORASISTEMA (FECDOC en MOVDETALLES solo tiene fecha)
+                   ISNULL(c.HORASISTEMA, '')                               AS HoraSistema,
+                   -- Precio y descuento reales del renglón (para PrecioArticuloVisions exacto)
+                   NULLIF(m.PRECIO, 0)                                     AS PVenta,
+                   ISNULL(m.DCTO, 0)                                       AS DsVenta,
+                   -- Subtotal de línea (antes de IVA): recupera precio real cuando PRECIO=0 pero sí hubo valor
+                   ISNULL(m.SUBTOTAL, 0)                                   AS SubTotal
             FROM dbo.MOVDETALLES m
             JOIN dbo.NEXO_ConfiguracionSync cfg ON cfg.CENTROCOSTO = m.CENTROCOSTO
             LEFT JOIN dbo.TARJETA t ON t.CENTROCOSTO = m.CENTROCOSTO AND t.REFERENCIA = m.REFERENCIA
             LEFT JOIN dbo.TIPOPRODUCTO_TIPOS tp ON tp.TipoID = t.VV3
             LEFT JOIN dbo.USUARIOS u ON u.NIT = m.NIT
+            LEFT JOIN dbo.CAJA c ON c.CENTROCOSTO = m.CENTROCOSTO AND c.TIPDOC = m.TIPDOC AND c.NRODOC = m.NRODOC
             WHERE cfg.Activo = 1
               AND m.CENTROCOSTO = @CentroCostoVisions
               AND (@FechaInicio IS NULL OR m.FECDOC >= @FechaInicio)
+              -- Solo documentos de salida reales. COTIZACION, SEPARADOS, ORDEN COMPRA y ORDEN SERVICIO
+              -- no representan movimiento definitivo de inventario y se excluyen en origen.
+              AND m.TIPDOC IN ('FACTURA','TIQUETE','REMISION','ENTREGA','NOTA DEVOLUCION',
+                               'NOTA DEBITO','COTIZACION','DEVOLUCION PROVEEDOR')
               AND NOT EXISTS (
                   SELECT 1 FROM dbo.NEXO_VentasExportadas v
                   WHERE v.CENTROCOSTO = m.CENTROCOSTO AND v.TIPDOC = m.TIPDOC
@@ -138,9 +157,20 @@ public class TareaExportarVentas
                 var esJuridica = (venta.ClienteTipoTercero ?? "").Contains("JURIDICA", StringComparison.OrdinalIgnoreCase)
                     || !string.IsNullOrWhiteSpace(venta.ClienteEmpresa);
 
+                // Precio real de la venta: PVENTA con descuento aplicado.
+                // Cuando PRECIO=0, deriva precio neto desde SUBTOTAL/CANTIDAD_efectiva.
+                // Solo usa PPUBLICO del catálogo si ambos son 0 (ítem gratuito o sin datos).
+                decimal? precioVentaReal;
+                if (venta.PVenta.HasValue && venta.PVenta > 0)
+                    precioVentaReal = venta.PVenta.Value * (1m - (venta.DsVenta ?? 0m) / 100m);
+                else if (venta.SubTotal > 0 && venta.CANTIDAD != 0)
+                    precioVentaReal = venta.SubTotal / venta.CANTIDAD;
+                else
+                    precioVentaReal = venta.PPublicoTarjeta;
+
                 await _apiClient.RegistrarEventoEntranteAsync(new RegistrarEventoEntranteRequest(
-                    idEventoExterno, tipoEvento, venta.REFERENCIA, venta.CANTIDAD, venta.FECDOC,
-                    venta.DetalleTarjeta ?? "", venta.CostoTarjeta ?? 0m, venta.PPublicoTarjeta ?? 0m,
+                    idEventoExterno, tipoEvento, venta.REFERENCIA, venta.CANTIDAD, CombinarFechaHora(venta.FECDOC, venta.HoraSistema),
+                    venta.DetalleTarjeta ?? "", venta.CostoTarjeta ?? 0m, precioVentaReal,
                     venta.NIT, venta.CLIENTE,
                     TipDoc:                  venta.TIPDOC,
                     NroDoc:                  venta.NRODOC,
@@ -180,6 +210,17 @@ public class TareaExportarVentas
                       VALUES (@CENTROCOSTO, @TIPDOC, @NRODOC, @ORDEN, @REFERENCIA, @CANTIDAD)",
                     venta);
 
+                await connection.ExecuteAsync(
+                    @"IF NOT EXISTS (SELECT 1 FROM dbo.NEXO_VentasExportadasPrecios
+                                    WHERE CENTROCOSTO=@CC AND TIPDOC=@TIPDOC AND NRODOC=@NRODOC AND ORDEN=@ORDEN AND REFERENCIA=@REFERENCIA)
+                      INSERT INTO dbo.NEXO_VentasExportadasPrecios (CENTROCOSTO, TIPDOC, NRODOC, ORDEN, REFERENCIA, PRECIOREAL)
+                      VALUES (@CC, @TIPDOC, @NRODOC, @ORDEN, @REFERENCIA, @PRECIOREAL)",
+                    new {
+                        CC        = venta.CENTROCOSTO,
+                        venta.TIPDOC, venta.NRODOC, venta.ORDEN, venta.REFERENCIA,
+                        PRECIOREAL = precioVentaReal ?? 0m
+                    });
+
                 _logger.LogInformation("Venta {IdEventoExterno} exportada", idEventoExterno);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -191,5 +232,26 @@ public class TareaExportarVentas
                 _logger.LogError(ex, "No se pudo exportar la venta {NRODOC}-{REFERENCIA}", venta.NRODOC, venta.REFERENCIA);
             }
         }
+    }
+
+    // VB.NET TimeOfDay en locale español puede producir "3:09:45 p. m." — normalizar antes de parsear.
+    private static DateTime CombinarFechaHora(DateTime fecha, string? horaSistema)
+    {
+        if (string.IsNullOrWhiteSpace(horaSistema))
+            return fecha;
+
+        var horaStr = horaSistema.Trim()
+            .Replace("p. m.", "PM", StringComparison.OrdinalIgnoreCase)
+            .Replace("a. m.", "AM", StringComparison.OrdinalIgnoreCase)
+            .Replace("p.m.",  "PM", StringComparison.OrdinalIgnoreCase)
+            .Replace("a.m.",  "AM", StringComparison.OrdinalIgnoreCase);
+
+        if (DateTime.TryParse(horaStr, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.NoCurrentDateDefault, out var parsed))
+        {
+            return fecha.Date + parsed.TimeOfDay;
+        }
+
+        return fecha;
     }
 }

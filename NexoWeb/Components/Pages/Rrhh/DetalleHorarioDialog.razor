@@ -1,0 +1,101 @@
+@using NexoWeb.Common.Dtos
+@inject NavigationManager Nav
+
+<MudDialog>
+    <TitleContent>
+        <span>@Detalle.Cabecera.Nombre</span>
+        <MudChip T="string" Size="Size.Small" Color="@ColorEstado(Detalle.Cabecera.Estado)" Class="ml-2">
+            @Detalle.Cabecera.Estado
+        </MudChip>
+    </TitleContent>
+    <DialogContent>
+        <div class="d-flex" style="gap:24px;flex-wrap:wrap;margin-bottom:16px">
+            <div><span style="color:#64748B;font-size:.8rem">Modo</span><br/><strong>@Detalle.Cabecera.Modo</strong></div>
+            <div>
+                <span style="color:#64748B;font-size:.8rem">Período</span><br/>
+                <strong>@Detalle.Cabecera.FechaDesde.ToString("dd/MM/yyyy") – @(Detalle.Cabecera.FechaHasta?.ToString("dd/MM/yyyy") ?? "...")</strong>
+            </div>
+            <div><span style="color:#64748B;font-size:.8rem">Total días</span><br/><strong>@Detalle.Cabecera.TotalDias</strong></div>
+            <div><span style="color:#64748B;font-size:.8rem">Días trabajo</span><br/><strong style="color:#10B981">@(Detalle.Cabecera.TotalDias - Detalle.Cabecera.DiasLibres)</strong></div>
+            <div><span style="color:#64748B;font-size:.8rem">Días libres</span><br/><strong style="color:#64748B">@Detalle.Cabecera.DiasLibres</strong></div>
+            <div><span style="color:#64748B;font-size:.8rem">Horas totales</span><br/><strong style="color:#F59E0B">@Detalle.Cabecera.HorasTotales.ToString("N1") h</strong></div>
+        </div>
+
+        @foreach (var mes in Detalle.Dias
+            .GroupBy(d => new { d.Fecha.Year, d.Fecha.Month })
+            .OrderBy(g => g.Key.Year).ThenBy(g => g.Key.Month))
+        {
+            var nomMes = _ci.DateTimeFormat.GetMonthName(mes.Key.Month);
+            <div style="font-weight:700;color:#7C5CFF;margin:12px 0 4px">
+                @char.ToUpper(nomMes[0])@nomMes.Substring(1) @mes.Key.Year
+            </div>
+            <MudTable Items="@mes.OrderBy(x => x.Fecha).ToList()" Dense Hover Class="mb-2">
+                <HeaderContent>
+                    <MudTh>Día</MudTh>
+                    <MudTh>Jornada</MudTh>
+                    <MudTh>Entrada</MudTh>
+                    <MudTh>Salida</MudTh>
+                    <MudTh>Horas</MudTh>
+                    <MudTh>Nota</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>
+                        <span style="font-weight:@(context.EsExtra ? "700" : "400");color:@(context.EsLibre ? "#94A3B8" : "#1A1A2E")">
+                            @context.Fecha.Day — @context.NombreDia
+                        </span>
+                    </MudTd>
+                    <MudTd>
+                        @if (context.EsLibre)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Default" Style="font-size:.7rem">Libre</MudChip>
+                        }
+                        else if (context.EsExtra)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Style="font-size:.7rem">Extra</MudChip>
+                        }
+                        else
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Success" Style="font-size:.7rem">Trabajo</MudChip>
+                        }
+                    </MudTd>
+                    <MudTd>@(context.HoraEntrada ?? "—")</MudTd>
+                    <MudTd>@(context.HoraSalida ?? "—")</MudTd>
+                    <MudTd>@(context.HorasTrabajadas > 0 ? $"{context.HorasTrabajadas:N1} h" : "—")</MudTd>
+                    <MudTd Style="font-size:.8rem;color:#64748B;font-style:italic">@context.Nota</MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => MudDialog.Cancel())">Cerrar</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Error"
+                   StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                   OnClick="@(() => Exportar("pdf"))">
+            PDF
+        </MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Success"
+                   StartIcon="@Icons.Material.Filled.TableChart"
+                   OnClick="@(() => Exportar("excel"))">
+            Excel
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private MudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public HorarioGeneradoDetalle Detalle { get; set; } = default!;
+
+    static readonly System.Globalization.CultureInfo _ci = new("es-CO");
+
+    void Exportar(string formato) =>
+        Nav.NavigateTo($"api/rrhh/cuadre/generados/{Detalle.Cabecera.HorarioGenID}/exportar/{formato}", forceLoad: true);
+
+    static Color ColorEstado(string estado) => estado switch
+    {
+        "APROBADO"  => Color.Success,
+        "ACTIVO"    => Color.Primary,
+        "ARCHIVADO" => Color.Default,
+        _           => Color.Warning
+    };
+}

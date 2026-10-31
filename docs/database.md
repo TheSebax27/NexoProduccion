@@ -211,8 +211,12 @@ Eventos recibidos de Visions (ventas que deben descontar inventario en NEXO).
 | `NombreArticuloVisions` | nvarchar(255) NULL | Agregado agosto 2026 — nombre del artículo tal como lo tenía Visions (`dbo.TARJETA.DETALLE`) al momento de la venta, viaja desde `TareaExportarVentas` |
 | `CostoArticuloVisions` | decimal(18,4) NULL | Agregado agosto 2026 — `dbo.TARJETA.COSTO` al momento de la venta |
 | `PrecioArticuloVisions` | decimal(18,4) NULL | Agregado agosto 2026 — `dbo.TARJETA.PPUBLICO` al momento de la venta |
+| `TipDoc` | nvarchar NULL | Tipo de documento VISIONS (FACTURA, COTIZACION, TIQUETE, etc.) — viaja desde el agente |
+| `NroDoc` | nvarchar NULL | Número de documento VISIONS (ej. FAC6066) |
+| `NitCliente` | nvarchar NULL | NIT del cliente en VISIONS — para conciliación |
+| `NombreCliente` | nvarchar NULL | Nombre del cliente en VISIONS |
 
-Estas 3 columnas nuevas solo se usan si el artículo no está mapeado todavía (ver `Integracion.ArticulosPendientesMapeo` abajo) — sirven de sugerencia para que el Administrador no tenga que ir a consultar Visions manualmente.
+Estas columnas solo se usan si el artículo no está mapeado todavía (ver `Integracion.ArticulosPendientesMapeo` abajo) — sirven de sugerencia para que el Administrador no tenga que ir a consultar Visions manualmente.
 
 #### `MapeoArticulos`
 Mapeo entre artículos de NEXO y códigos de Visions. Solo aplica a `Catalogo.Articulos` con `TipoArticulo = 'Producto Terminado'` (validado en `IntegracionService.CrearMapeoAsync`) — Visions es un sistema de punto de venta, Materia Prima/Insumos/Servicios nunca se venden ahí.
@@ -706,18 +710,39 @@ Versionado de metas — se inserta automático en `PlanificacionService.Actualiz
 ---
 
 ### `Facturacion` (agosto 2026)
-Registro de ventas simple ("tipo guardado") — **independiente de Despachos/Inventario, no descuenta stock ni genera movimiento de Kardex**. Si en el futuro se necesita que Facturación sí afecte inventario, es un cambio de alcance explícito, no algo implícito en este schema.
+Registro de ventas — integrado con VISIONS ERP. `TipDoc` distingue cotizaciones de facturas reales. El stock NO se descuenta aquí (eso es `Integracion.sp_ProcesarEventoEntrante`), excepto cuando `StockDescontado=1` marcado externamente.
 
 #### `Facturas`
+⚠️ **Columnas reales (oct 2026)** — el schema tiene más columnas de las que aparentan los primeros diseños:
 
-| Columna | Tipo | Restricciones |
+| Columna | Tipo | Descripción |
 |---|---|---|
 | `FacturaID` | int PK IDENTITY | |
 | `ClienteID` | int NOT NULL FK → `Crm.Clientes` | |
 | `Fecha` | date NOT NULL | |
-| `Notas` | nvarchar(500) NULL | |
+| `Notas` | nvarchar NULL | |
 | `FechaCreacion` | datetime2 | |
 | `UsuarioID` | int NULL FK → `Seguridad.Usuarios` | |
+| `StockDescontado` | bit NOT NULL DEFAULT 0 | 1 = el stock ya se descontó por esta factura |
+| `ProduccionAutoEjecutada` | bit NOT NULL DEFAULT 0 | Flag interno de OP automática |
+| `TipDoc` | nvarchar NOT NULL | `'FACTURA'` / `'COTIZACION'` / `'TIQUETE'` / `'REMISION'` — diferencia facturas reales de stagings de cotización que van a VISIONS |
+| `NroDoc` | nvarchar NULL | Número de documento (ej. FAC6066, COT6066) — viene de VISIONS o se asigna al crear |
+| `VisionsConfirmado` | bit NOT NULL DEFAULT 0 | 1 = VISIONS ya procesó esta factura (callback del agente) |
+| `CentroCostoID` | int NULL FK → `Organizacion.CentrosCosto` | Centro al que pertenece la factura |
+| `VendedorID` | int NULL FK → `Rrhh.Empleados` | Agregada oct 2026 — vendedor asignado para cálculo de comisiones |
+
+**Flujo cotización→factura con VISIONS**: al crear cotización en NEXO se inserta fila `TipDoc='COTIZACION'`. El agente la lleva a `NEXO_FacturasPendientes` en visionsdbl1. Cuando el usuario en VISIONS convierte a venta real, `ConvertirCotizacionAFacturaAsync` crea fila nueva `TipDoc='FACTURA'` y bloquea la anterior en `FacturasExportadasVisions`.
+
+#### `FacturasExportadasVisions`
+Control de qué facturas/cotizaciones ya fueron enviadas al agente. Evita re-exportaciones.
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `FacturaID` | int PK (parte) FK → `Facturacion.Facturas` | |
+| `CentroCostoID` | int PK (parte) | |
+| `FechaExportado` | datetime2 NULL | Cuándo se marcó como exportada |
+
+PK compuesta `(FacturaID, CentroCostoID)`. El agente hace `NOT EXISTS` contra esta tabla antes de exportar.
 
 #### `FacturaLineas`
 
@@ -738,7 +763,7 @@ Abonos/pagos parciales de una factura. **El estado (Pagada/Parcial/Pendiente) NO
 | `FacturaID` | int NOT NULL FK → `Facturacion.Facturas` | |
 | `Monto` | decimal(18,2) NOT NULL | |
 | `FechaPago` | date NOT NULL | |
-| `MetodoPago` | nvarchar(20) NOT NULL DEFAULT 'EFECTIVO' | Agregada agosto 2026 — EFECTIVO / TRANSFERENCIA / TARJETA / CHEQUE / OTRO |
+| `MetodoPago` | nvarchar(20) NOT NULL DEFAULT 'EFECTIVO' | EFECTIVO / TRANSFERENCIA / TARJETA / CHEQUE / OTRO |
 | `Notas` | nvarchar(300) NULL | |
 | `FechaCreacion` | datetime2 | |
 | `UsuarioID` | int NULL FK → `Seguridad.Usuarios` | |
@@ -1129,8 +1154,9 @@ Ajusta la cantidad real consumida de un insumo en una OP en proceso.
 ### `Produccion.sp_CerrarOrdenProduccion`
 Cierra la OP y genera el producto terminado.
 - Valida estado En Proceso
-- Calcula costos (materiales, MOD, CIF)
-- Actualiza `OrdenesProduccion` con cantidades y costos reales
+- **CostoMOD**: SUM(`OrdenEmpleado.HorasReales × Rrhh.Empleados.TarifaHora`). Si no hay empleados registrados, fallback: `@HorasManoObra × CentrosTrabajo.CostoHoraManoObra`
+- **CostoCIF**: SUM(`OrdenMaquinaria.HorasReales × Produccion.Maquinaria.CostoHoraOperacion`). Si no hay máquinas, fallback: `@HorasCIF × CentrosTrabajo.CostoHoraCIF`
+- **CostoTotal** = materiales + MOD + CIF → actualiza `Catalogo.Tarjetas.CostoPromedio`
 - Crea lote de PT en `Inventario.Lotes`
 - Ingresa PT al inventario (`InventarioStock` UPSERT)
 - Registra entrada en Kardex
@@ -1165,7 +1191,7 @@ Estos valores son los únicos aceptados por la BD. Usar cualquier otro valor pro
 | `Catalogo.UnidadesMedida` | `Tipo` | `'PESO'`, `'VOLUMEN'`, `'UNIDAD'`, `'LONGITUD'` |
 | `Inventario.Bodegas` | `TipoBodega` | `'MATERIA_PRIMA'`, `'PRODUCTO_TERMINADO'`, `'WIP'`, `'TRANSITO'` |
 | `Organizacion.CentrosCosto` | `TipoCentro` | `'PLANTA_CENTRAL'`, `'SUCURSAL'`, `'PUNTO_VENTA'`, `'FRANQUICIA'` |
-| `Integracion.EventosSalientes` | `TipoEvento` | `'ENTRADA_PRODUCTO_TERMINADO'`, `'TRASPASO_RECIBIDO'`, `'SINCRONIZAR_ARTICULO'` (agosto 2026 — crea/actualiza el maestro del artículo en `dbo.TARJETA` de Visions, nunca toca `EXISTENCIAS`) |
+| `Integracion.EventosSalientes` | `TipoEvento` | `'SINCRONIZAR_ARTICULO'`, `'ENTRADA_PRODUCTO_TERMINADO'`, `'TRASPASO_RECIBIDO'`, `'BAJA_INVENTARIO'`, `'AJUSTE_INVENTARIO'`, `'ENTRADA_INVENTARIO'`, `'CONSUMO_INSUMO'`, `'RECEPCION_COMPRA'` — todos los tipos de movimiento que mueven `EXISTENCIAS` en Visions (oct 2026). `SINCRONIZAR_ARTICULO` no toca `EXISTENCIAS`, solo actualiza maestro artículo en `dbo.TARJETA`. |
 | `Integracion.EventosEntrantes` | `TipoEvento` | `'VENTA'`, `'AJUSTE_INVENTARIO'` |
 | `Kardex.TiposMovimientoKardex` | `Signo` | `1` (entrada), `-1` (salida) |
 | `Auditoria.LogAuditoria` | `Accion` | `'INSERT'`, `'UPDATE'`, `'DELETE'` |
@@ -1289,6 +1315,39 @@ ALTER TABLE Catalogo.Articulos ADD Imagen VARBINARY(MAX) NULL, ImagenContentType
 ```
 Ver `CLAUDE.md` sección 20.29. **Ya aplicado en la base de datos** — no requiere ejecución manual.
 
+### 9.15b — Columna nueva: `Facturacion.Facturas.VendedorID`
+Vincula la factura al empleado que realizó la venta. Usada por `ComisionesService` para calcular comisiones del mes. `NULL` = venta sin vendedor asignado.
+```sql
+ALTER TABLE Facturacion.Facturas ADD VendedorID INT NULL;
+ALTER TABLE Facturacion.Facturas ADD CONSTRAINT FK_Facturas_Vendedor FOREIGN KEY (VendedorID) REFERENCES Rrhh.Empleados(EmpleadoID);
+```
+Ver script `nexosql_compat2016.sql`. Puede no existir en instancias no migradas.
+
+### 9.16b — Tablas nuevas: `Seguridad.Modulos` / `PermisoModuloRol` / `PermisoModuloUsuario`
+Control granular de visibilidad de módulos por rol y por usuario individual. Leídos al login por `ModulosVisiblesState`. Gestionados en `Seguridad/GestionRoles.razor`.
+
+```sql
+CREATE TABLE Seguridad.Modulos (
+    ModuloID INT IDENTITY PK,
+    Nombre NVARCHAR(100) NOT NULL,
+    Ruta NVARCHAR(200) NOT NULL,
+    Icono NVARCHAR(50) NULL,
+    Orden INT NOT NULL DEFAULT 0,
+    Activo BIT NOT NULL DEFAULT 1
+);
+CREATE TABLE Seguridad.PermisoModuloRol (
+    ModuloID INT FK → Seguridad.Modulos,
+    RolID    INT FK → Seguridad.Roles,
+    PRIMARY KEY (ModuloID, RolID)
+);
+CREATE TABLE Seguridad.PermisoModuloUsuario (
+    ModuloID   INT FK → Seguridad.Modulos,
+    UsuarioID  INT FK → Seguridad.Usuarios,
+    TieneAcceso BIT NOT NULL DEFAULT 1,  -- 0 = override negativo (quitar acceso aunque el rol lo tenga)
+    PRIMARY KEY (ModuloID, UsuarioID)
+);
+```
+
 ### 9.16 — Tabla nueva: `Organizacion.ConfiguracionEmpresa`
 Fila única (`ConfiguracionID = 1`) con el nombre y logo de la empresa que ve **todo el mundo** en el sidebar — a diferencia de `Seguridad.PreferenciasUsuario` (por usuario) y `Catalogo.Articulos.Imagen` (por artículo), esto es una configuración global, editable solo por Administrador desde Settings > "Mi Negocio".
 ```sql
@@ -1302,3 +1361,185 @@ CREATE TABLE Organizacion.ConfiguracionEmpresa (
 INSERT INTO Organizacion.ConfiguracionEmpresa (ConfiguracionID, NombreEmpresa) VALUES (1, 'NEXO ERP');
 ```
 Ver `CLAUDE.md` sección 20.29. **Ya aplicado en la base de datos** — no requiere ejecución manual.
+
+---
+
+## 10. Esquemas nuevos — Octubre 2026
+
+### `Conocimiento`
+Base de conocimiento interna. Imágenes en BD como VARBINARY. NexoWeb proxía `/api/conocimiento/imagenes/{nombre}` → NexoApi.
+
+#### `Conocimiento.Grupos`
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `GrupoID` | int PK IDENTITY | |
+| `Nombre` | nvarchar(100) NOT NULL | |
+| `Descripcion` | nvarchar(300) NULL | |
+| `Orden` | int NOT NULL DEFAULT 0 | |
+| `Activo` | bit NOT NULL DEFAULT 1 | Soft-delete |
+
+#### `Conocimiento.Articulos`
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `ArticuloID` | int PK IDENTITY | |
+| `Titulo` | nvarchar(300) NOT NULL | |
+| `Contenido` | nvarchar(max) NOT NULL | Texto + refs a imágenes `![img](api/conocimiento/imagenes/uuid.ext)` |
+| `Categoria` | nvarchar(100) NOT NULL | Texto libre |
+| `Tags` | nvarchar(500) NULL | Separados por coma |
+| `AutorID` | int NOT NULL FK → `Seguridad.Usuarios` | |
+| `GrupoID` | int NULL | Sin FK declarada — sin FK para no acoplar |
+| `FechaCreacion` | datetime2 NOT NULL DEFAULT GETDATE() | |
+| `FechaActualizacion` | datetime2 NOT NULL DEFAULT GETDATE() | Se pisa en cada UPDATE |
+| `Activo` | bit NOT NULL DEFAULT 1 | Soft-delete |
+| `Vistas` | int NOT NULL DEFAULT 0 | |
+
+Búsqueda: `ConocimientoService.ListarAsync` filtra por `Titulo LIKE`, `Tags LIKE` Y `Contenido LIKE`.
+
+#### `Conocimiento.Imagenes`
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `ImagenID` | uniqueidentifier PK DEFAULT NEWID() | Nombre del archivo en URL |
+| `ArticuloID` | int NULL FK → `Conocimiento.Articulos` | NULL = imagen huérfana en upload |
+| `Datos` | varbinary(max) NOT NULL | |
+| `ContentType` | nvarchar(100) NOT NULL | |
+| `FechaSubida` | datetime2 NOT NULL DEFAULT GETDATE() | |
+
+---
+
+### `Soporte`
+Tickets de soporte interno. Mismo patrón de imágenes que Conocimiento.
+
+#### `Soporte.Imagenes`
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `ImagenID` | uniqueidentifier PK DEFAULT NEWID() | |
+| `TicketID` | int NULL FK → `Soporte.Tickets` | |
+| `Datos` | varbinary(max) NOT NULL | |
+| `ContentType` | nvarchar(100) NOT NULL | |
+| `FechaSubida` | datetime2 NOT NULL DEFAULT GETDATE() | |
+
+NexoWeb proxía `/api/soporte/imagenes/{nombre}` → NexoApi.
+
+---
+
+### `Rrhh.ConfigComision` (nueva — oct 2026)
+Configuración de comisiones por empleado (1:1 con `Rrhh.Empleados`).
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `ConfigID` | int PK IDENTITY | |
+| `EmpleadoID` | int NOT NULL UNIQUE FK → `Rrhh.Empleados` | |
+| `PorcentajeBase` | decimal(5,2) NOT NULL DEFAULT 0 | % sobre ventas del mes |
+| `MetaMensual` | decimal(18,2) NOT NULL DEFAULT 0 | Meta en $ para activar bono |
+| `BonoPorMeta` | decimal(18,2) NOT NULL DEFAULT 0 | Bono fijo al alcanzar meta |
+| `Activo` | bit NOT NULL DEFAULT 1 | |
+
+Script de creación: `nexosql_compat2016.sql`. Leída por `ComisionesService.ResumenTodosAsync`.
+
+---
+
+### `Auditoria.HistorialPrecios`
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `HistorialID` | int PK IDENTITY | |
+| `ArticuloID` | int NOT NULL FK → `Catalogo.Articulos` | |
+| `PrecioAnterior` | decimal(18,4) NOT NULL | |
+| `PrecioNuevo` | decimal(18,4) NOT NULL | |
+| `Fecha` | datetime2 NOT NULL | |
+| `UsuarioID` | int NULL FK → `Seguridad.Usuarios` | |
+
+---
+
+### `Rrhh.PlantillaHorario`
+Plantilla de reglas para generar horarios automáticamente. Una plantilla puede estar asociada a un empleado específico o ser genérica.
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `PlantillaID` | int PK IDENTITY | |
+| `Nombre` | nvarchar NOT NULL | |
+| `EmpleadoID` | int NULL FK → `Rrhh.Empleados` | NULL = plantilla genérica |
+| `HorarioBaseID` | int NULL FK → `Rrhh.Horarios` | Horario base del que parte el ciclo |
+| `Descripcion` | nvarchar NOT NULL | |
+
+### `Rrhh.RestriccionHorario`
+Restricciones de la plantilla. Cada fila es una regla que el algoritmo de cuadre aplica al generar días.
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `RestriccionID` | int PK IDENTITY | |
+| `PlantillaID` | int NOT NULL FK → `Rrhh.PlantillaHorario` | |
+| `TipoRestriccion` | nvarchar NOT NULL | `SIEMPRE_LIBRE`, `SIEMPRE_TRABAJA`, `MAX_DIAS_CONSECUTIVOS`, `MIN_HORAS_SEMANA`, `MAX_HORAS_SEMANA`, `OCURRENCIA_DIA_MES`, `SEMANA_LIBRE_PERIODICA`, `COBERTURA_MINIMA_EQUIPO` |
+| `Parametros` | nvarchar NOT NULL | JSON con parámetros según TipoRestriccion |
+| `Descripcion` | nvarchar NOT NULL | |
+| `Activo` | bit NOT NULL DEFAULT 1 | Toggle sin borrar |
+
+### `Rrhh.HorarioGenerado`
+Cabecera de un horario generado por el algoritmo a partir de una plantilla.
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `HorarioGenID` | int PK IDENTITY | |
+| `PlantillaID` | int NOT NULL FK → `Rrhh.PlantillaHorario` | |
+| `Nombre` | nvarchar NOT NULL | |
+| `EmpleadoID` | int NULL FK → `Rrhh.Empleados` | |
+| `FechaDesde` | datetime2 NOT NULL | |
+| `FechaHasta` | datetime2 NULL | |
+| `Modo` | nvarchar NOT NULL | `SEMANAS`, `MESES`, `FECHA_FIN` |
+| `Estado` | nvarchar NOT NULL | `GENERADO`, `ACTIVO`, `INACTIVO` |
+| `TotalDias` | int NOT NULL | |
+| `DiasLibres` | int NOT NULL | |
+| `HorasTotales` | decimal NOT NULL | |
+
+### `Rrhh.HorarioGeneradoDia`
+Detalle día a día de un horario generado. Un registro por cada día del rango.
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `HorarioGenDiaID` | int PK IDENTITY | |
+| `HorarioGenID` | int NOT NULL FK → `Rrhh.HorarioGenerado` | |
+| `Fecha` | datetime2 NOT NULL | |
+| `HoraEntrada` | time NULL | NULL = día libre |
+| `HoraSalida` | time NULL | |
+| `EsLibre` | bit NOT NULL | |
+| `EsExtra` | bit NOT NULL | |
+| `Nota` | nvarchar NULL | |
+
+### `Rrhh.Horarios`
+Horarios base (plantilla de ciclo semanal). Referenciado por `PlantillaHorario.HorarioBaseID`.
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `HorarioID` | int PK IDENTITY | |
+| `Nombre` | nvarchar NOT NULL | |
+| `TipoCiclo` | nvarchar NOT NULL | `FIJO`, `SEMANA_AB`, `SEMANA_4` |
+
+### `Rrhh.HorarioDias`
+Días de trabajo por horario base. Cada fila = un día de semana con su entrada/salida.
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `HorarioDiaID` | int PK IDENTITY | |
+| `HorarioID` | int NOT NULL FK → `Rrhh.Horarios` | |
+| `DiaSemana` | int NOT NULL | 1=Lunes … 7=Domingo (conv. interna NEXO) |
+| `Semana` | nvarchar NULL | `A`, `B`, `C`, `D` para ciclos rotativos; NULL para ciclo FIJO |
+| `HoraEntrada` | time NOT NULL | |
+| `HoraSalida` | time NOT NULL | |
+
+---
+
+## 11. Reglas críticas para escribir SQL en NEXO
+
+1. **Nunca asumir columnas** — verificar en este archivo o con Grep en servicios antes de escribir queries.
+2. **Clientes están en `Crm.Clientes`**, no en `Catalogo.Clientes`.
+3. **`Facturacion.Facturas.VendedorID`** — puede no existir en instancias no migradas con `nexosql_compat2016.sql`.
+4. **`NULL AS Campo`** sin CAST causa `InvalidOperationException` en Dapper — usar `CAST(NULL AS tipo)` o `ISNULL(col, 0)`.
+5. **`Rrhh.ConfigComision`** — puede no existir en instancias no migradas.
+6. **Grupos de Conocimiento** — siempre `AND g.Activo = 1` en JOIN.
+7. **`FacturasExportadasVisions` PK** es `(FacturaID, CentroCostoID)`, no `FacturaID` solo.
+8. **`TipDoc='COTIZACION'`** en `Facturacion.Facturas` = registro staging; no reduce stock, no exportar a VISIONS. Filtrar con `TipDoc <> 'COTIZACION'` en queries de ventas/dashboard.
+9. **`IComisionesService`** debe estar registrado en `Program.cs` — bug corregido oct 2026.

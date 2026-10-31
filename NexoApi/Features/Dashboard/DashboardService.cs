@@ -41,6 +41,13 @@ public interface IDashboardService
     // Inteligencia de ventas
     Task<IEnumerable<HorarioPicoItem>> ObtenerHorariosPicoAsync(int meses = 3);
     Task<IEnumerable<ParComplementarioItem>> ObtenerParesComplementariosAsync(int top = 10);
+
+    // Comparativo Sedes
+    Task<IEnumerable<ComparativoSedeResumenItem>> ObtenerComparativoSedesAsync(DateTime desde, DateTime hasta);
+    Task<IEnumerable<VentasArticuloPorSedeItem>> ObtenerVentasArticuloPorSedeAsync(int articuloId, DateTime desde, DateTime hasta);
+
+    // Tab Inventario BI
+    Task<MovimientosInventarioPeriodo> ObtenerMovimientosInventarioPeriodoAsync(DateTime desde, DateTime hasta);
 }
 
 public class DashboardService : IDashboardService
@@ -202,6 +209,63 @@ public class DashboardService : IDashboardService
         return await connection.QuerySingleAsync<ResumenInventarioItem>(sql);
     }
 
+    public async Task<MovimientosInventarioPeriodo> ObtenerMovimientosInventarioPeriodoAsync(DateTime desde, DateTime hasta)
+    {
+        using var connection = _db.CreateConnection();
+
+        // Entradas y salidas Kardex en el período
+        const string sqlMov = @"
+            SELECT
+                ISNULL(SUM(CASE WHEN km.Cantidad > 0 THEN  km.Cantidad ELSE 0 END), 0) AS TotalEntradas,
+                ISNULL(SUM(CASE WHEN km.Cantidad < 0 THEN ABS(km.Cantidad) ELSE 0 END), 0) AS TotalSalidas
+            FROM Kardex.KardexMovimientos km
+            WHERE km.Fecha >= @Desde AND km.Fecha < @Hasta";
+
+        var mov = await connection.QuerySingleAsync<(decimal TotalEntradas, decimal TotalSalidas)>(
+            sqlMov, new { Desde = desde, Hasta = hasta.AddDays(1) });
+
+        // Valor actual del stock
+        const string sqlValor = @"
+            SELECT ISNULL(SUM(ValorTotal), 0)
+            FROM Inventario.vw_StockConsolidado";
+        var valorActual = await connection.ExecuteScalarAsync<decimal>(sqlValor);
+
+        // Top 10 artículos por valor de stock actual
+        const string sqlTop = @"
+            SELECT TOP 10
+                v.ArticuloID,
+                v.SKU,
+                v.Articulo,
+                v.Bodega,
+                SUM(v.CantidadActual)          AS CantidadActual,
+                SUM(v.ValorTotal)              AS ValorTotal
+            FROM Inventario.vw_StockConsolidado v
+            WHERE v.CantidadActual > 0
+            GROUP BY v.ArticuloID, v.SKU, v.Articulo, v.Bodega
+            ORDER BY SUM(v.ValorTotal) DESC";
+
+        var top = (await connection.QueryAsync<StockArticuloResumen>(sqlTop)).ToList();
+
+        // Artículos con stock negativo (señal del bug de cotizaciones)
+        const string sqlNeg = @"
+            SELECT
+                v.ArticuloID,
+                v.SKU,
+                v.Articulo,
+                v.Bodega,
+                SUM(v.CantidadActual)  AS CantidadActual,
+                SUM(v.ValorTotal)      AS ValorTotal
+            FROM Inventario.vw_StockConsolidado v
+            WHERE v.CantidadActual < 0
+            GROUP BY v.ArticuloID, v.SKU, v.Articulo, v.Bodega
+            ORDER BY SUM(v.CantidadActual) ASC";
+
+        var negativos = (await connection.QueryAsync<StockArticuloResumen>(sqlNeg)).ToList();
+
+        return new MovimientosInventarioPeriodo(
+            mov.TotalEntradas, mov.TotalSalidas, valorActual, top, negativos);
+    }
+
     public async Task<ResumenFacturacionItem> ObtenerResumenFacturacionAsync(DateTime desde, DateTime hasta)
     {
         using var connection = _db.CreateConnection();
@@ -236,6 +300,7 @@ public class DashboardService : IDashboardService
                     1 AS Docs
                 FROM Integracion.EventosEntrantes ee
                 WHERE ee.TipDoc IS NOT NULL
+                  AND ee.TipDoc <> 'COTIZACION'
                   AND CAST(ee.FechaEventoOrigen AS DATE) >= @Desde
                   AND CAST(ee.FechaEventoOrigen AS DATE) <= @Hasta
                 GROUP BY ee.TipDoc, ee.NroDoc, ee.CentroCostoID
@@ -275,6 +340,7 @@ public class DashboardService : IDashboardService
                        SUM(ISNULL(ee.Cantidad,0) * ISNULL(ee.PrecioArticuloVisions,0)) AS TotalCobrado
                 FROM Integracion.EventosEntrantes ee
                 WHERE ee.TipDoc IS NOT NULL
+                  AND ee.TipDoc <> 'COTIZACION'
                   AND CAST(ee.FechaEventoOrigen AS DATE) >= DATEADD(MONTH, -@Meses, CAST(GETUTCDATE() AS DATE))
                 GROUP BY YEAR(CAST(ee.FechaEventoOrigen AS DATE)),
                          MONTH(CAST(ee.FechaEventoOrigen AS DATE)),
@@ -316,6 +382,7 @@ public class DashboardService : IDashboardService
                        1 AS Docs
                 FROM Integracion.EventosEntrantes ee
                 WHERE ee.TipDoc IS NOT NULL
+                  AND ee.TipDoc <> 'COTIZACION'
                   AND CAST(ee.FechaEventoOrigen AS DATE) >= @Desde
                   AND CAST(ee.FechaEventoOrigen AS DATE) <= @Hasta
             ) src
@@ -354,6 +421,7 @@ public class DashboardService : IDashboardService
                        ABS(ISNULL(ee.Cantidad, 0)) * ISNULL(ee.PrecioArticuloVisions, 0)         AS Importe
                 FROM Integracion.EventosEntrantes ee
                 WHERE ee.TipDoc IS NOT NULL
+                  AND ee.TipDoc <> 'COTIZACION'
                   AND CAST(ee.FechaEventoOrigen AS DATE) >= @Desde
                   AND CAST(ee.FechaEventoOrigen AS DATE) <= @Hasta
             ) src
@@ -450,7 +518,7 @@ public class DashboardService : IDashboardService
     public async Task<IEnumerable<ComparativaMesItem>> ObtenerComparativaYoYAsync(int meses)
     {
         using var con = _db.CreateConnection();
-        var desde = new DateTime(DateTime.Today.Year - 1, DateTime.Today.Month, 1).AddMonths(-meses + 1);
+        var desde = new DateTime(NexoApi.Common.ColombiaClock.Today.Year - 1, NexoApi.Common.ColombiaClock.Today.Month, 1).AddMonths(-meses + 1);
         const string sql = @"
             WITH Base AS (
                 SELECT YEAR(f.Fecha) AS Anio, MONTH(f.Fecha) AS Mes,
@@ -486,7 +554,7 @@ public class DashboardService : IDashboardService
                     'Factura #' + ISNULL(f.NroDoc, CAST(f.FacturaID AS NVARCHAR)) + ' — ' + ISNULL(cl.Nombre, 'Cliente') AS Descripcion,
                     ISNULL(cl.Nombre, 'Cliente') AS Entidad,
                     CAST(f.Fecha AS DATETIME2) AS FechaHora,
-                    '/ventas/facturas' AS Link,
+                    '/facturacion' AS Link,
                     'receipt' AS Icono,
                     'primary' AS Color
                 FROM Facturacion.Facturas f
@@ -562,11 +630,22 @@ public class DashboardService : IDashboardService
         using var con = _db.CreateConnection();
 
         var facturas = await con.QueryAsync<SparklineItem>(@"
-            SELECT CAST(Fecha AS DATE) AS Fecha, COUNT(*) AS Valor
-            FROM Facturacion.Facturas
-            WHERE Fecha >= DATEADD(day, -6, CAST(GETDATE() AS DATE))
-            GROUP BY CAST(Fecha AS DATE)
-            ORDER BY CAST(Fecha AS DATE)");
+            SELECT Fecha, SUM(Cnt) AS Valor
+            FROM (
+                SELECT CAST(Fecha AS DATE) AS Fecha, COUNT(*) AS Cnt
+                FROM Facturacion.Facturas
+                WHERE Fecha >= DATEADD(day, -6, CAST(GETDATE() AS DATE))
+                GROUP BY CAST(Fecha AS DATE)
+                UNION ALL
+                SELECT CAST(FechaEventoOrigen AS DATE) AS Fecha, COUNT(DISTINCT IdEventoExterno) AS Cnt
+                FROM Integracion.EventosEntrantes
+                WHERE Procesado = 1
+                  AND TipDoc IS NOT NULL
+                  AND FechaEventoOrigen >= DATEADD(day, -6, CAST(GETDATE() AS DATE))
+                GROUP BY CAST(FechaEventoOrigen AS DATE)
+            ) t
+            GROUP BY Fecha
+            ORDER BY Fecha");
 
         var ordenes = await con.QueryAsync<SparklineItem>(@"
             SELECT CAST(FechaCreacion AS DATE) AS Fecha, COUNT(*) AS Valor
@@ -680,5 +759,58 @@ public class DashboardService : IDashboardService
             GROUP BY a.ArticuloID, ta.Nombre, b.ArticuloID, tb.Nombre
             ORDER BY Veces DESC",
             new { Top = top });
+    }
+
+    public async Task<IEnumerable<ComparativoSedeResumenItem>> ObtenerComparativoSedesAsync(DateTime desde, DateTime hasta)
+    {
+        using var connection = _db.CreateConnection();
+        return await connection.QueryAsync<ComparativoSedeResumenItem>(@"
+            SELECT
+                cc.CentroCostoID,
+                cc.Nombre                                              AS CentroCosto,
+                CAST(ISNULL(v.TotalVentasNeto,  0) AS DECIMAL(18,2))  AS TotalVentasNeto,
+                ISNULL(v.CantidadFacturas, 0)                         AS CantidadFacturas,
+                CAST(ISNULL(s.StockValorActual, 0) AS DECIMAL(18,2))  AS StockValorActual
+            FROM Organizacion.CentrosCosto cc
+            LEFT JOIN (
+                SELECT f.CentroCostoID,
+                       SUM(fl.Cantidad * fl.PrecioUnitario) AS TotalVentasNeto,
+                       COUNT(DISTINCT f.FacturaID)           AS CantidadFacturas
+                FROM Facturacion.Facturas f
+                JOIN Facturacion.FacturaLineas fl ON fl.FacturaID = f.FacturaID
+                WHERE f.Fecha >= @Desde AND f.Fecha < DATEADD(DAY, 1, @Hasta)
+                  AND f.TipDoc IN ('FACTURA','REMISION')
+                GROUP BY f.CentroCostoID
+            ) v ON v.CentroCostoID = cc.CentroCostoID
+            LEFT JOIN (
+                SELECT b.CentroCostoID,
+                       SUM(ist.CantidadActual * ist.CostoUnitarioLote) AS StockValorActual
+                FROM Inventario.InventarioStock ist
+                JOIN Inventario.Bodegas b ON b.BodegaID = ist.BodegaID
+                GROUP BY b.CentroCostoID
+            ) s ON s.CentroCostoID = cc.CentroCostoID
+            WHERE cc.Estado = 1
+            ORDER BY cc.Nombre",
+            new { Desde = desde, Hasta = hasta });
+    }
+
+    public async Task<IEnumerable<VentasArticuloPorSedeItem>> ObtenerVentasArticuloPorSedeAsync(int articuloId, DateTime desde, DateTime hasta)
+    {
+        using var connection = _db.CreateConnection();
+        return await connection.QueryAsync<VentasArticuloPorSedeItem>(@"
+            SELECT
+                cc.CentroCostoID,
+                cc.Nombre                                             AS CentroCosto,
+                CAST(SUM(fl.Cantidad * fl.PrecioUnitario) AS DECIMAL(18,2)) AS TotalVentasNeto,
+                CAST(SUM(ABS(fl.Cantidad)) AS DECIMAL(18,4))          AS CantidadVendida
+            FROM Facturacion.Facturas f
+            JOIN Facturacion.FacturaLineas fl ON fl.FacturaID = f.FacturaID
+            JOIN Organizacion.CentrosCosto cc ON cc.CentroCostoID = f.CentroCostoID
+            WHERE fl.ArticuloID = @ArticuloID
+              AND f.Fecha >= @Desde AND f.Fecha < DATEADD(DAY, 1, @Hasta)
+              AND f.TipDoc IN ('FACTURA','REMISION')
+            GROUP BY cc.CentroCostoID, cc.Nombre
+            ORDER BY TotalVentasNeto DESC",
+            new { ArticuloID = articuloId, Desde = desde, Hasta = hasta });
     }
 }

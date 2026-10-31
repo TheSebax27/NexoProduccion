@@ -100,7 +100,7 @@
   --n-font: 'Mango Dream', 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
 
   /* Topbar height — usado en calc() de contenido principal */
-  --n-topbar-height: 76px;
+  --n-topbar-height: 68px;
 
   /* Purple tints para chips, badges, hover y SKU */
   --n-purple-bg-faint:     rgba(124,92,255,0.09);
@@ -528,8 +528,7 @@ html, body {
   gap: 0.5rem !important;
 }
 .mud-overlay {
-  background: rgba(19, 19, 31, 0.48) !important;
-  backdrop-filter: blur(4px) !important;
+  background: rgba(19, 19, 31, 0.55) !important;
 }
 
 /* ── MudDatePicker / MudDateRangePicker (modo Dialog) ────────
@@ -902,9 +901,9 @@ a, .btn-link { color: var(--n-purple); }
 /* Dialogs y pickers — glass oscuro opaco */
 #nexo-app-root.nexo-tema-oscuro .mud-dialog,
 #nexo-app-root.nexo-tema-oscuro .mud-picker {
-  background: rgba(10,20,52,0.93) !important;
-  backdrop-filter: blur(28px) !important;
-  -webkit-backdrop-filter: blur(28px) !important;
+  background: rgba(10,20,52,0.97) !important;
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
   border: 1px solid rgba(255,255,255,0.11) !important;
   color: var(--n-text-1) !important;
 }
@@ -1135,9 +1134,9 @@ a, .btn-link { color: var(--n-purple); }
   color: var(--n-text-1) !important;
 }
 
-/* Overlay de dialogo -- un poco mas oscuro para que el card resalte */
+/* Overlay de dialogo */
 #nexo-app-root.nexo-tema-oscuro .mud-overlay {
-  background: rgba(0,0,0,0.7) !important;
+  background: rgba(0,0,0,0.70) !important;
 }
 
 /* ================================================================
@@ -1229,61 +1228,35 @@ a, .btn-link { color: var(--n-purple); }
   margin-top: 0.4rem;
 }
 
-/* ================================================================
-   CRYSTAL DARK — Glassmorphism PREMIUM sobre las mud-paper cards
-   Se activa junto con nexo-tema-oscuro. Reemplaza el fondo sólido
-   #1C1C2C por cristal translúcido con blur, shimmer y hover 3D.
-   ================================================================ */
+/* Cards mud-paper en modo oscuro — fondo translúcido SIN backdrop-filter */
 #nexo-app-root.nexo-tema-oscuro .mud-paper:not(.mud-appbar):not(.mud-popover-cascading):not(.mud-dialog):not(.mud-snackbar-content):not(.mud-drawer) {
   background: rgba(255,255,255,0.08) !important;
-  backdrop-filter: blur(22px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
   border: 1px solid rgba(255,255,255,0.10) !important;
-  border-radius: 24px !important;
-  box-shadow: 0 10px 40px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08) !important;
-  position: relative;
-  overflow: hidden;
-  transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease !important;
+  border-radius: 16px !important;
+  box-shadow: 0 4px 24px rgba(0,0,0,.28) !important;
 }
-#nexo-app-root.nexo-tema-oscuro .mud-paper:not(.mud-appbar):not(.mud-popover-cascading):not(.mud-dialog):not(.mud-snackbar-content):not(.mud-drawer)::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at top left, rgba(255,255,255,.12), transparent 45%);
-  pointer-events: none;
-  z-index: 0;
-}
-#nexo-app-root.nexo-tema-oscuro .mud-paper:not(.mud-appbar):not(.mud-popover-cascading):not(.mud-dialog):not(.mud-snackbar-content):not(.mud-drawer):hover {
-  transform: translateY(-6px);
-  border-color: rgba(138,92,255,.35) !important;
-  box-shadow: 0 18px 50px rgba(98,70,255,.25), inset 0 1px 0 rgba(255,255,255,.12) !important;
-}
-
-/* KPI cards, item-cards y otros custom divs que usan --n-card */
+/* KPI y item-card modo oscuro */
 #nexo-app-root.nexo-tema-oscuro .nexo-kpi,
 #nexo-app-root.nexo-tema-oscuro .nexo-item-card {
   background: rgba(255,255,255,0.08) !important;
-  backdrop-filter: blur(22px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
   border: 1px solid rgba(255,255,255,0.10) !important;
-  border-radius: 24px !important;
-  box-shadow: 0 10px 40px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08) !important;
-  transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease !important;
+  border-radius: 16px !important;
+  box-shadow: 0 4px 24px rgba(0,0,0,.28) !important;
 }
-#nexo-app-root.nexo-tema-oscuro .nexo-kpi::before,
-#nexo-app-root.nexo-tema-oscuro .nexo-item-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at top left, rgba(255,255,255,.12), transparent 45%);
-  pointer-events: none;
-  z-index: 0;
+
+/* Cards mud-paper en modo claro — fondo blanco limpio SIN backdrop-filter */
+#nexo-app-root:not(.nexo-tema-oscuro) .mud-paper:not(.mud-appbar):not(.mud-popover-cascading):not(.mud-dialog):not(.mud-snackbar-content):not(.mud-drawer) {
+  background: #ffffff !important;
+  border: 1px solid rgba(0,0,0,0.07) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 2px 16px rgba(80,60,160,.08) !important;
 }
-#nexo-app-root.nexo-tema-oscuro .nexo-kpi:hover,
-#nexo-app-root.nexo-tema-oscuro .nexo-item-card:hover {
-  transform: translateY(-6px);
-  border-color: rgba(138,92,255,.35) !important;
-  box-shadow: 0 18px 50px rgba(98,70,255,.25), inset 0 1px 0 rgba(255,255,255,.12) !important;
+/* KPI modo claro */
+#nexo-app-root:not(.nexo-tema-oscuro) .nexo-kpi {
+  background: #ffffff !important;
+  border: 1px solid rgba(0,0,0,0.07) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 2px 16px rgba(80,60,160,.08) !important;
 }
 
 /* Hover en tabla — sutil glow morado en vez de color plano */
@@ -1695,56 +1668,6 @@ a, .btn-link { color: var(--n-purple); }
   border-bottom-color: rgba(167,139,255,0.22) !important;
 }
 
-/* ── Glass panels en modo claro — Premium ────────────────────── */
-#nexo-app-root:not(.nexo-tema-oscuro) .mud-paper:not(.mud-appbar):not(.mud-popover-cascading):not(.mud-dialog):not(.mud-snackbar-content):not(.mud-drawer) {
-  background: rgba(255,255,255,0.68) !important;
-  backdrop-filter: blur(22px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
-  border: 1px solid rgba(255,255,255,0.75) !important;
-  border-radius: 24px !important;
-  box-shadow: 0 8px 32px rgba(80,60,160,.10), inset 0 1px 0 rgba(255,255,255,.90) !important;
-  position: relative;
-  overflow: hidden;
-  transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease !important;
-}
-#nexo-app-root:not(.nexo-tema-oscuro) .mud-paper:not(.mud-appbar):not(.mud-popover-cascading):not(.mud-dialog):not(.mud-snackbar-content):not(.mud-drawer)::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at top left, rgba(255,255,255,.55), transparent 45%);
-  pointer-events: none;
-  z-index: 0;
-}
-#nexo-app-root:not(.nexo-tema-oscuro) .mud-paper:not(.mud-appbar):not(.mud-popover-cascading):not(.mud-dialog):not(.mud-snackbar-content):not(.mud-drawer):hover {
-  transform: translateY(-6px);
-  border-color: rgba(138,92,255,.30) !important;
-  box-shadow: 0 18px 50px rgba(98,70,255,.15), inset 0 1px 0 rgba(255,255,255,.95) !important;
-}
-
-/* ── Glass KPI claro — aplica el mismo cristal a los nexo-kpi ── */
-#nexo-app-root:not(.nexo-tema-oscuro) .nexo-kpi {
-  background: rgba(255,255,255,0.68) !important;
-  backdrop-filter: blur(22px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
-  border: 1px solid rgba(255,255,255,0.75) !important;
-  border-radius: 24px !important;
-  box-shadow: 0 8px 32px rgba(80,60,160,.10), inset 0 1px 0 rgba(255,255,255,.90) !important;
-  transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease !important;
-}
-#nexo-app-root:not(.nexo-tema-oscuro) .nexo-kpi::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at top left, rgba(255,255,255,.55), transparent 45%);
-  pointer-events: none;
-  z-index: 0;
-}
-#nexo-app-root:not(.nexo-tema-oscuro) .nexo-kpi:hover {
-  transform: translateY(-6px);
-  border-color: rgba(138,92,255,.30) !important;
-  box-shadow: 0 18px 50px rgba(98,70,255,.15), inset 0 1px 0 rgba(255,255,255,.95) !important;
-}
-
 /* ── Separador de sección — legible en ambos modos ────────────── */
 .nexo-section__label {
   font-size: 0.68rem !important;
@@ -2085,11 +2008,30 @@ a, .btn-link { color: var(--n-purple); }
   .nexo-section__header     { padding: 0.9rem 1rem; }
   .nexo-action-bar__inner   { padding: 0.75rem 1rem; }
 
+  /* nexo-page-hero: wrap título y botones en móvil */
+  .nexo-page-hero {
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+  /* div de botones dentro del hero también debe hacer wrap */
+  .nexo-page-hero > .d-flex {
+    flex-wrap: wrap;
+  }
+
   /* Paginación compacta en móvil: oculta "Filas por página" */
   .mud-table-pagination-caption,
   .mud-table-pagination-select-arrow,
   .mud-table-pagination .mud-input-control { display: none !important; }
   .mud-table-pagination { font-size: 0.75rem !important; }
+
+  /* MudDataGrid y MudTable: scroll horizontal en lugar de desbordarse */
+  .mud-table-container {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  .mud-table {
+    min-width: 500px;
+  }
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -3302,3 +3244,82 @@ a, .btn-link { color: var(--n-purple); }
   outline: none;
 }
 .app-sel-search:focus { border-color: #7C5CFF; box-shadow: 0 0 0 2px rgba(124,92,255,0.15); }
+
+/* ================================================================
+   EDITOR DE DOCUMENTOS — Quill + vista previa
+   ================================================================ */
+
+/* Quill color picker z-index dentro de MudDialog */
+.ql-toolbar .ql-picker-options { z-index: 1500 !important; }
+
+.nexo-quill-wrapper {
+  border: 1px solid rgba(0,0,0,0.23);
+  border-radius: 4px;
+  overflow: hidden;
+  background: #fff;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.nexo-quill-wrapper:focus-within {
+  border-color: #7C5CFF;
+  box-shadow: 0 0 0 2px rgba(124,92,255,0.18);
+}
+.nexo-quill-wrapper .ql-toolbar.ql-snow {
+  border: none !important;
+  border-bottom: 1px solid rgba(0,0,0,0.10) !important;
+  padding: 8px 12px;
+  background: #f9f9fc;
+  flex-wrap: wrap;
+}
+.nexo-quill-wrapper .ql-container.ql-snow {
+  border: none !important;
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-size: 13px;
+}
+.nexo-quill-wrapper .ql-editor {
+  min-height: 360px;
+  padding: 20px 24px;
+  line-height: 1.75;
+  color: #1a1a2e;
+}
+.nexo-quill-wrapper .ql-editor.ql-blank::before {
+  font-style: italic;
+  color: #b0b0c4;
+  left: 24px;
+}
+.nexo-quill-wrapper .ql-editor h1 { font-size: 1.8em; margin: 0.6em 0 0.3em; }
+.nexo-quill-wrapper .ql-editor h2 { font-size: 1.4em; margin: 0.5em 0 0.25em; }
+.nexo-quill-wrapper .ql-editor h3 { font-size: 1.15em; margin: 0.4em 0 0.2em; }
+.nexo-quill-wrapper .ql-editor p  { margin: 0 0 0.5em; }
+.nexo-quill-wrapper .ql-toolbar .ql-formats { margin-right: 8px; }
+
+/* Vista previa de documento */
+.nexo-doc-preview { font-size: 13px; line-height: 1.7; }
+.nexo-doc-preview p  { margin: 0 0 0.5em; }
+.nexo-doc-preview h1 { font-size: 1.6em; font-weight: 700; margin: 0.5em 0 0.3em; }
+.nexo-doc-preview h2 { font-size: 1.3em; font-weight: 700; margin: 0.4em 0 0.2em; }
+.nexo-doc-preview h3 { font-size: 1.1em; font-weight: 600; margin: 0.3em 0 0.15em; }
+
+/* ── Calculadora de materiales / chips RRHH ─────────────────────── */
+.nexo-calc-chip {
+    background: var(--n-bg-3);
+    border: 1px solid var(--n-border-1);
+    border-radius: 8px;
+    padding: 0.6rem 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.nexo-calc-chip--muted { opacity: 0.75; }
+.nexo-calc-chip__label {
+    font-size: 0.7rem;
+    color: var(--n-text-3);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.nexo-calc-chip__value {
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--n-text-1);
+    font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,377 @@
+@page "/compras/cargar-xml"
+@attribute [Authorize]
+@inject INexoApiClient ApiClient
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@using NexoWeb.Common.Dtos
+@using NexoWeb.Common.ApiClient
+
+<PageTitle>Cargar XML - NEXO</PageTitle>
+
+<div class="nexo-page-hero">
+    <div class="nexo-page-hero__left">
+        <div class="nexo-page-hero__accent"></div>
+        <div>
+            <p class="nexo-page-hero__module">Operaciones</p>
+            <h1 class="nexo-page-hero__title">Cargar XML de Compra</h1>
+        </div>
+    </div>
+</div>
+
+<InfoAyuda Texto="Carga una factura electrónica DIAN UBL 2.1 (.xml o .zip). Artículos en naranja tienen diferencia de costo; en rojo no existen en NEXO. Resuelve cada fila antes de procesar." />
+
+@if (_errorCarga is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4" ShowCloseIcon="true" CloseIconClicked="() => _errorCarga = null">@_errorCarga</MudAlert>
+}
+
+@* ─── Zona de carga ─────────────────────────────────────────────────── *@
+@if (_draft is null)
+{
+    <MudPaper Class="pa-6 mb-4" Elevation="1" Style="max-width:600px">
+        <MudText Typo="Typo.subtitle1" Class="mb-4">Selecciona el archivo XML o ZIP</MudText>
+        <MudFileUpload T="IBrowserFile" FilesChanged="OnArchivoSeleccionado" Accept=".xml,.zip" MaximumFileCount="1">
+            <ActivatorContent>
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.UploadFile"
+                           Color="Color.Primary" Disabled="_cargando">
+                    @(_cargando ? "Procesando…" : "Seleccionar archivo")
+                </MudButton>
+            </ActivatorContent>
+        </MudFileUpload>
+        @if (_cargando) { <MudProgressLinear Indeterminate="true" Class="mt-4" /> }
+    </MudPaper>
+}
+
+@* ─── Borrador cargado ───────────────────────────────────────────────── *@
+@if (_draft is not null)
+{
+    @* Encabezado factura *@
+    <MudPaper Class="pa-4 mb-4" Elevation="1">
+        <MudGrid>
+            <MudItem xs="12" sm="4">
+                <MudText Typo="Typo.body2"><strong>Proveedor:</strong> @_draft.NombreProveedor</MudText>
+                <MudText Typo="Typo.body2"><strong>NIT:</strong> @_draft.NitProveedor</MudText>
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudText Typo="Typo.body2"><strong>N° Factura:</strong> @_draft.NumFactura</MudText>
+                <MudText Typo="Typo.body2"><strong>Fecha:</strong> @_draft.Fecha.ToString("dd/MM/yyyy")</MudText>
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudText Typo="Typo.body2"><strong>Subtotal:</strong> @_draft.SubtotalXml.ToString("N0")</MudText>
+                <MudText Typo="Typo.body2"><strong>IVA:</strong> @_draft.TotalIvaXml.ToString("N0")</MudText>
+                @if (_draft.TotalIcoXml > 0)
+                {
+                    <MudText Typo="Typo.body2"><strong>ICO:</strong> @_draft.TotalIcoXml.ToString("N0")</MudText>
+                }
+                <MudText Typo="Typo.body2"><strong>Total:</strong> @_draft.TotalXml.ToString("N0")</MudText>
+            </MudItem>
+        </MudGrid>
+        @if (!string.IsNullOrWhiteSpace(_draft.Cufe))
+        {
+            <MudText Typo="Typo.caption" Style="word-break:break-all;color:var(--n-text-3,#9B9BB4)" Class="mt-2">
+                CUFE: @_draft.Cufe
+            </MudText>
+        }
+    </MudPaper>
+
+    @* Opciones *@
+    <MudPaper Class="pa-3 mb-4 d-flex align-center" Elevation="0" Style="gap:24px;flex-wrap:wrap;border:1px solid var(--mud-palette-divider)">
+        <MudCheckBox @bind-Value="_totalConIva" Label="Incluir IVA en precio unitario" Color="Color.Primary" />
+        <MudCheckBox @bind-Value="_actualizarCosto" Label="Actualizar costo al procesar" Color="Color.Primary" />
+    </MudPaper>
+
+    @* Resumen *@
+    <div class="d-flex mb-3" style="gap:12px;flex-wrap:wrap">
+        <MudChip T="string" Color="Color.Success" Size="Size.Small">
+            Correctos: @_lineasOk.Count
+        </MudChip>
+        <MudChip T="string" Color="Color.Warning" Size="Size.Small">
+            Diferencia costo: @_lineasDiferencia.Count
+        </MudChip>
+        <MudChip T="string" Color="Color.Error" Size="Size.Small">
+            No encontrados: @LineasSinResolver.Count
+        </MudChip>
+        @if (_omitidos.Count > 0)
+        {
+            <MudChip T="string" Color="Color.Default" Size="Size.Small">
+                Omitidos: @_omitidos.Count
+            </MudChip>
+        }
+    </div>
+
+    @* Tabla de líneas (resueltas + sin resolver) *@
+    <MudTable Items="_todasLasLineas" Dense="true" Hover="true" Class="mb-4" Elevation="1"
+              RowStyleFunc="EstiloFila">
+        <HeaderContent>
+            <MudTh>Cód. Proveedor</MudTh>
+            <MudTh>Artículo NEXO</MudTh>
+            <MudTh>Descripción XML</MudTh>
+            <MudTh Style="text-align:right">Cant.</MudTh>
+            <MudTh Style="text-align:right">Precio XML</MudTh>
+            <MudTh Style="text-align:right">Mi Costo</MudTh>
+            <MudTh Style="text-align:right">IVA%</MudTh>
+            <MudTh Style="text-align:right">Total</MudTh>
+            <MudTh></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd>@context.CodigoProveedor</MudTd>
+            <MudTd><strong>@(context.ArticuloNexo ?? "—")</strong></MudTd>
+            <MudTd Style="color:var(--n-text-3,#9B9BB4);font-size:0.85em">@context.Nombre</MudTd>
+            <MudTd Style="text-align:right">@PrecioUnitarioEfectivo(context).ToString("N2")</MudTd>
+            <MudTd Style="text-align:right">@context.PrecioUnitario.ToString("N2")</MudTd>
+            <MudTd Style="text-align:right">@(context.CostoActual.HasValue ? context.CostoActual.Value.ToString("N2") : "—")</MudTd>
+            <MudTd Style="text-align:right">@context.IvaPorcentaje.ToString("N0")%</MudTd>
+            <MudTd Style="text-align:right">@TotalLineaEfectivo(context).ToString("N0")</MudTd>
+            <MudTd>
+                <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true">
+                    @if (context.ArticuloID is null)
+                    {
+                        <MudMenuItem OnClick="() => CrearArticuloAsync(context)">
+                            <MudIcon Icon="@Icons.Material.Filled.AddBox" Size="Size.Small" Class="mr-1" /> Crear artículo
+                        </MudMenuItem>
+                        <MudMenuItem OnClick="() => AsignarReferenciaAsync(context)">
+                            <MudIcon Icon="@Icons.Material.Filled.Link" Size="Size.Small" Class="mr-1" /> Asignar referencia existente
+                        </MudMenuItem>
+                    }
+                    else
+                    {
+                        <MudMenuItem OnClick="() => AbrirTarjetaAsync(context)">
+                            <MudIcon Icon="@Icons.Material.Filled.OpenInNew" Size="Size.Small" Class="mr-1" /> Abrir artículo
+                        </MudMenuItem>
+                        @if (context.CostoActual.HasValue && context.PrecioUnitario != context.CostoActual.Value)
+                        {
+                            <MudMenuItem OnClick="() => ActualizarCostoAsync(context)">
+                                <MudIcon Icon="@Icons.Material.Filled.PriceChange" Size="Size.Small" Class="mr-1" /> Actualizar costo
+                            </MudMenuItem>
+                        }
+                    }
+                    @if (!_omitidos.Contains(ClaveLinea(context)))
+                    {
+                        <MudMenuItem OnClick="() => OmitirLinea(context)">
+                            <MudIcon Icon="@Icons.Material.Filled.RemoveCircleOutline" Size="Size.Small" Class="mr-1" /> Omitir de esta compra
+                        </MudMenuItem>
+                    }
+                    else
+                    {
+                        <MudMenuItem OnClick="() => DesOmitirLinea(context)">
+                            <MudIcon Icon="@Icons.Material.Filled.AddCircleOutline" Size="Size.Small" Class="mr-1" /> Quitar de omitidos
+                        </MudMenuItem>
+                    }
+                </MudMenu>
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+
+    @* Omitidos *@
+    @if (_omitidos.Count > 0)
+    {
+        <MudExpansionPanels Class="mb-4">
+            <MudExpansionPanel Text="@($"Productos omitidos ({_omitidos.Count})")">
+                <MudList T="string" Dense="true">
+                    @foreach (var k in _omitidos.ToList())
+                    {
+                        <MudListItem T="string">
+                            <div class="d-flex align-center justify-space-between">
+                                <MudText Typo="Typo.body2">@k</MudText>
+                                <MudIconButton Icon="@Icons.Material.Filled.Undo" Size="Size.Small"
+                                               OnClick="() => DesOmitirPorClave(k)" Title="Quitar de omitidos" />
+                            </div>
+                        </MudListItem>
+                    }
+                </MudList>
+            </MudExpansionPanel>
+        </MudExpansionPanels>
+    }
+
+    @* Acciones *@
+    <div class="d-flex align-center mb-6" style="gap:8px;flex-wrap:wrap">
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" OnClick="Reiniciar">
+            Cargar otro archivo
+        </MudButton>
+
+        @if (LineasSinResolver.Count > 0)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true">
+                Hay @LineasSinResolver.Count artículo(s) sin resolver. Créalos o asígnalos antes de procesar.
+            </MudAlert>
+        }
+        else if (_lineasOk.Count + _lineasDiferencia.Count > 0)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.ShoppingCart"
+                       OnClick="CrearOrdenCompraAsync" Disabled="_creando">
+                @(_creando ? "Creando…" : "Crear Orden de Compra")
+            </MudButton>
+        }
+    </div>
+}
+
+@code {
+    private OrdenCompraXmlDraft? _draft;
+    private bool _cargando;
+    private bool _creando;
+    private string? _errorCarga;
+    private bool _totalConIva   = true;
+    private bool _actualizarCosto = false;
+    private HashSet<string> _omitidos = new();
+
+    // Listas derivadas
+    private List<XmlLineaDraft> _todasLasLineas      => LineasResueltas.Concat(_draft?.LineasSinResolver ?? []).ToList();
+    private List<XmlLineaDraft> LineasResueltas       => (_draft?.LineasResueltas ?? []).Where(l => !_omitidos.Contains(ClaveLinea(l))).ToList();
+    private List<XmlLineaDraft> LineasSinResolver     => (_draft?.LineasSinResolver ?? []).Where(l => !_omitidos.Contains(ClaveLinea(l))).ToList();
+    private List<XmlLineaDraft> _lineasOk             => LineasResueltas.Where(l => l.ArticuloID.HasValue && (!l.CostoActual.HasValue || l.PrecioUnitario == l.CostoActual.Value)).ToList();
+    private List<XmlLineaDraft> _lineasDiferencia     => LineasResueltas.Where(l => l.ArticuloID.HasValue && l.CostoActual.HasValue && l.PrecioUnitario != l.CostoActual.Value).ToList();
+
+    private static string ClaveLinea(XmlLineaDraft l) => $"{l.CodigoProveedor}-{l.Nombre}";
+
+    private decimal PrecioUnitarioEfectivo(XmlLineaDraft l)
+        => _totalConIva && l.Cantidad > 0
+            ? Math.Round((l.TotalLinea + l.ValorIva) / l.Cantidad, 2)
+            : l.PrecioUnitario;
+
+    private decimal TotalLineaEfectivo(XmlLineaDraft l)
+        => _totalConIva ? l.TotalLinea + l.ValorIva + l.ValorIco : l.TotalLinea;
+
+    private string EstiloFila(XmlLineaDraft l, int _)
+    {
+        if (_omitidos.Contains(ClaveLinea(l)))
+            return "opacity:0.4;text-decoration:line-through";
+        if (l.ArticuloID is null)
+            return "background-color:rgba(244,67,54,0.08)";
+        if (l.CostoActual.HasValue && l.PrecioUnitario != l.CostoActual.Value)
+            return "background-color:rgba(255,152,0,0.10)";
+        return "";
+    }
+
+    private async Task OnArchivoSeleccionado(IBrowserFile archivo)
+    {
+        _errorCarga = null;
+        _cargando   = true;
+        _draft      = null;
+        _omitidos.Clear();
+        StateHasChanged();
+        try
+        {
+            const long maxSize = 5 * 1024 * 1024;
+            await using var stream = archivo.OpenReadStream(maxSize);
+            using var content    = new MultipartFormDataContent();
+            using var mem        = new MemoryStream();
+            await stream.CopyToAsync(mem);
+            mem.Position = 0;
+            using var fc = new StreamContent(mem);
+            fc.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(
+                archivo.ContentType.Length > 0 ? archivo.ContentType : "application/octet-stream");
+            content.Add(fc, "file", archivo.Name);
+            _draft = await ApiClient.PostMultipartAsync<OrdenCompraXmlDraft>("api/compras/importar-xml", content);
+            if (_draft is null)
+                _errorCarga = "No se pudo procesar el archivo. Verifique que sea una factura UBL 2.1 DIAN válida.";
+        }
+        catch (Exception ex) { _errorCarga = $"Error al cargar: {ex.Message}"; }
+        finally { _cargando = false; }
+    }
+
+    private void OmitirLinea(XmlLineaDraft l)   => _omitidos.Add(ClaveLinea(l));
+    private void DesOmitirLinea(XmlLineaDraft l) => _omitidos.Remove(ClaveLinea(l));
+    private void DesOmitirPorClave(string k)     => _omitidos.Remove(k);
+
+    private Task CrearArticuloAsync(XmlLineaDraft l)
+    {
+        Nav.NavigateTo($"/catalogo/articulos/nuevo?ref={Uri.EscapeDataString(l.CodigoProveedor)}&nombre={Uri.EscapeDataString(l.Nombre)}&costo={l.PrecioUnitario}");
+        return Task.CompletedTask;
+    }
+
+    private async Task AsignarReferenciaAsync(XmlLineaDraft l)
+    {
+        var parametros = new DialogParameters<AsignarReferenciaDialog>
+        {
+            { x => x.CodigoExterno, l.CodigoProveedor }
+        };
+        var dlg = await DialogService.ShowAsync<AsignarReferenciaDialog>(
+            "Asignar referencia existente", parametros,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var res = await dlg.Result;
+        if (res is null || res.Canceled) return;
+        Snackbar.Add("Referencia asignada. Recarga el XML para ver el cambio.", Severity.Info);
+    }
+
+    private Task AbrirTarjetaAsync(XmlLineaDraft l)
+    {
+        Nav.NavigateTo($"/catalogo/{l.ArticuloID}");
+        return Task.CompletedTask;
+    }
+
+    private async Task ActualizarCostoAsync(XmlLineaDraft l)
+    {
+        if (l.ArticuloID is null) return;
+        var confirm = await DialogService.ShowMessageBox(
+            "Actualizar costo",
+            $"¿Actualizar costo de '{l.ArticuloNexo}' de {l.CostoActual:N2} → {l.PrecioUnitario:N2}?",
+            yesText: "Sí", cancelText: "Cancelar");
+        if (confirm != true) return;
+        try
+        {
+            await ApiClient.PatchAsync<object, object>($"api/catalogo/articulos/{l.ArticuloID}/costo",
+                new { Costo = l.PrecioUnitario });
+            Snackbar.Add("Costo actualizado.", Severity.Success);
+            // Refrescar draft
+            _draft = _draft! with
+            {
+                LineasResueltas = _draft.LineasResueltas.Select(x =>
+                    x.ArticuloID == l.ArticuloID
+                        ? x with { CostoActual = l.PrecioUnitario }
+                        : x)
+            };
+        }
+        catch (Exception ex) { Snackbar.Add($"Error: {ex.Message}", Severity.Error); }
+    }
+
+    private async Task CrearOrdenCompraAsync()
+    {
+        if (_draft is null) return;
+        var activas = LineasResueltas.Where(l => l.ArticuloID.HasValue).ToList();
+        if (!activas.Any()) { Snackbar.Add("No hay artículos resueltos.", Severity.Warning); return; }
+        if (LineasSinResolver.Count > 0)
+        {
+            Snackbar.Add("Hay artículos sin resolver. Créalos, asígnalos u omítelos primero.", Severity.Warning);
+            return;
+        }
+
+        var bodegas      = await ApiClient.GetAsync<List<BodegaItem>>("api/catalogo/bodegas")          ?? [];
+        var centros      = await ApiClient.GetAsync<List<CentroCostoItem>>("api/catalogo/centros-costo") ?? [];
+        var proveedores  = await ApiClient.GetAsync<List<ProveedorItem>>("api/catalogo/proveedores")    ?? [];
+
+        var lineasSug = activas.Select(l => new OCLineSugeridaItem(
+            l.ArticuloID!.Value, l.CodigoProveedor,
+            l.ArticuloNexo ?? l.Nombre, "COMPRA",
+            0m, 0m, 0m,
+            l.Cantidad,
+            _totalConIva ? PrecioUnitarioEfectivo(l) : l.PrecioUnitario)).ToList();
+
+        var prms = new DialogParameters<CrearOrdenCompraDialog>
+        {
+            { x => x._bodegas,       bodegas },
+            { x => x._centrosCosto,  centros },
+            { x => x._proveedores,   proveedores },
+            { x => x.LineasSugeridas, lineasSug }
+        };
+        var dlg = await DialogService.ShowAsync<CrearOrdenCompraDialog>(
+            "Nueva Orden de Compra desde XML", prms,
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        var resultado = await dlg.Result;
+        if (resultado is null || resultado.Canceled) return;
+
+        _creando = true;
+        try
+        {
+            await ApiClient.PostAsync<CrearOrdenCompraRequest, object>("api/compras/ordenes",
+                (CrearOrdenCompraRequest)resultado.Data!);
+            Snackbar.Add("Orden de Compra creada.", Severity.Success);
+            Reiniciar();
+        }
+        catch (Exception ex) { Snackbar.Add($"Error: {ex.Message}", Severity.Error); }
+        finally { _creando = false; }
+    }
+
+    private void Reiniciar() { _draft = null; _errorCarga = null; _omitidos.Clear(); }
+}

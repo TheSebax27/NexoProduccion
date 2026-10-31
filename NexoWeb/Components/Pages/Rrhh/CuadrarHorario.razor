@@ -1,0 +1,445 @@
+@using NexoWeb.Common.Dtos
+@using NexoWeb.Common.ApiClient
+@inject INexoApiClient Api
+@inject ISnackbar Snackbar
+@inject IDialogService Dialog
+@inject NavigationManager Nav
+
+@* ============================================================
+   PLANTILLAS
+   ============================================================ *@
+<MudPaper Class="pa-4 mb-4" Elevation="1">
+    <div class="nexo-chart-header mb-3">
+        <MudIcon Icon="@Icons.Material.Filled.Tune" Size="Size.Small" Class="nexo-chart-header__icon" />
+        <div>
+            <div class="nexo-chart-header__title">Plantillas de horario</div>
+            <div class="nexo-chart-header__sub">Define reglas y restricciones para optimizar cualquier horario automáticamente</div>
+        </div>
+        <MudSpacer />
+        <AuthorizeView Roles="Administracion,Jefes" Context="authP">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Add" Size="Size.Small"
+                       OnClick="AbrirNuevaPlantillaAsync">
+                Nueva plantilla
+            </MudButton>
+        </AuthorizeView>
+    </div>
+
+    @if (_cargandoPlantillas)
+    {
+        <MudProgressLinear Indeterminate Color="Color.Primary" />
+    }
+    else if (_plantillas.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">No hay plantillas. Crea una para empezar.</MudAlert>
+    }
+    else
+    {
+        <div class="nexo-cards-grid">
+            @foreach (var p in _plantillas)
+            {
+                <div class="nexo-ec nexo-ec--rrhh" style="position:relative">
+                    <div class="nexo-ec__header">
+                        <div class="nexo-ec__avatar" style="background:linear-gradient(135deg,#7C5CFF,#A78BFA)">
+                            <MudIcon Icon="@Icons.Material.Filled.CalendarMonth" Size="Size.Small" Style="color:#fff" />
+                        </div>
+                        <div class="nexo-ec__title-block">
+                            <div class="nexo-ec__name">@p.Nombre</div>
+                            <div class="nexo-ec__sub">
+                                @(p.EmpleadoNombre ?? "Sin empleado") ·
+                                @(p.HorarioBaseNombre ?? "Sin horario base")
+                            </div>
+                        </div>
+                        <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Style="font-size:.7rem">
+                            @p.Restricciones.Count restricciones
+                        </MudChip>
+                    </div>
+                    @if (!string.IsNullOrEmpty(p.Descripcion))
+                    {
+                        <div class="nexo-ec__body">
+                            <div class="nexo-ec__row">
+                                <MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" />
+                                <span>@p.Descripcion</span>
+                            </div>
+                        </div>
+                    }
+                    @if (p.Restricciones.Count > 0)
+                    {
+                        <div class="nexo-ec__body" style="flex-wrap:wrap;gap:4px">
+                            @foreach (var r in p.Restricciones.Take(3))
+                            {
+                                <MudChip T="string" Size="Size.Small"
+                                         Color="@(r.Activo ? Color.Primary : Color.Default)"
+                                         Style="font-size:.68rem">
+                                    @DescripcionRestriccion(r)
+                                </MudChip>
+                            }
+                            @if (p.Restricciones.Count > 3)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Default" Style="font-size:.68rem">
+                                    +@(p.Restricciones.Count - 3) más
+                                </MudChip>
+                            }
+                        </div>
+                    }
+                    <div class="nexo-ec__footer">
+                        <MudButton Size="Size.Small" Variant="Variant.Text"
+                                   OnClick="@(() => AbrirRestriccionesAsync(p))">
+                            Reglas
+                        </MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                   OnClick="@(() => AbrirGenerarAsync(p))">
+                            Generar
+                        </MudButton>
+                        <AuthorizeView Roles="Administracion,Jefes" Context="authM">
+                            <MudTooltip Text="Generar y aplicar a todos los empleados activos">
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Secondary"
+                                           StartIcon="@Icons.Material.Filled.Groups"
+                                           OnClick="@(() => AbrirMasivoAsync(p))">
+                                    Masivo
+                                </MudButton>
+                            </MudTooltip>
+                        </AuthorizeView>
+                        <AuthorizeView Roles="Administracion,Jefes" Context="authPx">
+                            <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Color="Color.Primary"
+                                           OnClick="@(() => AbrirEditarPlantillaAsync(p))" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                           OnClick="@(() => EliminarPlantillaAsync(p))" />
+                        </AuthorizeView>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</MudPaper>
+
+@* ============================================================
+   HORARIOS GENERADOS
+   ============================================================ *@
+<MudPaper Class="pa-4" Elevation="1">
+    <div class="nexo-chart-header mb-3">
+        <MudIcon Icon="@Icons.Material.Filled.EventNote" Size="Size.Small" Class="nexo-chart-header__icon" />
+        <div>
+            <div class="nexo-chart-header__title">Horarios generados</div>
+            <div class="nexo-chart-header__sub">Horarios calculados automáticamente con sus restricciones</div>
+        </div>
+    </div>
+
+    @if (_cargandoGenerados)
+    {
+        <MudProgressLinear Indeterminate Color="Color.Primary" />
+    }
+    else if (_generados.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">Aún no hay horarios generados.</MudAlert>
+    }
+    else
+    {
+        <MudTable Items="_generados" Dense Hover Bordered>
+            <HeaderContent>
+                <MudTh>Nombre</MudTh>
+                <MudTh>Empleado</MudTh>
+                <MudTh>Modo</MudTh>
+                <MudTh>Período</MudTh>
+                <MudTh>Días</MudTh>
+                <MudTh>Horas</MudTh>
+                <MudTh>Estado</MudTh>
+                <MudTh></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd><strong>@context.Nombre</strong></MudTd>
+                <MudTd>@(context.EmpleadoNombre ?? "—")</MudTd>
+                <MudTd>
+                    <MudChip T="string" Size="Size.Small" Color="@ColorModo(context.Modo)">
+                        @context.Modo
+                    </MudChip>
+                </MudTd>
+                <MudTd>
+                    @context.FechaDesde.ToString("dd/MM/yyyy")
+                    @if (context.FechaHasta.HasValue)
+                    {
+                        <span> – @context.FechaHasta.Value.ToString("dd/MM/yyyy")</span>
+                    }
+                </MudTd>
+                <MudTd>
+                    @context.TotalDias total ·
+                    <span style="color:#10B981">@(context.TotalDias - context.DiasLibres) trabajo</span> ·
+                    <span style="color:#64748B">@context.DiasLibres libres</span>
+                </MudTd>
+                <MudTd>@context.HorasTotales.ToString("N1") h</MudTd>
+                <MudTd>
+                    <MudChip T="string" Size="Size.Small" Color="@ColorEstado(context.Estado)">
+                        @context.Estado
+                    </MudChip>
+                </MudTd>
+                <MudTd>
+                    <div class="d-flex" style="gap:4px">
+                        <MudTooltip Text="Ver detalle">
+                            <MudIconButton Icon="@Icons.Material.Filled.Visibility"
+                                           Size="Size.Small" Color="Color.Info"
+                                           OnClick="@(() => VerDetalleAsync(context))" />
+                        </MudTooltip>
+                        <MudTooltip Text="Exportar PDF">
+                            <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf"
+                                           Size="Size.Small" Color="Color.Error"
+                                           OnClick="@(() => ExportarAsync(context.HorarioGenID, "pdf"))" />
+                        </MudTooltip>
+                        <MudTooltip Text="Exportar Excel">
+                            <MudIconButton Icon="@Icons.Material.Filled.TableChart"
+                                           Size="Size.Small" Color="Color.Success"
+                                           OnClick="@(() => ExportarAsync(context.HorarioGenID, "excel"))" />
+                        </MudTooltip>
+                        <AuthorizeView Roles="Administracion,Jefes" Context="authG">
+                            @if (context.Estado == "APROBADO" && context.EmpleadoID.HasValue)
+                            {
+                                <MudTooltip Text="Activar y asignar al empleado">
+                                    <MudIconButton Icon="@Icons.Material.Filled.PlayCircle"
+                                                   Size="Size.Small" Color="Color.Primary"
+                                                   OnClick="@(() => ActivarHorarioAsync(context))" />
+                                </MudTooltip>
+                            }
+                            <MudTooltip Text="@(context.Estado == "APROBADO" ? "Archivar" : "Aprobar")">
+                                <MudIconButton Icon="@(context.Estado == "APROBADO" ? Icons.Material.Filled.Archive : Icons.Material.Filled.CheckCircle)"
+                                               Size="Size.Small"
+                                               Color="@(context.Estado == "APROBADO" ? Color.Default : Color.Success)"
+                                               OnClick="@(() => CambiarEstadoAsync(context))" />
+                            </MudTooltip>
+                            <MudTooltip Text="Eliminar">
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                               Size="Size.Small" Color="Color.Error"
+                                               OnClick="@(() => EliminarGeneradoAsync(context))" />
+                            </MudTooltip>
+                        </AuthorizeView>
+                    </div>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+</MudPaper>
+
+@code {
+    List<PlantillaHorarioItem> _plantillas = [];
+    List<HorarioGeneradoResumen> _generados = [];
+    List<EmpleadoSimpleItem> _empleados = [];
+    List<HorarioItem> _horarios = [];
+    bool _cargandoPlantillas = true;
+    bool _cargandoGenerados  = true;
+
+    static readonly DialogOptions _optsSmall  = new() { MaxWidth = MaxWidth.Small,  FullWidth = true, CloseButton = true };
+    static readonly DialogOptions _optsMedium = new() { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true };
+    static readonly DialogOptions _optsLarge  = new() { MaxWidth = MaxWidth.Large,  FullWidth = true, CloseButton = true };
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var tP = Api.GetAsync<List<PlantillaHorarioItem>>("api/rrhh/cuadre/plantillas");
+            var tG = Api.GetAsync<List<HorarioGeneradoResumen>>("api/rrhh/cuadre/generados");
+            var tE = Api.GetAsync<List<EmpleadoItem>>("api/rrhh/empleados");
+            var tH = Api.GetAsync<List<HorarioItem>>("api/rrhh/asistencia/horarios");
+            await Task.WhenAll(tP, tG, tE, tH);
+            _plantillas = tP.Result ?? [];
+            _generados  = tG.Result ?? [];
+            _empleados  = (tE.Result ?? []).Where(e => e.Estado)
+                            .Select(e => new EmpleadoSimpleItem(e.EmpleadoID, e.Nombres, e.Apellidos)).ToList();
+            _horarios   = tH.Result ?? [];
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar datos: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargandoPlantillas = false;
+            _cargandoGenerados  = false;
+        }
+    }
+
+    // ---- Plantillas ----
+
+    async Task AbrirNuevaPlantillaAsync()
+    {
+        var prms = new DialogParameters<PlantillaHorarioDialog>
+        {
+            { x => x.Empleados, _empleados },
+            { x => x.Horarios,  _horarios  }
+        };
+        var dlg = await Dialog.ShowAsync<PlantillaHorarioDialog>("Nueva plantilla", prms, _optsSmall);
+        var res = await dlg.Result;
+        if (!res.Canceled)
+            _plantillas = await Api.GetAsync<List<PlantillaHorarioItem>>("api/rrhh/cuadre/plantillas") ?? [];
+    }
+
+    async Task AbrirEditarPlantillaAsync(PlantillaHorarioItem p)
+    {
+        var prms = new DialogParameters<PlantillaHorarioDialog>
+        {
+            { x => x.Plantilla, p         },
+            { x => x.Empleados, _empleados },
+            { x => x.Horarios,  _horarios  }
+        };
+        var dlg = await Dialog.ShowAsync<PlantillaHorarioDialog>("Editar plantilla", prms, _optsSmall);
+        var res = await dlg.Result;
+        if (!res.Canceled)
+            _plantillas = await Api.GetAsync<List<PlantillaHorarioItem>>("api/rrhh/cuadre/plantillas") ?? [];
+    }
+
+    async Task EliminarPlantillaAsync(PlantillaHorarioItem p)
+    {
+        var ok = await Dialog.ShowMessageBox("Eliminar", $"¿Eliminar plantilla '{p.Nombre}'?",
+            yesText: "Eliminar", cancelText: "Cancelar");
+        if (ok != true) return;
+        try
+        {
+            await Api.DeleteAsync($"api/rrhh/cuadre/plantillas/{p.PlantillaID}");
+            _plantillas = await Api.GetAsync<List<PlantillaHorarioItem>>("api/rrhh/cuadre/plantillas") ?? [];
+            Snackbar.Add("Plantilla eliminada.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    // ---- Restricciones ----
+
+    async Task AbrirRestriccionesAsync(PlantillaHorarioItem p)
+    {
+        var prms = new DialogParameters<RestriccionesHorarioDialog>
+        {
+            { x => x.Plantilla, p }
+        };
+        var dlg = await Dialog.ShowAsync<RestriccionesHorarioDialog>($"Reglas — {p.Nombre}", prms, _optsMedium);
+        var res = await dlg.Result;
+        if (!res.Canceled)
+            _plantillas = await Api.GetAsync<List<PlantillaHorarioItem>>("api/rrhh/cuadre/plantillas") ?? [];
+    }
+
+    // ---- Generar ----
+
+    async Task AbrirGenerarAsync(PlantillaHorarioItem p)
+    {
+        var prms = new DialogParameters<GenerarHorarioDialog>
+        {
+            { x => x.Plantilla, p          },
+            { x => x.Empleados, _empleados }
+        };
+        var dlg = await Dialog.ShowAsync<GenerarHorarioDialog>($"Generar horario — {p.Nombre}", prms, _optsSmall);
+        var res = await dlg.Result;
+        if (!res.Canceled)
+            _generados = await Api.GetAsync<List<HorarioGeneradoResumen>>("api/rrhh/cuadre/generados") ?? [];
+    }
+
+    async Task AbrirMasivoAsync(PlantillaHorarioItem p)
+    {
+        var prms = new DialogParameters<MasivoHorarioDialog>
+        {
+            { x => x.Plantilla, p }
+        };
+        var dlg = await Dialog.ShowAsync<MasivoHorarioDialog>($"Generar masivo — {p.Nombre}", prms, _optsSmall);
+        var res = await dlg.Result;
+        if (!res.Canceled)
+            _generados = await Api.GetAsync<List<HorarioGeneradoResumen>>("api/rrhh/cuadre/generados") ?? [];
+    }
+
+    // ---- Detalle / Estado / Activar / Eliminar ----
+
+    async Task VerDetalleAsync(HorarioGeneradoResumen resumen)
+    {
+        try
+        {
+            var detalle = await Api.GetAsync<HorarioGeneradoDetalle>($"api/rrhh/cuadre/generados/{resumen.HorarioGenID}");
+            if (detalle is null) return;
+            var prms = new DialogParameters<DetalleHorarioDialog>
+            {
+                { x => x.Detalle, detalle }
+            };
+            await Dialog.ShowAsync<DetalleHorarioDialog>(resumen.Nombre, prms, _optsLarge);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task CambiarEstadoAsync(HorarioGeneradoResumen resumen)
+    {
+        string nuevoEstado = resumen.Estado == "APROBADO" ? "ARCHIVADO" : "APROBADO";
+        try
+        {
+            await Api.PatchAsync<CambiarEstadoHorarioRequest, object>(
+                $"api/rrhh/cuadre/generados/{resumen.HorarioGenID}/estado",
+                new CambiarEstadoHorarioRequest(nuevoEstado));
+            _generados = await Api.GetAsync<List<HorarioGeneradoResumen>>("api/rrhh/cuadre/generados") ?? [];
+            Snackbar.Add($"Estado cambiado a {nuevoEstado}.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task ActivarHorarioAsync(HorarioGeneradoResumen resumen)
+    {
+        var ok = await Dialog.ShowMessageBox("Activar horario",
+            $"¿Activar '{resumen.Nombre}' y asignarlo al empleado como horario vigente?",
+            yesText: "Activar", cancelText: "Cancelar");
+        if (ok != true) return;
+        try
+        {
+            await Api.PostAsync<object>($"api/rrhh/cuadre/generados/{resumen.HorarioGenID}/activar", null!);
+            _generados = await Api.GetAsync<List<HorarioGeneradoResumen>>("api/rrhh/cuadre/generados") ?? [];
+            Snackbar.Add("Horario activado y asignado al empleado.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task EliminarGeneradoAsync(HorarioGeneradoResumen resumen)
+    {
+        var ok = await Dialog.ShowMessageBox("Eliminar", $"¿Eliminar horario '{resumen.Nombre}'?",
+            yesText: "Eliminar", cancelText: "Cancelar");
+        if (ok != true) return;
+        try
+        {
+            await Api.DeleteAsync($"api/rrhh/cuadre/generados/{resumen.HorarioGenID}");
+            _generados = await Api.GetAsync<List<HorarioGeneradoResumen>>("api/rrhh/cuadre/generados") ?? [];
+            Snackbar.Add("Horario eliminado.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void ExportarAsync(int horarioGenId, string formato) =>
+        Nav.NavigateTo($"api/rrhh/cuadre/generados/{horarioGenId}/exportar/{formato}", forceLoad: true);
+
+    // ---- Helpers ----
+
+    static string DescripcionRestriccion(RestriccionHorarioItem r)
+    {
+        if (!string.IsNullOrEmpty(r.Descripcion)) return r.Descripcion;
+        return r.TipoRestriccion switch
+        {
+            "SIEMPRE_LIBRE"           => "Siempre libre",
+            "SIEMPRE_TRABAJA"         => "Siempre trabaja",
+            "OCURRENCIA_DIA_MES"      => "N-ésimo [día] del mes",
+            "TURNO_DIA_SEMANA"        => "Turno especial",
+            "TURNO_SEMANA_ALTERNADA"  => "Turno semana alt.",
+            "SEMANA_LIBRE_PERIODICA"  => "Semana libre c/N",
+            "FESTIVOS_LIBRE"          => "Festivos → libre",
+            "FESTIVOS_TRABAJA_EXTRA"  => "Festivos → extra",
+            "FECHA_TRABAJA"           => "Trabaja fecha",
+            "FECHA_LIBRE"             => "Libre fecha",
+            "MAX_DIAS_CONSECUTIVOS"   => "Máx. consecutivos",
+            "MIN_HORAS_SEMANA"        => "Mín. horas/sem",
+            "MAX_HORAS_SEMANA"        => "Máx. horas/sem",
+            "COBERTURA_MINIMA_EQUIPO" => "Cobertura mínima",
+            _                         => r.TipoRestriccion
+        };
+    }
+
+    static Color ColorModo(string modo) => modo switch
+    {
+        "PERMANENTE" => Color.Secondary,
+        "ANO"        => Color.Primary,
+        "MES"        => Color.Info,
+        _            => Color.Default
+    };
+
+    static Color ColorEstado(string estado) => estado switch
+    {
+        "APROBADO"  => Color.Success,
+        "ACTIVO"    => Color.Primary,
+        "ARCHIVADO" => Color.Default,
+        _           => Color.Warning
+    };
+}

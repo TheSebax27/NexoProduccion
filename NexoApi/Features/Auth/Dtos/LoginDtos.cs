@@ -62,3 +62,4 @@ public record ActualizarFotoPerfilRequest(string Base64, string ContentType);
 public record PerfilActualizadoResponse(string NombreCompleto);
 
 public record RenovarResponse(string AccessToken, DateTime ExpiraEn);
+public record CambiarPasswordPerfilRequest(string PasswordActual, string NuevaPassword);

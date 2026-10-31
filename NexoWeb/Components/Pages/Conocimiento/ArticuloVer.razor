@@ -3,6 +3,7 @@
 @inject INexoApiClient Api
 @inject NavigationManager Nav
 @inject ISnackbar Snackbar
+@using System.Text.RegularExpressions
 
 <PageTitle>@(_articulo?.Titulo ?? "Artículo") | NEXO ERP</PageTitle>
 
@@ -22,7 +23,13 @@ else
             Base de Conocimiento
         </MudButton>
 
-        <div class="d-flex align-center gap-2 mb-1">
+        <div class="d-flex align-center gap-2 mb-1 flex-wrap">
+            @if (!string.IsNullOrWhiteSpace(_articulo.GrupoNombre))
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="Variant.Filled">
+                    @_articulo.GrupoNombre
+                </MudChip>
+            }
             <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">
                 @_articulo.Categoria
             </MudChip>
@@ -39,8 +46,8 @@ else
         </MudText>
 
         <MudPaper Class="pa-5" Elevation="0"
-                  Style="border:1px solid var(--mud-palette-lines-default);border-radius:12px;white-space:pre-wrap;line-height:1.7">
-            @_articulo.Contenido
+                  Style="border:1px solid var(--mud-palette-lines-default);border-radius:12px;line-height:1.7">
+            @RenderContenido(_articulo.Contenido)
         </MudPaper>
 
         <div class="d-flex justify-end mt-4">
@@ -60,12 +67,28 @@ else
 
     private record ArticuloItem(
         int ArticuloID, string Titulo, string Contenido, string Categoria,
-        string? Tags, int AutorID, string? AutorNombre,
+        string? Tags, int? GrupoID, string? GrupoNombre, int AutorID, string? AutorNombre,
         DateTime FechaCreacion, DateTime FechaActualizacion, bool Activo, int Vistas);
 
     protected override async Task OnInitializedAsync()
     {
         _articulo = await Api.GetAsync<ArticuloItem>($"api/conocimiento/{ArticuloID}");
         _cargando = false;
+    }
+
+    private static readonly Regex _imgRegex =
+        new(@"!\[([^\]]*)\]\(([^)]+)\)", RegexOptions.Compiled);
+
+    private MarkupString RenderContenido(string contenido)
+    {
+        var escaped = System.Net.WebUtility.HtmlEncode(contenido)
+                             .Replace("\n", "<br>");
+        var html = _imgRegex.Replace(escaped, m =>
+        {
+            var alt = m.Groups[1].Value;
+            var url = System.Net.WebUtility.HtmlDecode(m.Groups[2].Value);
+            return $"<img src=\"/{url}\" alt=\"{alt}\" style=\"max-width:100%;border-radius:8px;margin:8px 0\" />";
+        });
+        return new MarkupString($"<span style=\"white-space:pre-wrap\">{html}</span>");
     }
 }

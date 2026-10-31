@@ -24,3 +24,55 @@ public record ComparacionPrecioRow(
     decimal PrecioMin, decimal PrecioMax, decimal PrecioPromedio, decimal UltimoPrecio,
     DateTime UltimaCompra
 );
+
+// ── XML Import ──────────────────────────────────────────────────────────────
+public record XmlLineaDraft(
+    string CodigoProveedor,
+    string Nombre,
+    decimal Cantidad,
+    decimal PrecioUnitario,
+    decimal IvaPorcentaje,
+    decimal ValorIva,
+    decimal ValorIco,
+    decimal TotalLinea,
+    int? ArticuloID,
+    string? ArticuloNexo,
+    decimal? CostoActual
+);
+
+public record OrdenCompraXmlDraft(
+    string NombreProveedor,
+    string NitProveedor,
+    string NumFactura,
+    string Cufe,
+    DateTime Fecha,
+    decimal SubtotalXml,
+    decimal TotalIvaXml,
+    decimal TotalIcoXml,
+    decimal TotalXml,
+    IEnumerable<XmlLineaDraft> LineasResueltas,
+    IEnumerable<XmlLineaDraft> LineasSinResolver
+);
+
+public record EntradaVisionsLineaItem(
+    string CodigoVisions,
+    string NombreVisions,
+    decimal Cantidad,
+    decimal Costo
+);
+
+public record EntradaVisionsDocItem(
+    string TipDoc,
+    string NroDoc,
+    string NitProveedor,
+    int? CentroCostoID,
+    DateTime FechaDocumento,
+    DateTime? FechaProcesado,
+    decimal Total,
+    List<EntradaVisionsLineaItem> Lineas
+);
+
+public record EntradasVisionsPaginadasResponse(
+    List<EntradaVisionsDocItem> Items,
+    int Total
+);

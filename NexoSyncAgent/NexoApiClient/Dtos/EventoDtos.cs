@@ -251,6 +251,31 @@ public record LineaFacturaParaVisionsDto(
 );
 public record PendienteLimpiezaVisionsDto(int LimpiezaID, string Tipo, int EntidadID);
 
+// ──────────── Combos bidireccional ────────────
+public record ComboParaVisionsDto(
+    int ComboID,
+    string Nombre,
+    string? Descripcion,
+    decimal? PrecioManual,
+    decimal PorcentajeDescuento,
+    string Estado,
+    DateTime FechaModificacion,
+    List<ComboItemParaVisionsDto> Items
+);
+public record ComboItemParaVisionsDto(string ReferenciaVisions, decimal Cantidad);
+public record MarcarComboExportadoRequest(int CodigoVisions, string ReferenciaVisions);
+public record SyncComboDesdeVisionsRequest(
+    int CodigoVisions,
+    string ReferenciaVisions,
+    string Nombre,
+    string? Descripcion,
+    decimal? PrecioManual,
+    string Estado,
+    DateTime FechaCambio,
+    List<SyncComboItemVisionsDto> Items
+);
+public record SyncComboItemVisionsDto(string ReferenciaVisions, decimal Cantidad);
+
 // ──────────── Adicionales (toppings) bidireccional ────────────
 public record EsAdicionalSyncItem(string Referencia);
 public record AdicionalRelacionSyncItem(string Referencia, string RefAdicional, int Orden);

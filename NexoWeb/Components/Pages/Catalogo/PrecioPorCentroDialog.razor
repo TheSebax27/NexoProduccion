@@ -1,0 +1,86 @@
+@using NexoWeb.Common.Dtos
+@inject INexoApiClient ApiClient
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="_form" @bind-IsValid="_formValido">
+            <MudSelect T="int" Label="Centro de costo" @bind-Value="_centroCostoId"
+                       Required="true" RequiredError="Seleccione un centro"
+                       Disabled="@(Existente is not null)"
+                       Class="mb-3">
+                @foreach (var c in Centros)
+                {
+                    <MudSelectItem Value="@c.CentroCostoID">@c.Nombre</MudSelectItem>
+                }
+            </MudSelect>
+
+            <MudNumericField T="decimal" Label="Precio público" @bind-Value="_pPublico"
+                             Required="true" Min="0" Format="N0" Class="mb-3" />
+
+            <MudNumericField T="decimal?" Label="Precio bodega (opcional)" @bind-Value="_pBodega"
+                             Min="0" Format="N0" Class="mb-3" />
+
+            <MudNumericField T="decimal?" Label="Precio crédito (opcional)" @bind-Value="_pCredito"
+                             Min="0" Format="N0" Class="mb-3" />
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancelar">Cancelar</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled"
+                   OnClick="GuardarAsync" Disabled="!_formValido || _guardando">
+            @(_guardando ? "Guardando…" : "Guardar")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private MudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public int ArticuloID { get; set; }
+    [Parameter] public PrecioPorCentroItem? Existente { get; set; }
+    [Parameter] public List<CentroCostoItem> Centros { get; set; } = [];
+
+    private MudForm _form = default!;
+    private bool _formValido = false;
+    private bool _guardando = false;
+
+    private int _centroCostoId;
+    private decimal _pPublico;
+    private decimal? _pBodega;
+    private decimal? _pCredito;
+
+    protected override void OnInitialized()
+    {
+        if (Existente is not null)
+        {
+            _centroCostoId = Existente.CentroCostoID;
+            _pPublico      = Existente.PPublico;
+            _pBodega       = Existente.PBodega;
+            _pCredito      = Existente.PCredito;
+        }
+    }
+
+    private void Cancelar() => MudDialog.Cancel();
+
+    private async Task GuardarAsync()
+    {
+        await _form.Validate();
+        if (!_formValido) return;
+        _guardando = true;
+        try
+        {
+            var request = new UpsertPrecioPorCentroRequest(ArticuloID, _centroCostoId, _pPublico, _pBodega, _pCredito);
+            await ApiClient.PutAsync($"api/catalogo/articulos/{ArticuloID}/precios-por-centro", request);
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (HttpRequestException ex)
+        {
+            Snackbar.Add($"Error al guardar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+}

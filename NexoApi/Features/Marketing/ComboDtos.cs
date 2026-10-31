@@ -8,7 +8,11 @@ public record ComboItem(
     decimal? PrecioCalculado,
     string? ImagenBase64, string? ImagenContentType,
     DateTime FechaCreacion,
-    List<ComboItemLine> Items
+    List<ComboItemLine> Items,
+    string Origen = "NEXO",
+    int? CodigoVisions = null,
+    string? ReferenciaVisions = null,
+    bool ExportadoVisions = false
 );
 
 public record ComboDetalle(
@@ -18,7 +22,11 @@ public record ComboDetalle(
     DateOnly? FechaInicio, DateOnly? FechaFin,
     decimal? PrecioManual, decimal PorcentajeDescuento,
     decimal? PrecioCalculado,
-    List<ComboItemLine> Items, DateTime FechaCreacion
+    List<ComboItemLine> Items, DateTime FechaCreacion,
+    string Origen = "NEXO",
+    int? CodigoVisions = null,
+    string? ReferenciaVisions = null,
+    bool ExportadoVisions = false
 );
 
 public record ComboItemLine(

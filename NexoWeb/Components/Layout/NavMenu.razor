@@ -13,7 +13,7 @@
         </MudNavGroup>
     }
 
-    @* BI — enlace raíz sin grupo *@
+    @* BI — enlace raíz sin grupo, siempre fijo al inicio *@
     @if (Modulos.EsVisible("BI"))
     {
         <MudNavLink Href="/" Match="NavLinkMatch.All"
@@ -45,13 +45,11 @@
                         <MudNavLink Href="/compras/ordenes"
                                     Icon="@Icons.Material.Filled.MoveToInbox"
                                     Class="nexo-nav-item">Entradas</MudNavLink>
+                        <MudNavLink Href="/compras/cargar-xml"
+                                    Icon="@Icons.Material.Filled.UploadFile"
+                                    Class="nexo-nav-item">Cargar XML</MudNavLink>
                     }
-                    @if (Modulos.EsVisible("CRM.COTIZACIONES"))
-                    {
-                        <MudNavLink Href="/crm/cotizaciones"
-                                    Icon="@Icons.Material.Filled.RequestQuote"
-                                    Class="nexo-nav-item">Cotizaciones</MudNavLink>
-                    }
+
                     @if (Modulos.EsVisible("OPERACIONES.DESPACHOS") && !ConfiguracionEmpresa.UsaVisions)
                     {
                         <MudNavLink Href="/logistica/despachos"
@@ -262,6 +260,31 @@
                 </MudNavGroup>
             }
         }
+        else if (key == "reportes")
+        {
+            @if (Modulos.EsVisible("BI"))
+            {
+                <MudNavGroup Title="Reportes"
+                             Icon="@Icons.Material.Outlined.Assessment"
+                             Class="nexo-nav-group">
+                    <MudNavLink Href="/reportes/ventas"
+                                Icon="@Icons.Material.Outlined.TrendingUp"
+                                Class="nexo-nav-item">Ventas</MudNavLink>
+                    <MudNavLink Href="/reportes/inventario"
+                                Icon="@Icons.Material.Outlined.Inventory"
+                                Class="nexo-nav-item">Inventario</MudNavLink>
+                    <MudNavLink Href="/reportes/clientes"
+                                Icon="@Icons.Material.Outlined.People"
+                                Class="nexo-nav-item">Clientes</MudNavLink>
+                    <MudNavLink Href="/reportes/comparativo-sedes"
+                                Icon="@Icons.Material.Outlined.CompareArrows"
+                                Class="nexo-nav-item">Comparativo de Sedes</MudNavLink>
+                    <MudNavLink Href="/reportes" Match="NavLinkMatch.All"
+                                Icon="@Icons.Material.Outlined.TableChart"
+                                Class="nexo-nav-item">Todos los Reportes</MudNavLink>
+                </MudNavGroup>
+            }
+        }
         else if (key == "rrhh")
         {
             @if (Modulos.EsVisible("RRHH"))
@@ -275,35 +298,23 @@
                                     Icon="@Icons.Material.Filled.Person"
                                     Class="nexo-nav-item">Empleados</MudNavLink>
                     }
-                    @if (Modulos.EsVisible("RRHH.CARGOS"))
+                    @if (Modulos.EsVisible("RRHH.TIEMPO"))
                     {
-                        <MudNavLink Href="/rrhh/cargos"
-                                    Icon="@Icons.Material.Filled.Work"
-                                    Class="nexo-nav-item">Cargos y Departamentos</MudNavLink>
+                        <MudNavLink Href="/rrhh/tiempo"
+                                    Icon="@Icons.Material.Filled.AutoAwesome"
+                                    Class="nexo-nav-item">Gestión de Tiempo</MudNavLink>
                     }
-                    @if (Modulos.EsVisible("RRHH.HORARIOS"))
+                    @if (Modulos.EsVisible("RRHH.COMPENSACION"))
                     {
-                        <MudNavLink Href="/rrhh/horarios"
-                                    Icon="@Icons.Material.Filled.Schedule"
-                                    Class="nexo-nav-item">Horarios</MudNavLink>
+                        <MudNavLink Href="/rrhh/compensacion"
+                                    Icon="@Icons.Material.Filled.Payments"
+                                    Class="nexo-nav-item">Compensación</MudNavLink>
                     }
-                    @if (Modulos.EsVisible("RRHH.ASISTENCIA"))
+                    @if (Modulos.EsVisible("RRHH.ESTRUCTURA"))
                     {
-                        <MudNavLink Href="/rrhh/asistencia"
-                                    Icon="@Icons.Material.Filled.FactCheck"
-                                    Class="nexo-nav-item">Asistencia</MudNavLink>
-                    }
-                    @if (Modulos.EsVisible("RRHH.AUSENCIAS"))
-                    {
-                        <MudNavLink Href="/rrhh/ausencias"
-                                    Icon="@Icons.Material.Filled.BeachAccess"
-                                    Class="nexo-nav-item">Ausencias y Vacaciones</MudNavLink>
-                    }
-                    @if (Modulos.EsVisible("RRHH.ORGANIGRAMA"))
-                    {
-                        <MudNavLink Href="/rrhh/organigrama"
-                                    Icon="@Icons.Material.Filled.AccountTree"
-                                    Class="nexo-nav-item">Organigrama</MudNavLink>
+                        <MudNavLink Href="/rrhh/estructura"
+                                    Icon="@Icons.Material.Filled.CorporateFare"
+                                    Class="nexo-nav-item">Estructura</MudNavLink>
                     }
                 </MudNavGroup>
             }
@@ -333,6 +344,8 @@
         }
     }
 
+
+
 </MudNavMenu>
 
 @code {
@@ -346,7 +359,7 @@
 
     private static readonly List<string> _ordenDefault = new()
     {
-        "ventas", "crm", "catalogo", "produccion", "inventario", "planificacion", "rrhh", "admin"
+        "ventas", "crm", "catalogo", "produccion", "inventario", "planificacion", "rrhh", "reportes", "admin"
     };
 
     private IEnumerable<string> GruposOrdenados

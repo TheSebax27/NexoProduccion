@@ -1,4 +1,4 @@
-using Dapper;
+﻿using Dapper;
 using NexoApi.Common.Data;
 using NexoApi.Features.Produccion.Dtos;
 
@@ -82,7 +82,7 @@ public class MaquinariaService(IDbConnectionFactory db) : IMaquinariaService
             ORDER BY m.Estado, m.Nombre
             """, new { tipoId, estado, centroTrabajoId });
 
-        var hoy = DateTime.Today;
+        var hoy = NexoApi.Common.ColombiaClock.Today;
         return crudas.Select(c =>
         {
             var proxFecha = c.ProximoMantenimiento.HasValue

@@ -96,3 +96,28 @@ public record AlertaStockItem(
 // ---------- Inteligencia de ventas ----------
 public record HorarioPicoItem(int Hora, int DiaSemana, int Total);
 public record ParComplementarioItem(int ArticuloAID, string ArticuloANombre, int ArticuloBID, string ArticuloBNombre, int Veces);
+
+// ---------- Movimientos Kardex por período ----------
+public record MovimientosInventarioPeriodo(
+    decimal TotalEntradas,
+    decimal TotalSalidas,
+    decimal StockValorActual,
+    List<StockArticuloResumen> TopArticulos,
+    List<StockArticuloResumen> ArticulosStockNegativo
+);
+
+public record StockArticuloResumen(
+    int ArticuloID, string SKU, string Articulo,
+    string Bodega, decimal CantidadActual, decimal ValorTotal
+);
+
+// ---------- Comparativo Sedes (Dashboard tab) ----------
+public record ComparativoSedeResumenItem(
+    int CentroCostoID, string CentroCosto,
+    decimal TotalVentasNeto, int CantidadFacturas, decimal StockValorActual
+);
+
+public record VentasArticuloPorSedeItem(
+    int CentroCostoID, string CentroCosto,
+    decimal TotalVentasNeto, decimal CantidadVendida
+);

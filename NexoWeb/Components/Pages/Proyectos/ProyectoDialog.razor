@@ -1,4 +1,4 @@
-@using NexoWeb.Common.Dtos
+﻿@using NexoWeb.Common.Dtos
 
 <MudDialog>
     <DialogContent>
@@ -52,7 +52,7 @@
     private int? _clienteId;
     private int? _centroCostoId;
     private string? _descripcion;
-    private DateTime? _fechaInicio = DateTime.Today;
+    private DateTime? _fechaInicio = NexoWeb.Common.ColombiaClock.Today;
     private DateTime? _fechaFin;
     private decimal _presupuesto;
     private string _estado = "PLANEADO";

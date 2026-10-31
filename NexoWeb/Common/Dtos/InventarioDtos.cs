@@ -48,7 +48,8 @@ public record KardexMovimientoItem(
     decimal Cantidad, decimal CostoUnitario, decimal CantidadSaldo, decimal ValorMovimiento,
     string? ObservacionDetallada,
     string? NumeroLote,
-    DateTime? FechaVencimiento
+    DateTime? FechaVencimiento,
+    decimal? PrecioVentaUnitario = null
 )
 {
     public bool EsCaja => UnidadesPorEmbalaje is > 0;
@@ -117,4 +118,14 @@ public record ResumenMermasResponse(
     decimal TotalValor,
     int TotalEventos,
     IEnumerable<MermaItem> Detalle
+);
+
+public record ComparativoSedeItem(
+    int     CentroCostoID,
+    string  CentroCosto,
+    decimal TotalVentasNeto,
+    int     CantidadFacturas,
+    decimal TotalEntradas,
+    decimal CantidadEntradas,
+    decimal StockValorActual
 );

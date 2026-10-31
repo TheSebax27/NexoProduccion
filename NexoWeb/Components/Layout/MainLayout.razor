@@ -6,6 +6,7 @@
 @inject NavigationManager Navegacion
 @inject NexoWeb.Common.ApiClient.INexoApiClient ApiClient
 @inject ISnackbar Snackbar
+@inject IJSRuntime JS
 @using NexoWeb.Common.Dtos
 
 @* El toggle de tema oscuro (Settings) solo debe afectar el contenido de las
@@ -25,9 +26,10 @@
 <div id="nexo-app-root" class="@(Preferencias.TemaOscuro ? "nexo-tema-oscuro" : "")">
     <MudThemeProvider Theme="@NexoTheme.Theme" IsDarkMode="@Preferencias.TemaOscuro" />
     <MudPopoverProvider />
-    <MudDialogProvider />
+    <MudDialogProvider CloseOnEscapeKey="true" />
     <MudSnackbarProvider />
     <AntiestresModal />
+    <NexoWelcomeTour />
 
     <MudLayout>
 
@@ -112,13 +114,13 @@
                         <MudIconButton Icon="@Icons.Material.Outlined.Notifications"
                                        Color="Color.Inherit"
                                        Class="nexo-topbar__notif-btn"
-                                       OnClick="@(() => _notifAbierta = !_notifAbierta)" />
+                                       OnClick="@(() => { _notifAbierta = !_notifAbierta; _perfilAbierto = false; })" />
                     </MudBadge>
                 </div>
                 @if (_notifAbierta)
                 {
                     <div class="nexo-topbar__notif-panel"
-                         style="position:fixed; top:76px; right:8px; z-index:var(--nexo-z-notif-panel); width:min(320px,calc(100vw - 16px));"
+                         style="position:fixed; top:calc(var(--n-topbar-height) + 8px); right:8px; z-index:var(--nexo-z-notif-panel); width:min(320px,calc(100vw - 16px));"
                          @onclick:stopPropagation="true">
                         <div class="nexo-topbar__notif-panel-title">Notificaciones</div>
                         @if (_notificaciones.Items.Count == 0)
@@ -169,7 +171,7 @@
                que MudMenu abra. z-index via variable para quedar sobre el overlay. *@
             <div style="position:relative; z-index:var(--nexo-z-avatar); display:inline-flex; align-items:center;"
                  @onclick="() => _notifAbierta = false">
-                <PerfilMenu />
+                <PerfilMenu @bind-PanelAbierto="_perfilAbierto" />
             </div>
         }
 
@@ -182,6 +184,10 @@
     @if (_notifAbierta)
     {
         <div class="nexo-notif-overlay" @onclick="() => _notifAbierta = false"></div>
+    }
+    @if (_perfilAbierto)
+    {
+        <div class="nexo-perfil-overlay" @onclick="() => _perfilAbierto = false"></div>
     }
 
     @* ══ SIDEBAR ════════════════════════════════════════════════ *@
@@ -265,6 +271,7 @@
 @code {
     private bool _menuAbierto = true;
     private bool _notifAbierta = false;
+    private bool _perfilAbierto = false;
     private ErrorBoundary? _errorBoundary;
     private string _tituloPagina = "Dashboard";
 
@@ -387,8 +394,8 @@
         _tituloPagina = ObtenerTituloPagina();
         InvokeAsync(async () =>
         {
-            // Reintenta cargar la config de empresa si el primer intento falló
-            // (p.ej. API no disponible durante OnInitializedAsync).
+            // Elimina overlays huérfanos (dialogs que crashearon sin llamar Close).
+            try { await JS.InvokeVoidAsync("nexoCleanupOrphanedOverlays"); } catch { }
             if (AuthState.EstaLogueado && !ConfiguracionEmpresa.Cargado)
                 await ConfiguracionEmpresa.CargarAsync();
             StateHasChanged();
@@ -406,6 +413,7 @@
                 "/produccion/ordenes"       => "Órdenes de Producción",
                 "/produccion/recetas"           => "Recetas (BOM)",
                 "/produccion/control-consumos" => "Control de Consumos",
+                "/produccion/sobrantes"        => "Sobrantes de Material",
                 "/inventario/stock"         => "Consulta de Stock",
                 "/inventario/kardex"        => "Kardex",
                 "/inventario/bajas"         => "Registrar Baja",

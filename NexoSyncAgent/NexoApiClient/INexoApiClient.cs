@@ -57,6 +57,12 @@ public interface INexoApiClient
     Task<List<PendienteLimpiezaVisionsDto>> ListarPendientesLimpiezaVisionsAsync(CancellationToken ct);
     Task MarcarLimpiezaVisionsCompletadaAsync(int limpiezaId, CancellationToken ct);
 
+    // Combos bidireccional
+    Task<List<ComboParaVisionsDto>> ListarCombosParaVisionsAsync(DateTime? desde, CancellationToken ct);
+    Task MarcarComboExportadoVisionsAsync(int comboId, MarcarComboExportadoRequest request, CancellationToken ct);
+    Task SyncComboDesdeVisionsAsync(SyncComboDesdeVisionsRequest request, CancellationToken ct);
+    Task EliminarComboVisionsAsync(int codigoVisions, CancellationToken ct);
+
     // Adicionales (toppings) bidireccional
     Task<AdicionalesSyncResponse> ListarAdicionalesSyncAsync(CancellationToken ct);
     Task SincronizarAdicionalesDesdeVisionsAsync(AdicionalesSyncDesdeVisionsRequest request, CancellationToken ct);

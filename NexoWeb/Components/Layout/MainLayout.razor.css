@@ -399,10 +399,11 @@
   display: flex;
   align-items: center;
   gap: 0.8rem;
-  padding: 1.35rem 1.4rem 1.1rem;
+  padding: 0 1.4rem;
+  height: var(--n-topbar-height);
+  box-sizing: border-box;
   flex-shrink: 0;
   border-bottom: 1px solid rgba(255,255,255,0.06);
-  margin-bottom: 0.5rem;
 }
 
 ::deep .nexo-sidebar__logo-img {
@@ -546,6 +547,10 @@
 }
 @media (max-width: 600px) {
   ::deep .nexo-topbar__search { max-width: 140px; min-width: 0; }
+}
+@media (max-width: 400px) {
+  ::deep .nexo-topbar__search { display: none !important; }
+  ::deep .mud-main-content.nexo-main-content { padding: calc(var(--n-topbar-height) + .75rem) .75rem .75rem !important; }
 }
 
 /* Blazor error UI */

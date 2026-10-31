@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using NexoApi.Common;
 using NexoApi.Features.Produccion.Dtos;
 
 namespace NexoApi.Features.Produccion;
@@ -41,6 +42,15 @@ public class OrdenesProduccionController : ControllerBase
     {
         var orden = await _service.ObtenerAsync(id);
         return orden is null ? NotFound() : Ok(orden);
+    }
+
+    [HttpGet("{id:int}/qr-png")]
+    public async Task<IActionResult> QrPng(int id)
+    {
+        var o = await _service.ObtenerAsync(id);
+        if (o is null) return NotFound();
+        var texto = $"OP: {o.CodigoOP}\nProducto: {o.Producto}\nCantidad: {o.CantidadProgramada:N0}\nEstado: {o.Estado}";
+        return File(QrHelper.GenerarPng(texto, 8), "image/png");
     }
 
     [HttpPost]
@@ -102,6 +112,11 @@ public class OrdenesProduccionController : ControllerBase
         return Ok(new { mensaje = "Consumo actualizado." });
     }
 
+    [HttpGet("{id:int}/costo-estimado")]
+    [Authorize]
+    public async Task<ActionResult<CostoEstimadoOp>> CostoEstimado(int id, [FromQuery] decimal cantidad = 1)
+        => Ok(await _service.GetCostoEstimadoAsync(id, cantidad));
+
     [HttpPost("{id:int}/cerrar")]
     [Authorize]
     public async Task<ActionResult> Cerrar(int id, CerrarOrdenProduccionRequest request)
@@ -147,4 +162,34 @@ public class OrdenesProduccionController : ControllerBase
     public async Task<ActionResult<IEnumerable<DesviacionConsumoItem>>> ListarDesviaciones(
         [FromQuery] DateTime? desde, [FromQuery] DateTime? hasta)
         => Ok(await _service.ListarDesviacionesConsumoAsync(desde, hasta));
+
+    // ---- Subproductos de receta ----
+
+    [HttpGet("recetas/{recetaId:int}/subproductos")]
+    [Authorize]
+    public async Task<ActionResult<IEnumerable<SubproductoRecetaItem>>> ListarSubproductosReceta(int recetaId)
+        => Ok(await _service.ListarSubproductosRecetaAsync(recetaId));
+
+    [HttpPost("recetas/{recetaId:int}/subproductos")]
+    [Authorize(Roles = "Administracion,Produccion")]
+    public async Task<ActionResult> AgregarSubproductoReceta(int recetaId, AgregarSubproductoRecetaRequest request)
+    {
+        var id = await _service.AgregarSubproductoRecetaAsync(recetaId, request);
+        return Ok(new { subproductoBomId = id });
+    }
+
+    [HttpDelete("recetas/subproductos/{subproductoBomId:int}")]
+    [Authorize(Roles = "Administracion,Produccion")]
+    public async Task<ActionResult> EliminarSubproductoReceta(int subproductoBomId)
+    {
+        await _service.EliminarSubproductoRecetaAsync(subproductoBomId);
+        return NoContent();
+    }
+
+    // ---- Subproductos generados por OP ----
+
+    [HttpGet("{id:int}/subproductos")]
+    [Authorize]
+    public async Task<ActionResult<IEnumerable<SubproductoOpItem>>> ListarSubproductosOp(int id)
+        => Ok(await _service.ListarSubproductosOpAsync(id));
 }

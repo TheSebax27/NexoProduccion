@@ -4,6 +4,7 @@
 @inject NavigationManager Nav
 @inject ISnackbar Snackbar
 @inject IDialogService DialogService
+@inject NexoWeb.Common.Auth.ConfiguracionEmpresaState ConfiguracionEmpresa
 @using NexoWeb.Common.Dtos
 
 <PageTitle>Nuevo Artículo — NEXO</PageTitle>
@@ -342,7 +343,7 @@ else
                             @if (_diasVidaUtil is > 0)
                             {
                                 <p class="na-field-hint">
-                                    Caducaría aproximadamente el @DateTime.Today.AddDays(_diasVidaUtil.Value).ToString("dd/MM/yyyy").
+                                    Caducaría aproximadamente el @NexoWeb.Common.ColombiaClock.Today.AddDays(_diasVidaUtil.Value).ToString("dd/MM/yyyy").
                                 </p>
                             }
                         }
@@ -422,6 +423,57 @@ else
             </div>
         </div>
 
+        @* ── Dimensiones físicas (Sistema de Medidas) ────────────────────── *@
+        @if (ConfiguracionEmpresa.SistemaMedidas)
+        {
+            <div class="nexo-section mt-4 mb-2">
+                <div class="nexo-section__header">
+                    <div class="nexo-section__icon">
+                        <MudIcon Icon="@Icons.Material.Outlined.Straighten" Style="color:#6366F1; font-size:1.25rem;" />
+                    </div>
+                    <div style="flex:1;">
+                        <div class="nexo-section__title">Dimensiones físicas</div>
+                        <div class="nexo-section__sub">Largo, ancho, espesor y diámetro del material (se guardan junto con el artículo)</div>
+                    </div>
+                </div>
+                <div class="nexo-section__body">
+                    <MudGrid>
+                        <MudItem xs="12" sm="6" md="3">
+                            <MudNumericField T="decimal?" @bind-Value="_medLargo" Label="Largo"
+                                             Variant="Variant.Outlined" HideSpinButtons="true"
+                                             Adornment="Adornment.End" AdornmentText="@_medUnidad" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6" md="3">
+                            <MudNumericField T="decimal?" @bind-Value="_medAncho" Label="Ancho"
+                                             Variant="Variant.Outlined" HideSpinButtons="true"
+                                             Adornment="Adornment.End" AdornmentText="@_medUnidad" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6" md="3">
+                            <MudNumericField T="decimal?" @bind-Value="_medEspesor" Label="Espesor / Altura"
+                                             Variant="Variant.Outlined" HideSpinButtons="true"
+                                             Adornment="Adornment.End" AdornmentText="@_medUnidad" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6" md="3">
+                            <MudNumericField T="decimal?" @bind-Value="_medDiametro" Label="Diámetro (cilindros)"
+                                             Variant="Variant.Outlined" HideSpinButtons="true"
+                                             Adornment="Adornment.End" AdornmentText="@_medUnidad" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6" md="3">
+                            <MudSelect T="string" @bind-Value="_medUnidad" Label="Unidad" Variant="Variant.Outlined">
+                                <MudSelectItem Value=@("cm")>Centímetros (cm)</MudSelectItem>
+                                <MudSelectItem Value=@("mm")>Milímetros (mm)</MudSelectItem>
+                                <MudSelectItem Value=@("in")>Pulgadas (in)</MudSelectItem>
+                                <MudSelectItem Value=@("m")>Metros (m)</MudSelectItem>
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="12" sm="6" md="9">
+                            <MudTextField @bind-Value="_medNotas" Label="Notas de dimensiones" Variant="Variant.Outlined" />
+                        </MudItem>
+                    </MudGrid>
+                </div>
+            </div>
+        }
+
     </MudForm>
 }
 
@@ -444,6 +496,11 @@ else
 </div>
 
 @code {
+    // ── Querystring desde CargarXmlCompras (opcional) ─────────────────────
+    [SupplyParameterFromQuery(Name = "ref")]  private string? _qRef    { get; set; }
+    [SupplyParameterFromQuery(Name = "nombre")] private string? _qNombre { get; set; }
+    [SupplyParameterFromQuery(Name = "costo")]  private string? _qCosto  { get; set; }
+
     // ── Listas de referencia (cargadas en OnInitializedAsync) ─────────────
     private List<TipoArticuloItem>   _tiposArticulo  = new();
     private List<MarcaItem>          _marcas         = new();
@@ -531,6 +588,14 @@ else
     private string? _imagenPreviewUrl;
     private string? _imagenError;
 
+    // Dimensiones físicas (Sistema de Medidas)
+    private decimal? _medLargo;
+    private decimal? _medAncho;
+    private decimal? _medEspesor;
+    private decimal? _medDiametro;
+    private string   _medUnidad = "cm";
+    private string?  _medNotas;
+
     // ── Carga inicial ─────────────────────────────────────────────────────
     private string? _errorCarga;
 
@@ -560,6 +625,12 @@ else
         {
             _cargando = false;
         }
+
+        // Pre-rellenar desde querystring (viene de CargarXmlCompras → "Nuevo artículo")
+        if (!string.IsNullOrWhiteSpace(_qNombre))
+            _nombre = _qNombre;
+        if (!string.IsNullOrWhiteSpace(_qCosto) && decimal.TryParse(_qCosto, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var costoQ))
+            _costo = costoQ;
     }
 
     // ── Presentación ─────────────────────────────────────────────────────
@@ -743,6 +814,18 @@ else
                         new MarcarEsAdicionalRequest(true));
                 }
                 catch { }
+            }
+
+            if (ConfiguracionEmpresa.SistemaMedidas && creado is not null
+                && (_medLargo > 0 || _medAncho > 0 || _medEspesor > 0 || _medDiametro > 0))
+            {
+                try
+                {
+                    await ApiClient.PutAsync<ActualizarMedidaRequest, object?>(
+                        $"api/produccion/medidas/{creado.ArticuloId}",
+                        new ActualizarMedidaRequest(_medLargo, _medAncho, _medEspesor, _medDiametro, _medUnidad, _medNotas));
+                }
+                catch { /* no bloquear creación si falla guardar dimensiones */ }
             }
 
             Snackbar.Add($"Artículo '{_nombre}' creado correctamente.", Severity.Success);

@@ -37,6 +37,8 @@ public interface ICatalogoService
     Task ActualizarCentroTrabajoAsync(int centroTrabajoId, ActualizarCentroTrabajoRequest request);
 
     Task<IEnumerable<ProveedorItem>> ListarProveedoresAsync();
+    Task<ProveedorItem?> ObtenerProveedorAsync(int proveedorId);
+    Task<IEnumerable<HistorialCompraProveedorItem>> ObtenerHistorialProveedorAsync(int proveedorId);
     Task<int> CrearProveedorAsync(CrearProveedorRequest request);
     Task ActualizarProveedorAsync(int proveedorId, ActualizarProveedorRequest request);
     Task<DualRolInfo> VerificarDualRolAsync(string nit);
@@ -76,6 +78,14 @@ public interface ICatalogoService
     Task CrearPresentacionAsync(CrearPresentacionRequest request);
     Task ActualizarPresentacionAsync(string codigo, ActualizarPresentacionRequest request);
     Task EliminarPresentacionAsync(string codigo);
+
+    // Precios por sede/centro de costo
+    Task<IEnumerable<PrecioPorCentroItem>> ListarPreciosPorCentroAsync(int articuloId);
+    Task UpsertPrecioPorCentroAsync(UpsertPrecioPorCentroRequest r);
+    Task EliminarPrecioPorCentroAsync(int articuloId, int centroCostoId);
+    Task<PrecioPorCentroItem?> ObtenerPrecioPorCentroAsync(int articuloId, int centroCostoId);
+    Task ActualizarCostoAsync(int articuloId, decimal costo);
+    Task ActualizarBarrasAsync(int articuloId, string barras);
 }
 
 public class CatalogoService : ICatalogoService
@@ -954,6 +964,33 @@ public class CatalogoService : ICatalogoService
               ORDER BY p.RazonSocial");
     }
 
+    public async Task<ProveedorItem?> ObtenerProveedorAsync(int proveedorId)
+    {
+        using var connection = _db.CreateConnection();
+        return await connection.QueryFirstOrDefaultAsync<ProveedorItem>(
+            @"SELECT p.ProveedorID, p.RazonSocial, p.NIT, p.Contacto, p.Telefono, p.Email, p.Direccion, p.Estado,
+                     p.TipoPersona, p.PrimerNombre, p.SegundoNombre, p.PrimerApellido, p.SegundoApellido,
+                     p.TipoIdentificacion, p.DigitoVerificacion, p.Departamento, p.Ciudad,
+                     p.CodigoDept, p.CodigoMuni, p.Pais, p.CodigoPais,
+                     ti.Detalle AS TipoIdentificacionDetalle
+              FROM Catalogo.Proveedores p
+              LEFT JOIN Catalogo.TiposIdentificacion ti ON ti.Codigo = p.TipoIdentificacion
+              WHERE p.ProveedorID = @ProveedorId", new { ProveedorId = proveedorId });
+    }
+
+    public async Task<IEnumerable<HistorialCompraProveedorItem>> ObtenerHistorialProveedorAsync(int proveedorId)
+    {
+        using var connection = _db.CreateConnection();
+        return await connection.QueryAsync<HistorialCompraProveedorItem>(
+            @"SELECT oc.OrdenCompraID, oc.Codigo, oc.FechaEmision, oc.FechaRecepcion, oc.Estado AS EstadoOC,
+                     oc.Total, t.Nombre AS Articulo, d.CantidadSolicitada, d.CantidadRecibida, d.CostoUnitario
+              FROM Compras.OrdenesCompra oc
+              JOIN Compras.OrdenCompraDetalle d ON d.OrdenCompraID = oc.OrdenCompraID
+              JOIN Catalogo.Tarjetas t ON t.ArticuloID = d.ArticuloID
+              WHERE oc.ProveedorID = @ProveedorId
+              ORDER BY oc.FechaEmision DESC", new { ProveedorId = proveedorId });
+    }
+
     public async Task<int> CrearProveedorAsync(CrearProveedorRequest r)
     {
         using var connection = _db.CreateConnection();
@@ -1132,6 +1169,73 @@ public class CatalogoService : ICatalogoService
               GROUP BY t.ArticuloID, t.Referencia, t.Nombre, t.NombreVariante, t.Estado
               ORDER BY t.NombreVariante, t.Nombre",
             new { PadreId = padreId });
+    }
+
+    // ================= Precios por sede/centro de costo =================
+
+    public async Task<IEnumerable<PrecioPorCentroItem>> ListarPreciosPorCentroAsync(int articuloId)
+    {
+        using var connection = _db.CreateConnection();
+        return await connection.QueryAsync<PrecioPorCentroItem>(
+            @"SELECT pc.ArticuloID, pc.CentroCostoID, cc.Nombre AS NombreCentro,
+                     pc.PPublico, pc.PBodega, pc.PCredito
+              FROM Catalogo.PreciosPorCentro pc
+              JOIN Organizacion.CentrosCosto cc ON cc.CentroCostoID = pc.CentroCostoID
+              WHERE pc.ArticuloID = @ArticuloId
+              ORDER BY cc.Nombre",
+            new { ArticuloId = articuloId });
+    }
+
+    public async Task UpsertPrecioPorCentroAsync(UpsertPrecioPorCentroRequest r)
+    {
+        using var connection = _db.CreateConnection();
+        await connection.ExecuteAsync(
+            @"IF EXISTS (SELECT 1 FROM Catalogo.PreciosPorCentro WHERE ArticuloID = @ArticuloID AND CentroCostoID = @CentroCostoID)
+                  UPDATE Catalogo.PreciosPorCentro
+                  SET PPublico = @PPublico, PBodega = @PBodega, PCredito = @PCredito
+                  WHERE ArticuloID = @ArticuloID AND CentroCostoID = @CentroCostoID
+              ELSE
+                  INSERT INTO Catalogo.PreciosPorCentro (ArticuloID, CentroCostoID, PPublico, PBodega, PCredito)
+                  VALUES (@ArticuloID, @CentroCostoID, @PPublico, @PBodega, @PCredito)",
+            new { r.ArticuloID, r.CentroCostoID, r.PPublico,
+                  PBodega = (object?)r.PBodega ?? DBNull.Value,
+                  PCredito = (object?)r.PCredito ?? DBNull.Value });
+    }
+
+    public async Task EliminarPrecioPorCentroAsync(int articuloId, int centroCostoId)
+    {
+        using var connection = _db.CreateConnection();
+        await connection.ExecuteAsync(
+            "DELETE FROM Catalogo.PreciosPorCentro WHERE ArticuloID = @ArticuloId AND CentroCostoID = @CentroCostoId",
+            new { ArticuloId = articuloId, CentroCostoId = centroCostoId });
+    }
+
+    public async Task<PrecioPorCentroItem?> ObtenerPrecioPorCentroAsync(int articuloId, int centroCostoId)
+    {
+        using var connection = _db.CreateConnection();
+        return await connection.QuerySingleOrDefaultAsync<PrecioPorCentroItem>(
+            @"SELECT pc.ArticuloID, pc.CentroCostoID, cc.Nombre AS NombreCentro,
+                     pc.PPublico, pc.PBodega, pc.PCredito
+              FROM Catalogo.PreciosPorCentro pc
+              JOIN Organizacion.CentrosCosto cc ON cc.CentroCostoID = pc.CentroCostoID
+              WHERE pc.ArticuloID = @ArticuloId AND pc.CentroCostoID = @CentroCostoId",
+            new { ArticuloId = articuloId, CentroCostoId = centroCostoId });
+    }
+
+    public async Task ActualizarCostoAsync(int articuloId, decimal costo)
+    {
+        using var connection = _db.CreateConnection();
+        await connection.ExecuteAsync(
+            "UPDATE Catalogo.Tarjetas SET Costo = @Costo, FechaModificacion = GETDATE() WHERE ArticuloID = @ArticuloId",
+            new { Costo = costo, ArticuloId = articuloId });
+    }
+
+    public async Task ActualizarBarrasAsync(int articuloId, string barras)
+    {
+        using var connection = _db.CreateConnection();
+        await connection.ExecuteAsync(
+            "UPDATE Catalogo.Tarjetas SET Barras = @Barras, FechaModificacion = GETDATE() WHERE ArticuloID = @ArticuloId",
+            new { Barras = barras, ArticuloId = articuloId });
     }
 
     public async Task<int> CrearVarianteAsync(int padreId, CrearVarianteRequest r)

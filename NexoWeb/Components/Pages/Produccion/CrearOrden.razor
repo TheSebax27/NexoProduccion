@@ -454,7 +454,7 @@ else
     private bool _produccionLocal;
     private int? _bodegaLocalId;
     private int? _centroTrabajoId;
-    private DateTime? _fechaPlanificada = DateTime.Today.AddDays(1);
+    private DateTime? _fechaPlanificada = NexoWeb.Common.ColombiaClock.Today.AddDays(1);
     private string? _observaciones;
 
     private bool _cargandoCatalogos = true;

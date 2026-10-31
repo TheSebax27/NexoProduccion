@@ -5,9 +5,67 @@
 
 <MudDialog>
     <DialogContent>
-        <MudNumericField @bind-Value="_cantidadProducidaReal" Label="Cantidad producida real" Min="0.01m" Format="N2" Class="mb-3" />
-        <MudHorasField @bind-Value="_horasManoObra" Label="Horas de mano de obra" Class="mb-3" />
-        <MudHorasField @bind-Value="_horasCif" Label="Horas de CIF" Class="mb-3" />
+        <MudNumericField @bind-Value="_cantidadProducidaReal" Label="Cantidad producida real" Min="0.01m" Format="N2"
+                         Class="mb-3" @oninput="OnCantidadCambiadaAsync" />
+
+        @* Desglose de costos estimado *@
+        @if (_costo is not null)
+        {
+            <MudPaper Elevation="0" Style="border:1px solid var(--mud-palette-lines-default);border-radius:10px;padding:14px 16px;margin-bottom:16px">
+                <div style="font-size:.78rem;font-weight:700;color:var(--mud-palette-text-secondary);margin-bottom:10px;text-transform:uppercase;letter-spacing:.06em">
+                    Desglose de costo estimado
+                </div>
+                <div style="display:flex;flex-direction:column;gap:6px">
+                    <div style="display:flex;justify-content:space-between;font-size:.85rem">
+                        <span style="color:var(--mud-palette-text-secondary)">Materiales</span>
+                        <span style="font-weight:600">$ @_costo.CostoMateriales.ToString("N0")</span>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;font-size:.85rem">
+                        <span style="color:var(--mud-palette-text-secondary)">
+                            Mano de obra
+                            @if (_costo.NumEmpleados > 0)
+                            {
+                                <span style="font-size:.75rem;color:var(--mud-palette-primary)"> (@_costo.NumEmpleados emp.)</span>
+                            }
+                            else
+                            {
+                                <span style="font-size:.75rem;color:var(--mud-palette-text-disabled)"> (manual)</span>
+                            }
+                        </span>
+                        <span style="font-weight:600">$ @_costo.CostoMOD.ToString("N0")</span>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;font-size:.85rem">
+                        <span style="color:var(--mud-palette-text-secondary)">
+                            Maquinaria / CIF
+                            @if (_costo.NumMaquinas > 0)
+                            {
+                                <span style="font-size:.75rem;color:var(--mud-palette-primary)"> (@_costo.NumMaquinas máq.)</span>
+                            }
+                            else
+                            {
+                                <span style="font-size:.75rem;color:var(--mud-palette-text-disabled)"> (manual)</span>
+                            }
+                        </span>
+                        <span style="font-weight:600">$ @_costo.CostoCIF.ToString("N0")</span>
+                    </div>
+                    <div style="border-top:1px solid var(--mud-palette-lines-default);margin-top:4px;padding-top:8px;display:flex;justify-content:space-between;font-size:.9rem">
+                        <span style="font-weight:700">Costo unitario estimado</span>
+                        <span style="font-weight:700;color:var(--mud-palette-primary)">$ @_costo.CostoUnitarioEstimado.ToString("N2")</span>
+                    </div>
+                </div>
+            </MudPaper>
+        }
+
+        @* Horas manuales solo si no hay empleados/maquinaria en la OP *@
+        @if (_costo is null || _costo.NumEmpleados == 0)
+        {
+            <MudHorasField @bind-Value="_horasManoObra" Label="Horas de mano de obra (manual)" Class="mb-3" />
+        }
+        @if (_costo is null || _costo.NumMaquinas == 0)
+        {
+            <MudHorasField @bind-Value="_horasCif" Label="Horas de maquinaria / CIF (manual)" Class="mb-3" />
+        }
+
         <MudTextField @bind-Value="_numeroLotePt" Label="Numero de lote (producto terminado)" Class="mb-3"
                       HelperText="@(Preferencias.AutoNumeroLote ? "Generado automáticamente — puedes editarlo si lo necesitas." : "")" />
         @if (ConfiguracionEmpresa.ManejarVencimientos)
@@ -27,12 +85,14 @@
 @code {
     [CascadingParameter] private MudDialogInstance MudDialog { get; set; } = null!;
     [Parameter] public string? CodigoOP { get; set; }
+    [Parameter] public int OrdenProduccionID { get; set; }
 
     private decimal _cantidadProducidaReal;
     private decimal _horasManoObra;
     private decimal _horasCif;
     private string _numeroLotePt = "";
     private DateTime? _fechaVencimiento;
+    private CostoEstimadoOp? _costo;
 
     protected override async Task OnInitializedAsync()
     {
@@ -43,15 +103,32 @@
                 _numeroLotePt = await ApiClient.GetAsync<string>(
                     $"api/produccion/ordenes/siguiente-lote?prefijo={Uri.EscapeDataString(Preferencias.PrefijoLote)}") ?? "";
             }
-            catch { /* mejor esfuerzo */ }
+            catch { }
         }
+        await CargarCostoAsync();
+    }
+
+    private async Task OnCantidadCambiadaAsync(ChangeEventArgs _)
+    {
+        await CargarCostoAsync();
+    }
+
+    private async Task CargarCostoAsync()
+    {
+        if (OrdenProduccionID <= 0) return;
+        try
+        {
+            var cantidad = _cantidadProducidaReal > 0 ? _cantidadProducidaReal : 1;
+            _costo = await ApiClient.GetAsync<CostoEstimadoOp>(
+                $"api/produccion/ordenes/{OrdenProduccionID}/costo-estimado?cantidad={cantidad}");
+        }
+        catch { _costo = null; }
     }
 
     private void Confirmar()
     {
         var request = new CerrarOrdenProduccionRequest(
             _cantidadProducidaReal, _horasManoObra, _horasCif, _numeroLotePt, _fechaVencimiento);
-
         MudDialog.Close(DialogResult.Ok(request));
     }
 

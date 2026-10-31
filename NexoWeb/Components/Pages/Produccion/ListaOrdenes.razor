@@ -5,6 +5,8 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject NexoWeb.Common.Auth.PreferenciasState Preferencias
+@inject NexoWeb.Common.Auth.ConfiguracionEmpresaState ConfiguracionEmpresa
+@inject NavigationManager Nav
 @using NexoWeb.Common.Dtos
 
 <PageTitle>Órdenes de Producción — NEXO</PageTitle>
@@ -190,15 +192,58 @@ else if (Preferencias.VistaListado == "lista")
                                 }
                                 @if (o.Estado == "Finalizada")
                                 {
-                                    <MudChip T="string" Size="Size.Small" Color="Color.Success"
-                                             Icon="@Icons.Material.Filled.Done"
-                                             Style="font-size:.7rem; height:22px; pointer-events:none;">
-                                        Completada
-                                    </MudChip>
+                                    <MudTooltip Text="@(_subproductosExpand.Contains(o.OrdenProduccionID) ? "Ocultar subproductos" : "Ver subproductos generados")">
+                                        <MudIconButton Icon="@(_subproductosExpand.Contains(o.OrdenProduccionID) ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.Recycling)"
+                                                       Size="Size.Small" Color="Color.Success"
+                                                       OnClick="@(() => ToggleSubproductosAsync(o.OrdenProduccionID))" />
+                                    </MudTooltip>
                                 }
+                                @if (ConfiguracionEmpresa.SistemaMedidas)
+                                {
+                                    <MudTooltip Text="Plan de corte">
+                                        <MudIconButton Icon="@Icons.Material.Outlined.ContentCut" Size="Size.Small"
+                                                       Color="Color.Default"
+                                                       OnClick="@(() => AbrirPlanCorteAsync(o.OrdenProduccionID, o.CodigoOP))" />
+                                    </MudTooltip>
+                                    <MudTooltip Text="Etapas de fabricación">
+                                        <MudIconButton Icon="@Icons.Material.Outlined.AccountTree" Size="Size.Small"
+                                                       Color="Color.Default"
+                                                       OnClick="@(() => AbrirEtapasAsync(o.OrdenProduccionID, o.CodigoOP))" />
+                                    </MudTooltip>
+                                }
+                                <MudTooltip Text="Ver QR de la orden">
+                                    <MudIconButton Icon="@Icons.Material.Filled.QrCode" Size="Size.Small"
+                                                   OnClick="@(() => _qrOpId = o.OrdenProduccionID)" />
+                                </MudTooltip>
                             </div>
                         </td>
                     </tr>
+                    @if (o.Estado == "Finalizada" && _subproductosExpand.Contains(o.OrdenProduccionID))
+                    {
+                        var subs = _subproductosOp.GetValueOrDefault(o.OrdenProduccionID) ?? [];
+                        <tr class="prod-subrow">
+                            <td colspan="9" style="padding:0 8px 8px 32px; background:color-mix(in srgb, var(--mud-palette-success) 5%, transparent);">
+                                @if (subs.Count == 0)
+                                {
+                                    <span class="inv-muted" style="font-size:.8rem;">Sin subproductos registrados.</span>
+                                }
+                                else
+                                {
+                                    <div style="display:flex; flex-wrap:wrap; gap:8px; padding-top:6px;">
+                                        @foreach (var s in subs)
+                                        {
+                                            <div style="font-size:.78rem; background:var(--mud-palette-background); border:1px solid var(--mud-palette-lines-default); border-radius:6px; padding:4px 10px;">
+                                                <strong>@s.Subproducto</strong>
+                                                @if (s.Referencia is not null) { <span class="inv-muted"> · @s.Referencia</span> }
+                                                <span style="margin-left:6px; color:var(--mud-palette-success-darken);">@s.CantidadGenerada.ToString("N2") @s.Unidad</span>
+                                                <span class="inv-muted" style="margin-left:6px;">@s.FechaGeneracion.ToString("dd/MM/yy")</span>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                            </td>
+                        </tr>
+                    }
                 }
             </tbody>
         </table>
@@ -255,10 +300,60 @@ else
                     {
                         <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success" OnClick="@(() => AbrirCierreAsync(o.OrdenProduccionID, o.CodigoOP))">Cerrar</MudButton>
                     }
+                    @if (o.Estado == "Finalizada")
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success"
+                                   StartIcon="@(_subproductosExpand.Contains(o.OrdenProduccionID) ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.Recycling)"
+                                   OnClick="@(() => ToggleSubproductosAsync(o.OrdenProduccionID))">
+                            Subprod.
+                        </MudButton>
+                    }
+                    <MudIconButton Icon="@Icons.Material.Filled.QrCode" Size="Size.Small"
+                                   Title="Ver QR" OnClick="@(() => _qrOpId = o.OrdenProduccionID)" />
                 </div>
+                @if (o.Estado == "Finalizada" && _subproductosExpand.Contains(o.OrdenProduccionID))
+                {
+                    var subs = _subproductosOp.GetValueOrDefault(o.OrdenProduccionID) ?? [];
+                    <div style="border-top:1px solid var(--mud-palette-lines-default); margin-top:6px; padding-top:6px;">
+                        @if (subs.Count == 0)
+                        {
+                            <span class="inv-muted" style="font-size:.78rem;">Sin subproductos registrados.</span>
+                        }
+                        else
+                        {
+                            @foreach (var s in subs)
+                            {
+                                <div style="font-size:.78rem; display:flex; justify-content:space-between; padding:2px 0;">
+                                    <span>@s.Subproducto @if (s.Referencia is not null) { <span class="inv-muted">(@s.Referencia)</span> }</span>
+                                    <strong style="color:var(--mud-palette-success-darken);">@s.CantidadGenerada.ToString("N2") @s.Unidad</strong>
+                                </div>
+                            }
+                        }
+                    </div>
+                }
             </div>
         }
     </div>
+}
+
+@if (_qrOpId.HasValue)
+{
+    var qrOp = _todas.FirstOrDefault(o => o.OrdenProduccionID == _qrOpId.Value);
+    if (qrOp is not null)
+    {
+        <div style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;"
+             @onclick="@(() => _qrOpId = null)">
+            <div style="background:var(--mud-palette-background);border-radius:16px;padding:28px 32px;
+                        display:flex;flex-direction:column;align-items:center;gap:14px;max-width:300px;width:90%;"
+                 @onclick:stopPropagation="true">
+                <div style="font-weight:700;font-size:1rem;">@qrOp.CodigoOP</div>
+                <div style="font-size:.8rem;color:var(--mud-palette-text-secondary);">@qrOp.Producto</div>
+                <img src="@($"api/produccion/ordenes/{qrOp.OrdenProduccionID}/qr-png")"
+                     alt="QR" style="width:180px;height:180px;border-radius:8px;" />
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => _qrOpId = null)">Cerrar</MudButton>
+            </div>
+        </div>
+    }
 }
 
 @code {
@@ -271,6 +366,9 @@ else
     private bool _puedeGestionar;
     private bool _puedeCerrar;
     private List<MaquinariaEnMantenimientoItem> _enMantenimiento = [];
+    private Dictionary<int, List<SubproductoOpItem>> _subproductosOp = new();
+    private HashSet<int> _subproductosExpand = new();
+    private int? _qrOpId;
 
     private static readonly (string Estado, string ColorVar, string Icono)[] _pipeline =
     [
@@ -293,7 +391,7 @@ else
             _puedeGestionar = estado.User.IsInRole("Administracion") || estado.User.IsInRole("Jefes");
             _puedeCerrar    = _puedeGestionar;
         }
-        await Task.WhenAll(CargarAsync(), CargarMaquinariaEnMantenimientoAsync());
+        await Task.WhenAll(CargarAsync(), CargarMaquinariaEnMantenimientoAsync(), ConfiguracionEmpresa.CargarAsync());
     }
 
     private void SetFiltro(string? estado)
@@ -363,7 +461,11 @@ else
 
     private async Task AbrirCierreAsync(int id, string codigoOP)
     {
-        var p = new DialogParameters<CerrarOrdenDialog> { { x => x.CodigoOP, codigoOP } };
+        var p = new DialogParameters<CerrarOrdenDialog>
+        {
+            { x => x.CodigoOP, codigoOP },
+            { x => x.OrdenProduccionID, id },
+        };
         var dlg = await DialogService.ShowAsync<CerrarOrdenDialog>("Cerrar Orden de Producción", p);
         var resultado = await dlg.Result;
         if (resultado is null || resultado.Canceled) return;
@@ -374,10 +476,47 @@ else
             "Orden finalizada correctamente.");
     }
 
+    private async Task AbrirPlanCorteAsync(int ordenId, string codigoOP)
+    {
+        var p = new DialogParameters<PlanCorteDialog>
+        {
+            { x => x.OrdenProduccionID, ordenId },
+            { x => x.CodigoOP, codigoOP }
+        };
+        await DialogService.ShowAsync<PlanCorteDialog>("Plan de Corte", p,
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true });
+    }
+
+    private async Task AbrirEtapasAsync(int ordenId, string codigoOP)
+    {
+        var p = new DialogParameters<EtapasOrdenDialog>
+        {
+            { x => x.OrdenProduccionID, ordenId },
+            { x => x.CodigoOP, codigoOP }
+        };
+        await DialogService.ShowAsync<EtapasOrdenDialog>("Etapas de Fabricación", p,
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true });
+    }
+
     private async Task EjecutarAccionAsync(Func<Task> accion, string mensajeExito)
     {
         try { await accion(); Snackbar.Add(mensajeExito, Severity.Success); await CargarAsync(); }
         catch (HttpRequestException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    private async Task ToggleSubproductosAsync(int opId)
+    {
+        if (_subproductosExpand.Contains(opId)) { _subproductosExpand.Remove(opId); return; }
+        if (!_subproductosOp.ContainsKey(opId))
+        {
+            try
+            {
+                var items = await ApiClient.GetAsync<List<SubproductoOpItem>>($"api/produccion/ordenes/{opId}/subproductos");
+                _subproductosOp[opId] = items ?? [];
+            }
+            catch { _subproductosOp[opId] = []; }
+        }
+        _subproductosExpand.Add(opId);
     }
 
     private static (Color chip, string icono) ChipEstado(string estado) => estado switch

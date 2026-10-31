@@ -1,4 +1,4 @@
-using Dapper;
+﻿using Dapper;
 using NexoApi.Common.Data;
 using NexoApi.Features.Facturacion.Dtos;
 
@@ -206,7 +206,7 @@ public class DevolucionService(IDbConnectionFactory db) : IDevolucionService
     public async Task<DevolucionesAnalytics> ObtenerAnalyticsAsync(int meses)
     {
         using var conn = db.CreateConnection();
-        var desde = DateTime.Today.AddMonths(-meses);
+        var desde = NexoApi.Common.ColombiaClock.Today.AddMonths(-meses);
 
         var total = await conn.QueryFirstOrDefaultAsync<(int Cantidad, decimal Valor)>(@"
             SELECT COUNT(*) AS Cantidad, ISNULL(SUM(Total),0) AS Valor

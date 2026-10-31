@@ -8,7 +8,7 @@ namespace NexoApi.Features.Inventario;
 
 public interface IInventarioService
 {
-    Task<IEnumerable<StockConsolidadoItem>> ConsultarStockAsync(int? centroCostoId, int? bodegaId, string? filtro);
+    Task<IEnumerable<StockConsolidadoItem>> ConsultarStockAsync(int? centroCostoId, int? bodegaId, string? filtro, int? articuloId = null);
     Task<RegistrarBajaResponse> RegistrarBajaAsync(RegistrarBajaRequest request, int usuarioId);
     Task<AjustarInventarioResponse> AjustarInventarioAsync(AjustarInventarioRequest request, int usuarioId);
     Task<IEnumerable<MotivoPerdidaItem>> ListarMotivosPerdidaAsync();
@@ -29,7 +29,7 @@ public class InventarioService : IInventarioService
         _logger = logger;
     }
 
-    public async Task<IEnumerable<StockConsolidadoItem>> ConsultarStockAsync(int? centroCostoId, int? bodegaId, string? filtro)
+    public async Task<IEnumerable<StockConsolidadoItem>> ConsultarStockAsync(int? centroCostoId, int? bodegaId, string? filtro, int? articuloId = null)
     {
         using var connection = _db.CreateConnection();
 
@@ -58,6 +58,7 @@ public class InventarioService : IInventarioService
             LEFT JOIN Catalogo.Presentacion pres ON pres.Codigo = s.Unidad
             WHERE (@CentroCostoId IS NULL OR s.CentroCostoID = @CentroCostoId)
               AND (@BodegaId IS NULL OR s.BodegaID = @BodegaId)
+              AND (@ArticuloId IS NULL OR s.ArticuloID = @ArticuloId)
               AND (@Filtro IS NULL OR s.SKU LIKE '%' + @Filtro + '%' OR s.Articulo LIKE '%' + @Filtro + '%')
             ORDER BY s.Articulo, s.Bodega";
 
@@ -65,7 +66,8 @@ public class InventarioService : IInventarioService
         {
             CentroCostoId = centroCostoId,
             BodegaId = bodegaId,
-            Filtro = filtro
+            Filtro = filtro,
+            ArticuloId = articuloId
         });
     }
 
@@ -156,40 +158,30 @@ public class InventarioService : IInventarioService
         int? articuloId, int? bodegaId, DateTime? desde, DateTime? hasta)
     {
         using var connection = _db.CreateConnection();
-        // CantidadSaldo calculado dinámicamente con window function sobre TODOS los movimientos
-        // del artículo/bodega, luego filtro de fecha aplicado afuera. Esto evita que la cadena
-        // se corrompa cuando se insertan movimientos con fechas históricas después de ajustes.
         const string sql = @"
-            WITH TodosMovimientos AS (
-                SELECT
-                    k.KardexID, k.Fecha,
-                    a.Referencia AS SKU, a.Nombre AS Articulo,
-                    a.PresentacionCodigo AS Unidad, p.Fracciones AS UnidadesPorEmbalaje,
-                    b.Nombre AS Bodega,
-                    tm.Nombre AS TipoMovimiento,
-                    k.Cantidad, k.CostoUnitario,
-                    SUM(k.Cantidad) OVER (
-                        PARTITION BY k.ArticuloID, k.BodegaID
-                        ORDER BY k.Fecha, k.KardexID
-                        ROWS UNBOUNDED PRECEDING
-                    ) AS CantidadSaldo,
-                    ABS(k.Cantidad) * k.CostoUnitario AS ValorMovimiento,
-                    k.ObservacionDetallada,
-                    l.NumeroLote, l.FechaVencimiento
-                FROM Kardex.KardexMovimientos k
-                JOIN Catalogo.Tarjetas a ON a.ArticuloID = k.ArticuloID
-                LEFT JOIN Catalogo.Presentacion p ON p.Codigo = a.PresentacionCodigo
-                JOIN Inventario.Bodegas b ON b.BodegaID = k.BodegaID
-                JOIN Kardex.TiposMovimientoKardex tm ON tm.TipoMovID = k.TipoMovID
-                LEFT JOIN Inventario.Lotes l ON l.LoteID = k.LoteID
-                WHERE (@ArticuloId IS NULL OR k.ArticuloID = @ArticuloId)
-                  AND (@BodegaId IS NULL OR k.BodegaID = @BodegaId)
-            )
-            SELECT TOP 500 *
-            FROM TodosMovimientos
-            WHERE (@Desde IS NULL OR Fecha >= @Desde)
-              AND (@Hasta IS NULL OR Fecha < DATEADD(DAY,1,@Hasta))
-            ORDER BY Fecha DESC, KardexID DESC";
+            SELECT TOP 500
+                k.KardexID, k.Fecha,
+                a.Referencia AS SKU, a.Nombre AS Articulo,
+                a.PresentacionCodigo AS Unidad, p.Fracciones AS UnidadesPorEmbalaje,
+                b.Nombre AS Bodega,
+                tm.Nombre AS TipoMovimiento,
+                k.Cantidad, k.CostoUnitario,
+                k.CantidadSaldo,
+                ABS(k.Cantidad) * k.CostoUnitario AS ValorMovimiento,
+                k.ObservacionDetallada,
+                l.NumeroLote, l.FechaVencimiento,
+                k.PrecioVentaUnitario
+            FROM Kardex.KardexMovimientos k
+            JOIN Catalogo.Tarjetas a ON a.ArticuloID = k.ArticuloID
+            LEFT JOIN Catalogo.Presentacion p ON p.Codigo = a.PresentacionCodigo
+            JOIN Inventario.Bodegas b ON b.BodegaID = k.BodegaID
+            JOIN Kardex.TiposMovimientoKardex tm ON tm.TipoMovID = k.TipoMovID
+            LEFT JOIN Inventario.Lotes l ON l.LoteID = k.LoteID
+            WHERE (@ArticuloId IS NULL OR k.ArticuloID = @ArticuloId)
+              AND (@BodegaId IS NULL OR k.BodegaID = @BodegaId)
+              AND (@Desde IS NULL OR k.Fecha >= @Desde)
+              AND (@Hasta IS NULL OR k.Fecha < DATEADD(DAY,1,@Hasta))
+            ORDER BY k.Fecha DESC, k.KardexID DESC";
         return await connection.QueryAsync<KardexMovimientoItem>(sql,
             new { ArticuloId = articuloId, BodegaId = bodegaId, Desde = desde, Hasta = hasta });
     }

@@ -42,6 +42,8 @@ public interface ICrmService
     Task<IEnumerable<NotaLeadItem>> ListarNotasLeadAsync(int leadId);
     Task<int> CrearNotaLeadAsync(int leadId, CrearNotaLeadRequest request, int? usuarioId);
     Task<IEnumerable<NotaLeadItem>> ListarNotasLeadPorClienteAsync(int clienteId);
+    Task<IEnumerable<NotaClienteItem>> ListarNotasClienteAsync(int clienteId);
+    Task<int> CrearNotaClienteAsync(int clienteId, CrearNotaClienteRequest request, int? usuarioId);
 
     // ---------- Pipeline unificado ----------
     Task<IEnumerable<PipelineItem>> ListarPipelineAsync(string? etapa, int? responsableId);
@@ -65,10 +67,15 @@ public interface ICrmService
     Task<IEnumerable<CotizacionLineaItem>> ListarLineasCotizacionAsync(int cotizacionId);
     Task ActualizarEstadoCotizacionAsync(int cotizacionId, ActualizarEstadoCotizacionRequest request);
     Task<int> ConvertirCotizacionAFacturaAsync(int cotizacionId, int usuarioId);
+    Task<int> EnviarCotizacionAVisionsAsync(int cotizacionId, int usuarioId);
     Task<bool> EnviarEmailCotizacionAsync(int cotizacionId);
     Task<CotizacionPdfData?> ObtenerCotizacionParaPdfAsync(int cotizacionId);
     Task<(bool Enviado, string? Error)> EnviarWhatsAppCotizacionAsync(int cotizacionId);
     Task<int> ExpireCotizacionesVencidasAsync();
+    Task EliminarCotizacionAsync(int cotizacionId);
+
+    // Panel recompra
+    Task<IEnumerable<PanelRecompraItem>> PanelRecompraAsync(int diasUmbral = 7);
 
     // Catálogo de referencia geográfica/tributaria
     Task<IEnumerable<PaisItem>> ListarPaisesAsync();
@@ -419,6 +426,15 @@ public class CrmService : ICrmService
             FROM Facturacion.Facturas f
             WHERE f.ClienteID = @ClienteId
 
+            UNION ALL
+
+            SELECT 'DOCUMENTO' AS TipoEvento, d.FechaGeneracion AS Fecha,
+                   d.Titulo AS Titulo,
+                   'Plantilla: ' + p.Nombre AS Detalle
+            FROM Documentos.DocumentosGenerados d
+            JOIN Documentos.PlantillasDocumento p ON p.PlantillaID = d.PlantillaID
+            WHERE d.ClienteID = @ClienteId
+
             ORDER BY Fecha DESC";
 
         return await connection.QueryAsync<EventoHistorialItem>(sql, new { ClienteId = clienteId });
@@ -664,6 +680,15 @@ public class CrmService : ICrmService
                   AND Texto IS NOT NULL AND LTRIM(RTRIM(Texto)) <> ''",
                 new { ClienteId = clienteId, LeadId = leadId }, transaction);
 
+            // Copiar notas del lead a NotasCliente para que aparezcan en el tab de Notas.
+            await connection.ExecuteAsync(@"
+                INSERT INTO Crm.NotasCliente (ClienteID, Texto, Tipo, UsuarioID, Fecha)
+                SELECT @ClienteId, Texto, ISNULL(Tipo, 'MANUAL'), UsuarioID, Fecha
+                FROM Crm.NotasLead
+                WHERE LeadID = @LeadId
+                  AND Texto IS NOT NULL AND LTRIM(RTRIM(Texto)) <> ''",
+                new { ClienteId = clienteId, LeadId = leadId }, transaction);
+
             // Interaccion que registra la conversion misma.
             await connection.ExecuteAsync(@"
                 INSERT INTO Crm.Interacciones (ClienteID, Tipo, Notas, UsuarioID)
@@ -680,10 +705,21 @@ public class CrmService : ICrmService
         }
     }
 
+    private static readonly HashSet<string> _etapasLeadValidas = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "NUEVO","CONTACTO_INICIAL","PRESENTACION","REVISITA","VENTA_GANADA",
+        "CONTACTO_NO_UTIL","DESCARTADO","CONVERTIDO",
+        // legacy
+        "CONTACTADO","CALIFICADO","PROPUESTA","NEGOCIACION"
+    };
+
     // Cambio rapido de etapa desde el listado (sin abrir el dialogo de edicion).
     // CONVERTIDO no se puede cambiar -- ya tiene un cliente asociado.
     public async Task CambiarEtapaLeadAsync(int leadId, string etapa)
     {
+        if (!_etapasLeadValidas.Contains(etapa))
+            throw new ArgumentException($"Etapa '{etapa}' no es válida.");
+
         using var connection = _db.CreateConnection();
 
         const string sql = @"
@@ -731,6 +767,30 @@ public class CrmService : ICrmService
             WHERE l.ClienteIDConvertido = @ClienteID
             ORDER BY n.Fecha DESC";
         return await connection.QueryAsync<NotaLeadItem>(sql, new { ClienteID = clienteId });
+    }
+
+    public async Task<IEnumerable<NotaClienteItem>> ListarNotasClienteAsync(int clienteId)
+    {
+        using var connection = _db.CreateConnection();
+        const string sql = @"
+            SELECT n.NotaID, n.ClienteID, n.Texto, n.Tipo,
+                   u.Nombres + ' ' + u.Apellidos AS Usuario, n.Fecha
+            FROM Crm.NotasCliente n
+            LEFT JOIN Seguridad.Usuarios u ON u.UsuarioID = n.UsuarioID
+            WHERE n.ClienteID = @ClienteID
+            ORDER BY n.Fecha DESC";
+        return await connection.QueryAsync<NotaClienteItem>(sql, new { ClienteID = clienteId });
+    }
+
+    public async Task<int> CrearNotaClienteAsync(int clienteId, CrearNotaClienteRequest r, int? usuarioId)
+    {
+        using var connection = _db.CreateConnection();
+        const string sql = @"
+            INSERT INTO Crm.NotasCliente (ClienteID, Texto, Tipo, UsuarioID)
+            OUTPUT INSERTED.NotaID
+            VALUES (@ClienteID, @Texto, 'MANUAL', @UsuarioID)";
+        return await connection.ExecuteScalarAsync<int>(sql,
+            new { ClienteID = clienteId, r.Texto, UsuarioID = usuarioId });
     }
 
     private record LeadParaConvertir(
@@ -787,13 +847,47 @@ public class CrmService : ICrmService
                    CAST(CASE
                        WHEN l.Etapa IN ('CONVERTIDO','DESCARTADO','CONTACTO_NO_UTIL') THEN NULL
                        ELSE CASE
-                           WHEN (CASE l.Etapa WHEN 'PROSPECTO' THEN 20 WHEN 'CONTACTADO' THEN 35 WHEN 'CALIFICADO' THEN 55 WHEN 'PROPUESTA' THEN 75 WHEN 'NEGOCIACION' THEN 90 ELSE 20 END
+                           WHEN (CASE l.Etapa
+                                     WHEN 'NUEVO'            THEN 10
+                                     WHEN 'CONTACTO_INICIAL' THEN 25
+                                     WHEN 'PRESENTACION'     THEN 45
+                                     WHEN 'REVISITA'         THEN 65
+                                     WHEN 'VENTA_GANADA'     THEN 85
+                                     -- etapas legacy (migracion anterior)
+                                     WHEN 'CONTACTADO'       THEN 35
+                                     WHEN 'CALIFICADO'       THEN 55
+                                     WHEN 'PROPUESTA'        THEN 75
+                                     WHEN 'NEGOCIACION'      THEN 90
+                                     ELSE 20
+                                 END
                                  - DATEDIFF(day, l.FechaCreacion, GETDATE()) / 5
                                  + CASE WHEN l.Notas IS NOT NULL AND LEN(l.Notas) > 0 THEN 10 ELSE 0 END) < 1 THEN 1
-                           WHEN (CASE l.Etapa WHEN 'PROSPECTO' THEN 20 WHEN 'CONTACTADO' THEN 35 WHEN 'CALIFICADO' THEN 55 WHEN 'PROPUESTA' THEN 75 WHEN 'NEGOCIACION' THEN 90 ELSE 20 END
+                           WHEN (CASE l.Etapa
+                                     WHEN 'NUEVO'            THEN 10
+                                     WHEN 'CONTACTO_INICIAL' THEN 25
+                                     WHEN 'PRESENTACION'     THEN 45
+                                     WHEN 'REVISITA'         THEN 65
+                                     WHEN 'VENTA_GANADA'     THEN 85
+                                     WHEN 'CONTACTADO'       THEN 35
+                                     WHEN 'CALIFICADO'       THEN 55
+                                     WHEN 'PROPUESTA'        THEN 75
+                                     WHEN 'NEGOCIACION'      THEN 90
+                                     ELSE 20
+                                 END
                                  - DATEDIFF(day, l.FechaCreacion, GETDATE()) / 5
                                  + CASE WHEN l.Notas IS NOT NULL AND LEN(l.Notas) > 0 THEN 10 ELSE 0 END) > 100 THEN 100
-                           ELSE (CASE l.Etapa WHEN 'PROSPECTO' THEN 20 WHEN 'CONTACTADO' THEN 35 WHEN 'CALIFICADO' THEN 55 WHEN 'PROPUESTA' THEN 75 WHEN 'NEGOCIACION' THEN 90 ELSE 20 END
+                           ELSE (CASE l.Etapa
+                                     WHEN 'NUEVO'            THEN 10
+                                     WHEN 'CONTACTO_INICIAL' THEN 25
+                                     WHEN 'PRESENTACION'     THEN 45
+                                     WHEN 'REVISITA'         THEN 65
+                                     WHEN 'VENTA_GANADA'     THEN 85
+                                     WHEN 'CONTACTADO'       THEN 35
+                                     WHEN 'CALIFICADO'       THEN 55
+                                     WHEN 'PROPUESTA'        THEN 75
+                                     WHEN 'NEGOCIACION'      THEN 90
+                                     ELSE 20
+                                 END
                                  - DATEDIFF(day, l.FechaCreacion, GETDATE()) / 5
                                  + CASE WHEN l.Notas IS NOT NULL AND LEN(l.Notas) > 0 THEN 10 ELSE 0 END)
                        END
@@ -801,7 +895,7 @@ public class CrmService : ICrmService
             FROM Crm.Leads l
             LEFT JOIN Rrhh.Empleados e ON e.EmpleadoID = l.ResponsableID
             LEFT JOIN Crm.Clientes cl ON cl.ClienteID = l.ClienteIDConvertido
-            WHERE l.Etapa NOT IN ('CONVERTIDO')
+            WHERE l.Etapa NOT IN ('CONVERTIDO','DESCARTADO','CONTACTO_NO_UTIL')
               AND NOT EXISTS (SELECT 1 FROM Crm.Oportunidades o WHERE o.LeadID = l.LeadID)
               AND (@Etapa IS NULL OR l.Etapa = @Etapa)
               AND (@ResponsableId IS NULL OR l.ResponsableID = @ResponsableId)
@@ -1046,11 +1140,12 @@ public class CrmService : ICrmService
                    o.Nombre AS OportunidadNombre,
                    c.Fecha, c.ValidoHasta, c.Estado, c.Notas, c.FacturaID,
                    ISNULL((SELECT SUM(l.Cantidad * l.PrecioUnitario) FROM Crm.CotizacionLineas l WHERE l.CotizacionID = c.CotizacionID), 0) AS Total,
-                   c.CentroCostoID, cc.Nombre AS CentroCosto
+                   c.CentroCostoID, cc.Nombre AS CentroCosto, f.TipDoc AS TipDocFactura
             FROM Crm.Cotizaciones c
             JOIN Crm.Clientes cl ON cl.ClienteID = c.ClienteID
             LEFT JOIN Crm.Oportunidades o ON o.OportunidadID = c.OportunidadID
             LEFT JOIN Organizacion.CentrosCosto cc ON cc.CentroCostoID = c.CentroCostoID
+            LEFT JOIN Facturacion.Facturas f ON f.FacturaID = c.FacturaID
             WHERE (@ClienteId IS NULL OR c.ClienteID = @ClienteId)
               AND (@Estado IS NULL OR c.Estado = @Estado)
             ORDER BY c.Fecha DESC, c.CotizacionID DESC";
@@ -1065,6 +1160,9 @@ public class CrmService : ICrmService
 
         if (r.Lineas.Any(l => l.Cantidad <= 0))
             throw new InvalidOperationException("Todas las cantidades deben ser mayores a cero.");
+
+        if (r.Lineas.Any(l => l.ArticuloID is null && l.ComboID is null))
+            throw new InvalidOperationException("Cada línea debe tener artículo o combo.");
 
         using var connection = _db.CreateConnection();
         connection.Open();
@@ -1081,13 +1179,13 @@ public class CrmService : ICrmService
                 new { r.ClienteID, r.OportunidadID, r.Fecha, r.ValidoHasta, r.Notas, UsuarioID = usuarioId, r.CentroCostoID }, transaction);
 
             const string sqlLinea = @"
-                INSERT INTO Crm.CotizacionLineas (CotizacionID, ArticuloID, Cantidad, PrecioUnitario)
-                VALUES (@CotizacionId, @ArticuloID, @Cantidad, @PrecioUnitario)";
+                INSERT INTO Crm.CotizacionLineas (CotizacionID, ArticuloID, ComboID, Cantidad, PrecioUnitario)
+                VALUES (@CotizacionId, @ArticuloID, @ComboID, @Cantidad, @PrecioUnitario)";
 
             foreach (var linea in r.Lineas)
             {
                 await connection.ExecuteAsync(sqlLinea,
-                    new { CotizacionId = cotizacionId, linea.ArticuloID, linea.Cantidad, linea.PrecioUnitario }, transaction);
+                    new { CotizacionId = cotizacionId, linea.ArticuloID, linea.ComboID, linea.Cantidad, linea.PrecioUnitario }, transaction);
             }
 
             transaction.Commit();
@@ -1105,10 +1203,13 @@ public class CrmService : ICrmService
         using var connection = _db.CreateConnection();
 
         const string sql = @"
-            SELECT l.LineaID, l.CotizacionID, l.ArticuloID, a.Referencia AS SkuArticulo, a.Nombre AS NombreArticulo,
-                   l.Cantidad, l.PrecioUnitario, (l.Cantidad * l.PrecioUnitario) AS Subtotal
+            SELECT l.LineaID, l.CotizacionID, l.ArticuloID, a.Referencia AS SkuArticulo,
+                   COALESCE(a.Nombre, c.Nombre) AS NombreArticulo,
+                   l.Cantidad, l.PrecioUnitario, (l.Cantidad * l.PrecioUnitario) AS Subtotal,
+                   l.ComboID
             FROM Crm.CotizacionLineas l
-            JOIN Catalogo.Tarjetas a ON a.ArticuloID = l.ArticuloID
+            LEFT JOIN Catalogo.Tarjetas a ON a.ArticuloID = l.ArticuloID
+            LEFT JOIN Marketing.Combos c ON c.ComboID = l.ComboID
             WHERE l.CotizacionID = @CotizacionId
             ORDER BY l.LineaID";
 
@@ -1145,33 +1246,45 @@ public class CrmService : ICrmService
             throw new KeyNotFoundException($"No existe la cotización {cotizacionId}.");
 
         if (cotizacion.FacturaID is not null)
-            throw new InvalidOperationException("Esta cotización ya fue convertida a factura antes.");
+        {
+            // Si ya tiene factura de staging (TipDoc='COTIZACION' enviada a Visions), permitir convertir a factura real.
+            var tipDocExistente = await connection.ExecuteScalarAsync<string?>(
+                "SELECT TipDoc FROM Facturacion.Facturas WHERE FacturaID = @Id", new { Id = cotizacion.FacturaID });
+            if (!string.Equals(tipDocExistente, "COTIZACION", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Esta cotización ya fue convertida a factura antes.");
+        }
 
         var lineas = (await ListarLineasCotizacionAsync(cotizacionId)).ToList();
         if (lineas.Count == 0)
             throw new InvalidOperationException("La cotización no tiene artículos para facturar.");
 
-        // Verificar stock antes de crear la factura — filtrado por el CC de la cotización
-        var articuloIds = lineas.Select(l => l.ArticuloID).Distinct().ToList();
-        var stocks = (await connection.QueryAsync<StockArticulo>(
-            @"SELECT s.ArticuloID, ISNULL(SUM(s.CantidadActual), 0) AS StockTotal
-              FROM Inventario.InventarioStock s
-              JOIN Inventario.Bodegas b ON b.BodegaID = s.BodegaID
-              WHERE s.ArticuloID IN @ids AND (@ccId = 0 OR b.CentroCostoID = @ccId)
-              GROUP BY s.ArticuloID",
-            new { ids = articuloIds, ccId = cotizacion.CentroCostoID ?? 0 })).ToDictionary(s => s.ArticuloID, s => s.StockTotal);
+        // Verificar stock — solo líneas de artículo (combos se verifican al descontar)
+        var articuloIds = lineas.Where(l => l.ArticuloID.HasValue).Select(l => l.ArticuloID!.Value).Distinct().ToList();
+        var venderSinStock = await connection.ExecuteScalarAsync<bool>(
+            "SELECT ISNULL(VenderSinStock, 0) FROM Organizacion.ConfiguracionEmpresa WHERE ConfiguracionID = 1");
 
-        var sinStock = lineas
-            .Where(l => stocks.ContainsKey(l.ArticuloID) && l.Cantidad > stocks[l.ArticuloID])
-            .Select(l => $"{l.NombreArticulo} (disponible: {stocks.GetValueOrDefault(l.ArticuloID, 0):N2}, pedido: {l.Cantidad:N2})")
-            .ToList();
+        if (articuloIds.Count > 0 && !venderSinStock)
+        {
+            var stocks = (await connection.QueryAsync<StockArticulo>(
+                @"SELECT s.ArticuloID, ISNULL(SUM(s.CantidadActual), 0) AS StockTotal
+                  FROM Inventario.InventarioStock s
+                  JOIN Inventario.Bodegas b ON b.BodegaID = s.BodegaID
+                  WHERE s.ArticuloID IN @ids AND (@ccId = 0 OR b.CentroCostoID = @ccId)
+                  GROUP BY s.ArticuloID",
+                new { ids = articuloIds, ccId = cotizacion.CentroCostoID ?? 0 })).ToDictionary(s => s.ArticuloID, s => s.StockTotal);
 
-        if (sinStock.Count > 0)
-            throw new InvalidOperationException($"Stock insuficiente para: {string.Join("; ", sinStock)}.");
+            var sinStock = lineas
+                .Where(l => l.ArticuloID.HasValue && stocks.TryGetValue(l.ArticuloID.Value, out var s) && l.Cantidad > s)
+                .Select(l => $"{l.NombreArticulo} (disponible: {stocks.GetValueOrDefault(l.ArticuloID!.Value, 0):N2}, pedido: {l.Cantidad:N2})")
+                .ToList();
 
-        var lineasFactura = lineas.Select(l => new LineaFacturaInput(l.ArticuloID, null, null, l.Cantidad, l.PrecioUnitario)).ToList();
+            if (sinStock.Count > 0)
+                throw new InvalidOperationException($"Stock insuficiente para: {string.Join("; ", sinStock)}.");
+        }
+
+        var lineasFactura = lineas.Select(l => new LineaFacturaInput(l.ArticuloID, l.ComboID, null, l.Cantidad, l.PrecioUnitario)).ToList();
         var facturaRequest = new CrearFacturaRequest(
-            cotizacion.ClienteID, DateTime.Today,
+            cotizacion.ClienteID, NexoApi.Common.ColombiaClock.Today,
             $"Generada desde Cotización #{cotizacionId}",
             TipDoc: "FACTURA", NroDoc: null,
             Lineas: lineasFactura,
@@ -1179,8 +1292,78 @@ public class CrmService : ICrmService
 
         var facturaId = await _facturacion.CrearFacturaAsync(facturaRequest, usuarioId);
 
+        // Si habia staging COTIZACION enviado a Visions, bloquearlo para que el agente no lo re-exporte
+        // junto con la nueva factura real. Insertar en FacturasExportadasVisions es idem potente (PK unica).
+        if (cotizacion.FacturaID is not null && cotizacion.CentroCostoID is not null)
+        {
+            await connection.ExecuteAsync(@"
+                IF NOT EXISTS (
+                    SELECT 1 FROM Facturacion.FacturasExportadasVisions
+                    WHERE FacturaID = @OldId AND CentroCostoID = @CcId)
+                INSERT INTO Facturacion.FacturasExportadasVisions (FacturaID, CentroCostoID, FechaExportado)
+                VALUES (@OldId, @CcId, GETDATE())",
+                new { OldId = cotizacion.FacturaID.Value, CcId = cotizacion.CentroCostoID.Value });
+        }
+
         await connection.ExecuteAsync(
             "UPDATE Crm.Cotizaciones SET Estado = 'ACEPTADA', FacturaID = @FacturaId WHERE CotizacionID = @CotizacionId",
+            new { FacturaId = facturaId, CotizacionId = cotizacionId });
+
+        return facturaId;
+    }
+
+    // Crea un registro staging en Facturacion.Facturas con TipDoc='COTIZACION' para que
+    // TareaSincronizarFacturasNexoVisions lo lleve a NEXO_FacturasPendientes en Visions.
+    // No descuenta stock (StockDescontado=0). Cuando Visions confirme la venta se
+    // llama ConvertirCotizacionAFacturaAsync para crear la factura real.
+    public async Task<int> EnviarCotizacionAVisionsAsync(int cotizacionId, int usuarioId)
+    {
+        using var connection = _db.CreateConnection();
+
+        var cotizacion = await connection.QuerySingleOrDefaultAsync<CotizacionParaConvertir>(
+            "SELECT ClienteID, Estado, FacturaID, CentroCostoID FROM Crm.Cotizaciones WHERE CotizacionID = @CotizacionId",
+            new { CotizacionId = cotizacionId });
+
+        if (cotizacion is null)
+            throw new KeyNotFoundException($"No existe la cotización {cotizacionId}.");
+
+        // Si ya tiene staging pendiente devolver el ID existente (idempotente)
+        if (cotizacion.FacturaID is not null)
+        {
+            var tipDocExistente = await connection.ExecuteScalarAsync<string?>(
+                "SELECT TipDoc FROM Facturacion.Facturas WHERE FacturaID = @Id", new { Id = cotizacion.FacturaID });
+            if (string.Equals(tipDocExistente, "COTIZACION", StringComparison.OrdinalIgnoreCase))
+                return cotizacion.FacturaID.Value;
+            throw new InvalidOperationException("Esta cotización ya fue convertida a factura definitiva.");
+        }
+
+        var lineas = (await ListarLineasCotizacionAsync(cotizacionId)).ToList();
+        if (lineas.Count == 0)
+            throw new InvalidOperationException("La cotización no tiene artículos.");
+
+        // Crear registro staging (sin stock)
+        var facturaId = await connection.ExecuteScalarAsync<int>(
+            @"INSERT INTO Facturacion.Facturas
+                  (ClienteID, Fecha, TipDoc, NroDoc, UsuarioID, CentroCostoID, StockDescontado, VisionsConfirmado)
+              OUTPUT INSERTED.FacturaID
+              VALUES (@ClienteID, @Fecha, 'COTIZACION', NULL, @UsuarioID, @CentroCostoID, 0, 0)",
+            new {
+                ClienteID     = cotizacion.ClienteID,
+                Fecha         = NexoApi.Common.ColombiaClock.Today,
+                UsuarioID     = usuarioId,
+                CentroCostoID = cotizacion.CentroCostoID
+            });
+
+        foreach (var l in lineas.Where(x => x.ArticuloID.HasValue))
+        {
+            await connection.ExecuteAsync(
+                @"INSERT INTO Facturacion.FacturaLineas (FacturaID, ArticuloID, Cantidad, PrecioUnitario)
+                  VALUES (@FacturaID, @ArticuloID, @Cantidad, @PrecioUnitario)",
+                new { FacturaID = facturaId, l.ArticuloID, l.Cantidad, l.PrecioUnitario });
+        }
+
+        await connection.ExecuteAsync(
+            "UPDATE Crm.Cotizaciones SET FacturaID = @FacturaId WHERE CotizacionID = @CotizacionId",
             new { FacturaId = facturaId, CotizacionId = cotizacionId });
 
         return facturaId;
@@ -1301,6 +1484,31 @@ public class CrmService : ICrmService
             WHERE ValidoHasta IS NOT NULL
               AND ValidoHasta < CAST(GETDATE() AS DATE)
               AND Estado NOT IN ('ACEPTADA','RECHAZADA','CONVERTIDA','VENCIDA','CANCELADA')");
+    }
+
+    public async Task EliminarCotizacionAsync(int cotizacionId)
+    {
+        using var connection = _db.CreateConnection();
+        var estado = await connection.ExecuteScalarAsync<string>(
+            "SELECT Estado FROM Crm.Cotizaciones WHERE CotizacionID = @Id", new { Id = cotizacionId });
+        if (estado is null) throw new KeyNotFoundException("Cotización no encontrada.");
+        if (estado != "BORRADOR")
+            throw new InvalidOperationException("Solo se puede eliminar cotizaciones en estado BORRADOR.");
+        connection.Open();
+        using var tx = connection.BeginTransaction();
+        try
+        {
+            await connection.ExecuteAsync(
+                "DELETE FROM Crm.CotizacionLineas WHERE CotizacionID = @Id", new { Id = cotizacionId }, tx);
+            await connection.ExecuteAsync(
+                "DELETE FROM Crm.Cotizaciones WHERE CotizacionID = @Id", new { Id = cotizacionId }, tx);
+            tx.Commit();
+        }
+        catch
+        {
+            tx.Rollback();
+            throw;
+        }
     }
 
     public async Task<IEnumerable<PaisItem>> ListarPaisesAsync()
@@ -1440,7 +1648,7 @@ public class CrmService : ICrmService
             WITH Compras AS (
                 SELECT CAST(Fecha AS date) AS FechaCompra
                 FROM Facturacion.Facturas
-                WHERE ClienteID = @ClienteID AND Estado <> 'ANULADA'
+                WHERE ClienteID = @ClienteID
                 GROUP BY CAST(Fecha AS date)
             ),
             ConLag AS (
@@ -1462,6 +1670,74 @@ public class CrmService : ICrmService
 
         return new PrediccionCompraItem(datos.PromedioDias, datos.UltimaCompra, proxima, datos.TotalCompras);
     }
+
+    public async Task<IEnumerable<PanelRecompraItem>> PanelRecompraAsync(int diasUmbral = 7)
+    {
+        using var connection = _db.CreateConnection();
+        const string sql = @"
+            WITH ComprasDias AS (
+                SELECT DISTINCT f.ClienteID, CAST(f.Fecha AS date) AS FechaCompra
+                FROM Facturacion.Facturas f
+            ),
+            Compras AS (
+                SELECT ClienteID, FechaCompra,
+                       LAG(FechaCompra) OVER (
+                           PARTITION BY ClienteID ORDER BY FechaCompra) AS FechaAnterior
+                FROM ComprasDias
+            ),
+            Stats AS (
+                SELECT ClienteID,
+                       MAX(FechaCompra)                                       AS UltimaCompra,
+                       AVG(CAST(DATEDIFF(day, FechaAnterior, FechaCompra) AS FLOAT)) AS PromedioDias,
+                       COUNT(DISTINCT FechaCompra)                            AS TotalCompras
+                FROM Compras
+                GROUP BY ClienteID
+            )
+            SELECT
+                c.ClienteID,
+                c.ExternalId,
+                c.Nombre,
+                c.Telefono,
+                c.Email,
+                ISNULL(e.Nombres + ' ' + e.Apellidos, NULL)  AS Responsable,
+                s.UltimaCompra,
+                s.PromedioDias,
+                CASE WHEN s.PromedioDias IS NOT NULL AND s.UltimaCompra IS NOT NULL
+                     THEN DATEADD(day, CAST(s.PromedioDias AS int), s.UltimaCompra) END AS ProximaCompra,
+                ISNULL(s.TotalCompras, 0)                    AS TotalCompras
+            FROM Crm.Clientes c
+            LEFT JOIN Stats s ON s.ClienteID = c.ClienteID
+            LEFT JOIN Rrhh.Empleados e ON e.EmpleadoID = c.ResponsableID
+            WHERE c.Estado = 1
+            ORDER BY s.UltimaCompra ASC";
+
+        var rows = await connection.QueryAsync<PanelRecompraRow>(sql);
+
+        var today = NexoApi.Common.ColombiaClock.Today;
+        return rows.Select(r =>
+        {
+            int? diasDesde = r.UltimaCompra.HasValue
+                ? (int)(today - r.UltimaCompra.Value.Date).TotalDays
+                : null;
+            int? diasRestantes = r.ProximaCompra.HasValue
+                ? (int)(r.ProximaCompra.Value.Date - today).TotalDays
+                : null;
+            string urgencia = r.TotalCompras == 0 ? "SIN_HISTORIAL"
+                : diasRestantes.HasValue && diasRestantes.Value < 0          ? "VENCIDO"
+                : diasRestantes.HasValue && diasRestantes.Value == 0         ? "HOY"
+                : diasRestantes.HasValue && diasRestantes.Value <= diasUmbral ? "PROXIMO"
+                : "NORMAL";
+            return new PanelRecompraItem(
+                r.ClienteID, r.ExternalId, r.Nombre, r.Telefono, r.Email, r.Responsable,
+                r.UltimaCompra, r.PromedioDias, r.ProximaCompra, r.TotalCompras,
+                diasDesde, diasRestantes, urgencia);
+        });
+    }
+
+    private record PanelRecompraRow(
+        int ClienteID, string ExternalId, string Nombre, string? Telefono, string? Email,
+        string? Responsable, DateTime? UltimaCompra, double? PromedioDias,
+        DateTime? ProximaCompra, int TotalCompras);
 
     public async Task<IEnumerable<DuplicadoCandidatoItem>> BuscarDuplicadosAsync(string? nombre, string? nit)
     {

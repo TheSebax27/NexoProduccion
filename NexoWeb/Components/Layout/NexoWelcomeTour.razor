@@ -1,0 +1,270 @@
+@inject Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedLocalStorage LocalStorage
+@inject NexoWeb.Common.Auth.AuthStateService Auth
+@inject NavigationManager Nav
+
+@if (_visible)
+{
+    <div style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(4px)"
+         @onclick="CerrarAsync">
+        <div style="background:var(--mud-palette-background);border-radius:20px;max-width:780px;width:100%;max-height:90vh;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 32px 80px rgba(0,0,0,.4)"
+             @onclick:stopPropagation="true">
+
+            @* ── Cabecera ────────────────────────────────────────────── *@
+            <div style="background:linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%);padding:24px 28px 20px;flex-shrink:0">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
+                    <div style="display:flex;align-items:center;gap:10px">
+                        <div style="width:36px;height:36px;border-radius:10px;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-size:1.1rem">🚀</div>
+                        <div>
+                            <div style="color:#fff;font-size:1rem;font-weight:700">Bienvenido a NEXO ERP</div>
+                            <div style="color:rgba(255,255,255,.7);font-size:.75rem">Recorrido por los módulos del sistema</div>
+                        </div>
+                    </div>
+                    <button @onclick="CerrarAsync"
+                            style="background:rgba(255,255,255,.15);border:none;color:#fff;border-radius:8px;width:32px;height:32px;cursor:pointer;font-size:1rem;display:flex;align-items:center;justify-content:center">✕</button>
+                </div>
+            </div>
+
+            @* ── Cuerpo: lista izquierda + detalle derecha ───────────── *@
+            <div style="display:flex;overflow:hidden;flex:1;min-height:0">
+
+                @* Lista de módulos *@
+                <div style="width:200px;flex-shrink:0;border-right:1px solid var(--mud-palette-lines-default);overflow-y:auto;padding:8px 0">
+                    @for (int i = 0; i < _pasos.Length; i++)
+                    {
+                        var idx = i;
+                        var activo = idx == _paso;
+                        <div @onclick="() => _paso = idx"
+                             style="display:flex;align-items:center;gap:10px;padding:10px 16px;cursor:pointer;border-radius:0;
+                                    background:@(activo ? "rgba(99,102,241,.12)" : "transparent");
+                                    border-left:3px solid @(activo ? "#4f46e5" : "transparent");
+                                    transition:background .15s">
+                            <span style="font-size:1.1rem;flex-shrink:0">@_pasos[idx].Icono</span>
+                            <span style="font-size:.8rem;font-weight:@(activo ? "700" : "500");
+                                         color:@(activo ? "var(--mud-palette-primary)" : "var(--mud-palette-text-secondary)");
+                                         line-height:1.3">@_pasos[idx].Titulo</span>
+                        </div>
+                    }
+                </div>
+
+                @* Detalle del módulo seleccionado *@
+                <div style="flex:1;overflow-y:auto;padding:24px 28px">
+                    <div style="font-size:2rem;margin-bottom:10px">@_pasos[_paso].Icono</div>
+                    <div style="font-size:1.15rem;font-weight:700;margin-bottom:4px;color:var(--mud-palette-text-primary)">
+                        @_pasos[_paso].Titulo
+                    </div>
+                    <div style="font-size:.85rem;color:var(--mud-palette-text-secondary);margin-bottom:18px;line-height:1.6">
+                        @_pasos[_paso].Descripcion
+                    </div>
+
+                    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:20px">
+                        @foreach (var item in _pasos[_paso].Items)
+                        {
+                            <div style="display:flex;align-items:flex-start;gap:10px;padding:9px 12px;border-radius:9px;background:var(--mud-palette-background-grey)">
+                                <div style="width:6px;height:6px;border-radius:50%;background:var(--mud-palette-primary);margin-top:5px;flex-shrink:0"></div>
+                                <span style="font-size:.82rem;color:var(--mud-palette-text-primary);line-height:1.5">@item</span>
+                            </div>
+                        }
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(_pasos[_paso].Href))
+                    {
+                        <div style="font-size:.78rem;color:var(--mud-palette-text-secondary)">
+                            Acceso rápido:
+                            <span @onclick="() => IrA(_pasos[_paso].Href!)"
+                                  style="color:var(--mud-palette-primary);cursor:pointer;font-weight:600;text-decoration:underline">
+                                @_pasos[_paso].Href
+                            </span>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            @* ── Pie ─────────────────────────────────────────────────── *@
+            <div style="border-top:1px solid var(--mud-palette-lines-default);padding:14px 20px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0">
+                <button @onclick="CerrarAsync"
+                        style="background:transparent;border:none;color:var(--mud-palette-text-secondary);cursor:pointer;font-size:.82rem;padding:6px 10px;border-radius:6px">
+                    Saltar tour
+                </button>
+
+                <div style="display:flex;align-items:center;gap:6px">
+                    @* Dots de progreso *@
+                    <div style="display:flex;gap:4px;margin-right:8px">
+                        @for (int i = 0; i < _pasos.Length; i++)
+                        {
+                            var idx = i;
+                            <div @onclick="() => _paso = idx"
+                                 style="width:@(idx == _paso ? "18px" : "6px");height:6px;border-radius:3px;cursor:pointer;
+                                        background:@(idx == _paso ? "var(--mud-palette-primary)" : "var(--mud-palette-lines-default)");
+                                        transition:all .2s" />
+                        }
+                    </div>
+
+                    @if (_paso > 0)
+                    {
+                        <button @onclick="() => _paso--"
+                                style="background:var(--mud-palette-background-grey);border:1px solid var(--mud-palette-lines-default);color:var(--mud-palette-text-primary);border-radius:8px;padding:7px 16px;cursor:pointer;font-size:.83rem;font-weight:600">
+                            ← Anterior
+                        </button>
+                    }
+                    @if (_paso < _pasos.Length - 1)
+                    {
+                        <button @onclick="() => _paso++"
+                                style="background:var(--mud-palette-primary);border:none;color:#fff;border-radius:8px;padding:7px 18px;cursor:pointer;font-size:.83rem;font-weight:600">
+                            Siguiente →
+                        </button>
+                    }
+                    else
+                    {
+                        <button @onclick="CerrarAsync"
+                                style="background:linear-gradient(135deg,#4f46e5,#7c3aed);border:none;color:#fff;border-radius:8px;padding:7px 18px;cursor:pointer;font-size:.83rem;font-weight:700">
+                            ¡Comenzar a usar NEXO!
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private record Paso(string Icono, string Titulo, string Descripcion, string[] Items, string? Href = null);
+
+    private static readonly Paso[] _pasos =
+    [
+        new("🏠", "Dashboard",
+            "La pantalla principal muestra el estado del negocio en tiempo real: ventas del día, stock crítico, órdenes pendientes y métricas clave de todos los módulos.",
+            [
+                "Ventas del día vs mes anterior con variación porcentual",
+                "Alertas de stock bajo y artículos agotados",
+                "Órdenes de producción en progreso",
+                "Comparativo de sedes y canales (NEXO + Visions POS)",
+                "Acceso rápido a las acciones más frecuentes",
+            ], "/"),
+
+        new("🛒", "Comercial",
+            "Gestiona todas las operaciones de compra y venta: facturación a clientes, órdenes de entrada de mercancía, carga de XML y control de gastos operativos.",
+            [
+                "Salidas: facturas a clientes con descuento de inventario automático",
+                "Entradas: órdenes de compra con recepción y actualización de stock",
+                "Carga de XML: importa facturas electrónicas de proveedores",
+                "Despachos: gestión de logística y despacho de pedidos",
+                "Gastos operativos: registro de costos no comerciales",
+                "Devoluciones: registro y restitución de stock",
+            ], "/facturacion"),
+
+        new("👥", "CRM",
+            "Administra la relación con tus clientes desde la primera interacción hasta el cierre. Pipeline visual, campañas, soporte y base de conocimiento integrados.",
+            [
+                "Pipeline Kanban: oportunidades por etapa con valor estimado",
+                "Gestión de clientes con historial de compras y contactos",
+                "Campañas de marketing con seguimiento de resultados",
+                "Combos y ofertas sincronizados con Visions POS",
+                "Tickets de soporte con prioridad y asignación",
+                "Base de conocimiento y formularios personalizados",
+            ], "/crm/pipeline"),
+
+        new("📦", "Catálogo",
+            "Define y organiza todos los artículos, servicios y proveedores del negocio. Los cambios en NEXO se sincronizan automáticamente con Visions POS.",
+            [
+                "Artículos: código, precio, costo, unidad de medida, receta asignada",
+                "Catálogos maestros: marcas, grupos, presentaciones, unidades",
+                "Proveedores: datos de contacto, términos de pago y artículos suministrados",
+                "Precios por lista y por centro de costo",
+                "Sync automático de cambios hacia Visions POS",
+            ], "/catalogo/articulos"),
+
+        new("🏭", "Producción",
+            "Planifica y registra la fabricación de productos terminados. Define recetas (BOM), lanza órdenes de producción y controla el consumo de insumos.",
+            [
+                "Recetas BOM: lista de materiales con cantidades y % de merma",
+                "Órdenes de producción: creación, inicio y cierre con descuento automático de insumos",
+                "Auto-producción: NEXO puede fabricar automáticamente al vender si hay receta activa",
+                "Control de consumos: real vs planificado por orden",
+                "Maquinaria: registro y mantenimiento de equipos",
+            ], "/produccion/ordenes"),
+
+        new("🏗️", "Inventario",
+            "Controla el stock en tiempo real en todas las bodegas y centros de costo. Cada entrada, salida o ajuste queda registrado en el kardex con trazabilidad completa.",
+            [
+                "Stock en tiempo real por artículo, bodega y lote",
+                "Kardex: historial completo de movimientos por artículo",
+                "Ajustes de inventario con justificación y aprobación",
+                "Bajas de inventario FIFO con razón de baja",
+                "Traspasos entre bodegas o centros de costo",
+                "Análisis de mermas por período",
+            ], "/inventario/stock"),
+
+        new("📅", "Planificación",
+            "Establece metas de ventas y producción, proyecta la demanda futura y organiza el equipo con un calendario compartido y gestión de proyectos.",
+            [
+                "Metas de ventas por período y centro de costo",
+                "Proyección de demanda basada en historial",
+                "Calendario de equipo con eventos y recordatorios",
+                "Gestión de proyectos con tareas y responsables",
+            ], "/planificacion"),
+
+        new("👤", "Recursos Humanos",
+            "Administra el personal de la empresa: datos de empleados, estructura organizacional, gestión del tiempo y compensaciones.",
+            [
+                "Empleados: ficha completa, documento, cargo, contrato",
+                "Estructura organizacional por departamento y cargo",
+                "Gestión de tiempo: horarios, turnos y cuadre de horas",
+                "Compensación: salarios base, bonificaciones y deducciones (no incluye nómina electrónica)",
+                "Vacaciones y novedades de personal",
+            ], "/rrhh/empleados"),
+
+        new("📊", "Reportes",
+            "Exporta datos del negocio a Excel con un solo clic. Los reportes combinan información de NEXO y Visions POS automáticamente. Funciona con o sin Visions.",
+            [
+                "Ventas por período, artículo y cliente (NEXO + Visions)",
+                "Inventario: stock actual, rotación, artículos parados, kardex",
+                "Clientes: base, nuevos, tickets, embudo CRM, NPS",
+                "Comparativo de sedes: ventas, entradas y stock por CC",
+                "Exportación a Excel con formato y colores automáticos",
+            ], "/reportes"),
+
+        new("⚙️", "Configuración y Admin",
+            "Configura la empresa, gestiona usuarios y roles, personaliza módulos visibles y revisa el registro de auditoría de todas las acciones del sistema.",
+            [
+                "Usuarios del sistema con roles y permisos por módulo",
+                "Roles: define qué módulos y acciones puede ver cada rol",
+                "Configuración de empresa: logo, nombre, integración Visions",
+                "Audit log: registro completo de quién hizo qué y cuándo",
+                "Settings personales: tema oscuro, módulos favoritos, orden del menú",
+            ], "/settings"),
+    ];
+
+    private bool _visible;
+    private int  _paso;
+    private bool _inicializado;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _inicializado || !Auth.EstaLogueado) return;
+        _inicializado = true;
+        try
+        {
+            var key    = $"nexo_onboarding_v1_{Auth.UsuarioId}";
+            var result = await LocalStorage.GetAsync<bool>(key);
+            if (!result.Success || !result.Value)
+            {
+                _visible = true;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch { }
+    }
+
+    private async Task CerrarAsync()
+    {
+        _visible = false;
+        try { await LocalStorage.SetAsync($"nexo_onboarding_v1_{Auth.UsuarioId}", true); }
+        catch { }
+    }
+
+    private async Task IrA(string href)
+    {
+        await CerrarAsync();
+        Nav.NavigateTo(href);
+    }
+}

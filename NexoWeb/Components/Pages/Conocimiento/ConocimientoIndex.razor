@@ -18,7 +18,7 @@
 </div>
 <InfoAyuda Texto="Artículos internos de soporte: procedimientos, FAQs y guías que los agentes pueden consultar y adjuntar a tickets." />
 
-<MudGrid Class="mb-4" Spacing="2">
+<MudGrid Class="mb-3" Spacing="2">
     <MudItem xs="12" sm="5">
         <MudTextField T="string" @bind-Value="_busqueda" Label="Buscar artículos"
                       Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
@@ -32,13 +32,39 @@
                    Label="Categoría"
                    Items="@(_categorias.Select(cat => new AppSelectItem<string>(cat, cat)))" />
     </MudItem>
-    <MudItem xs="12" sm="3" Class="d-flex align-center">
+    <MudItem xs="12" sm="3" Class="d-flex align-center gap-2">
         <MudButton Variant="Variant.Filled" Color="Color.Success"
                    StartIcon="@Icons.Material.Filled.Add" OnClick="NuevoArticulo" FullWidth="true">
             Nuevo artículo
         </MudButton>
+        <MudIconButton Icon="@Icons.Material.Filled.Folder" Title="Gestionar grupos"
+                       Variant="Variant.Outlined" Color="Color.Default"
+                       OnClick="AbrirGestorGrupos" />
     </MudItem>
 </MudGrid>
+
+@if (_grupos.Count > 0)
+{
+    <div class="d-flex flex-wrap gap-2 mb-4">
+        <MudChip T="string" Color="@(_grupoFiltro is null ? Color.Primary : Color.Default)"
+                 Variant="@(_grupoFiltro is null ? Variant.Filled : Variant.Outlined)"
+                 OnClick="@(async () => { _grupoFiltro = null; await Cargar(); })"
+                 Size="Size.Small">
+            Todos
+        </MudChip>
+        @foreach (var g in _grupos)
+        {
+            var grupo = g;
+            <MudChip T="string"
+                     Color="@(_grupoFiltro == grupo.GrupoID ? Color.Primary : Color.Default)"
+                     Variant="@(_grupoFiltro == grupo.GrupoID ? Variant.Filled : Variant.Outlined)"
+                     OnClick="@(async () => { _grupoFiltro = grupo.GrupoID; await Cargar(); })"
+                     Size="Size.Small">
+                @grupo.Nombre
+            </MudChip>
+        }
+    </div>
+}
 
 @if (_cargando)
 {
@@ -58,9 +84,17 @@ else
                           Style="border:1px solid var(--mud-palette-lines-default);border-radius:12px;cursor:pointer;height:100%"
                           @onclick="@(() => AbrirArticulo(art.ArticuloID))">
                     <div class="d-flex justify-space-between align-start mb-2">
-                        <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">
-                            @art.Categoria
-                        </MudChip>
+                        <div class="d-flex gap-1 flex-wrap">
+                            @if (!string.IsNullOrWhiteSpace(art.GrupoNombre))
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="Variant.Filled">
+                                    @art.GrupoNombre
+                                </MudChip>
+                            }
+                            <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">
+                                @art.Categoria
+                            </MudChip>
+                        </div>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
                             @art.Vistas 👁 · @art.FechaActualizacion.ToString("dd/MM/yy")
                         </MudText>
@@ -68,6 +102,22 @@ else
                     <MudText Typo="Typo.subtitle1" Class="font-weight-bold mb-1" Style="line-height:1.3">
                         @art.Titulo
                     </MudText>
+                    @{ var excerpt = Excerpt(art.Contenido); var imgUrl = PrimerImagen(art.Contenido); }
+                    @if (!string.IsNullOrWhiteSpace(excerpt) || imgUrl is not null)
+                    {
+                        <div class="d-flex gap-2 align-start mb-1">
+                            @if (imgUrl is not null)
+                            {
+                                <img src="/@imgUrl" alt=""
+                                     style="width:52px;height:52px;object-fit:cover;border-radius:6px;flex-shrink:0;border:1px solid var(--mud-palette-lines-default)" />
+                            }
+                            @if (!string.IsNullOrWhiteSpace(excerpt))
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary"
+                                         Style="line-height:1.4;overflow:hidden">@excerpt</MudText>
+                            }
+                        </div>
+                    }
                     @if (!string.IsNullOrWhiteSpace(art.Tags))
                     {
                         <MudText Typo="Typo.caption" Color="Color.Secondary">🏷 @art.Tags</MudText>
@@ -89,17 +139,41 @@ else
 @code {
     private List<ArticuloResumenItem> _articulos = [];
     private List<string> _categorias = [];
+    private List<GrupoItem> _grupos = [];
     private string? _busqueda;
     private string? _categoriaFiltro;
+    private int? _grupoFiltro;
     private bool _cargando = true;
+
+    private record GrupoItem(int GrupoID, string Nombre, string? Descripcion, int Orden, bool Activo);
 
     private record ArticuloResumenItem(
         int ArticuloID, string Titulo, string Categoria, string? Tags,
-        string? AutorNombre, DateTime FechaActualizacion, bool Activo, int Vistas);
+        int? GrupoID, string? GrupoNombre,
+        string? AutorNombre, DateTime FechaActualizacion, bool Activo, int Vistas,
+        string? Contenido);
+
+    private static readonly System.Text.RegularExpressions.Regex _imgMd =
+        new(@"!\[[^\]]*\]\(([^)]+)\)", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static string? PrimerImagen(string? contenido)
+    {
+        if (string.IsNullOrWhiteSpace(contenido)) return null;
+        var m = _imgMd.Match(contenido);
+        return m.Success ? m.Groups[1].Value : null;
+    }
+
+    private static string Excerpt(string? contenido, int max = 110)
+    {
+        if (string.IsNullOrWhiteSpace(contenido)) return string.Empty;
+        var texto = _imgMd.Replace(contenido, "").Trim();
+        return texto.Length <= max ? texto : texto[..max].TrimEnd() + "…";
+    }
 
     protected override async Task OnInitializedAsync()
     {
         _categorias = (await Api.GetAsync<List<string>>("api/conocimiento/categorias") ?? []);
+        _grupos     = (await Api.GetAsync<List<GrupoItem>>("api/conocimiento/grupos") ?? []);
         await Cargar();
     }
 
@@ -109,9 +183,19 @@ else
         var qs = new List<string>();
         if (!string.IsNullOrWhiteSpace(_categoriaFiltro)) qs.Add($"categoria={Uri.EscapeDataString(_categoriaFiltro)}");
         if (!string.IsNullOrWhiteSpace(_busqueda))        qs.Add($"q={Uri.EscapeDataString(_busqueda)}");
+        if (_grupoFiltro.HasValue)                        qs.Add($"grupoId={_grupoFiltro.Value}");
         var url = "api/conocimiento" + (qs.Count > 0 ? "?" + string.Join("&", qs) : "");
         _articulos = (await Api.GetAsync<List<ArticuloResumenItem>>(url) ?? []);
         _cargando = false;
+    }
+
+    private async Task AbrirGestorGrupos()
+    {
+        var dlg = await DialogService.ShowAsync<GestionarGruposDialog>(
+            "", new DialogParameters(), new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        await dlg.Result;
+        _grupos = (await Api.GetAsync<List<GrupoItem>>("api/conocimiento/grupos") ?? []);
+        await Cargar();
     }
 
     private void AbrirArticulo(int id) => Nav.NavigateTo($"/conocimiento/{id}");

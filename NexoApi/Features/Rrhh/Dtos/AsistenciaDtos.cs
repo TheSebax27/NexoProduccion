@@ -53,5 +53,6 @@ public record RegistroAsistenciaItem(
     int RegistroID, int EmpleadoID, string Empleado, DateTime Fecha,
     DateTime? HoraEntrada, string? MetodoEntrada, string? EntradaRegistradaPor, string? EntradaNota,
     DateTime? HoraSalida, string? MetodoSalida, string? SalidaRegistradaPor, string? SalidaNota,
-    int? MinutosTardanza, double? HorasEfectivas
+    int? MinutosTardanza, double? HorasEfectivas,
+    DateTime? HoraEntrada2, DateTime? HoraSalida2
 );

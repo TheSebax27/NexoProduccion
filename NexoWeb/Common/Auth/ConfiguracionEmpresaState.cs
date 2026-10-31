@@ -27,6 +27,9 @@ public class ConfiguracionEmpresaState
     public string ModoNroDoc { get; private set; } = "Manual";
     public long UltimoNroDocSecuencial { get; private set; } = 0;
     public bool VentaDesdeReceta { get; private set; } = false;
+    public bool SistemaMedidas { get; private set; } = false;
+    public bool VenderSinStock { get; private set; } = false;
+    public bool PreciosPorSede { get; private set; } = false;
 
     // Null si no hay logo propio -- el sidebar usa la imagen por defecto (LogoV.png) en ese caso.
     public string? LogoDataUri => LogoBase64 is null ? null : $"data:{LogoContentType};base64,{LogoBase64}";
@@ -60,6 +63,9 @@ public class ConfiguracionEmpresaState
                 ModoNroDoc = respuesta.ModoNroDoc;
                 UltimoNroDocSecuencial = respuesta.UltimoNroDocSecuencial;
                 VentaDesdeReceta = respuesta.VentaDesdeReceta;
+                SistemaMedidas = respuesta.SistemaMedidas;
+                VenderSinStock = respuesta.VenderSinStock;
+                PreciosPorSede = respuesta.PreciosPorSede;
                 _cargado = true;
             }
         }
@@ -130,6 +136,33 @@ public class ConfiguracionEmpresaState
             "api/configuracion/empresa/venta-receta",
             new ActualizarVentaDesdeRecetaRequest(ventaDesdeReceta));
         VentaDesdeReceta = ventaDesdeReceta;
+        OnCambio?.Invoke();
+    }
+
+    public async Task ActualizarSistemaMedidasAsync(bool sistemaMedidas)
+    {
+        await _apiClient.PutAsync(
+            "api/configuracion/empresa/sistema-medidas",
+            new ActualizarSistemaMedidasRequest(sistemaMedidas));
+        SistemaMedidas = sistemaMedidas;
+        OnCambio?.Invoke();
+    }
+
+    public async Task ActualizarVenderSinStockAsync(bool venderSinStock)
+    {
+        await _apiClient.PutAsync(
+            "api/configuracion/empresa/vender-sin-stock",
+            new ActualizarVenderSinStockRequest(venderSinStock));
+        VenderSinStock = venderSinStock;
+        OnCambio?.Invoke();
+    }
+
+    public async Task ActualizarPreciosPorSedeAsync(bool preciosPorSede)
+    {
+        await _apiClient.PutAsync(
+            "api/configuracion/empresa/precios-por-sede",
+            new ActualizarPreciosPorSedeRequest(preciosPorSede));
+        PreciosPorSede = preciosPorSede;
         OnCambio?.Invoke();
     }
 }

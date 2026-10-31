@@ -79,7 +79,8 @@ public record KardexMovimientoItem(
     decimal ValorMovimiento,
     string? ObservacionDetallada,
     string? NumeroLote,
-    DateTime? FechaVencimiento
+    DateTime? FechaVencimiento,
+    decimal? PrecioVentaUnitario
 )
 {
     public bool EsEntrada => Cantidad >= 0;

@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using NexoApi.Features.Configuracion;
 using NexoApi.Features.Reportes.Dtos;
 
 namespace NexoApi.Features.Reportes;
@@ -10,14 +9,8 @@ namespace NexoApi.Features.Reportes;
 [Authorize]
 public class ReportesController : ControllerBase
 {
-    private readonly IReportesService       _svc;
-    private readonly IConfiguracionService  _config;
-
-    public ReportesController(IReportesService svc, IConfiguracionService config)
-    {
-        _svc    = svc;
-        _config = config;
-    }
+    private readonly IReportesService _svc;
+    public ReportesController(IReportesService svc) => _svc = svc;
 
     [HttpGet]
     public IActionResult ListarTipos() => Ok(_svc.ListarReportes());
@@ -42,9 +35,20 @@ public class ReportesController : ControllerBase
     [HttpPost("exportar-pdf")]
     public async Task<IActionResult> ExportarPdf([FromBody] ReporteRequest req)
     {
-        var cfg      = await _config.ObtenerEmpresaAsync();
-        var bytes    = await _svc.ExportarPdfAsync(req, cfg.NombreEmpresa);
+        var bytes    = await _svc.ExportarPdfAsync(req);
         var filename = $"reporte_{req.Tipo}_{DateTime.Today:yyyy-MM-dd}.pdf";
         return File(bytes, "application/pdf", filename);
+    }
+
+    [HttpGet("comparativo-sedes")]
+    public async Task<IActionResult> ComparativoSedes(
+        [FromQuery] DateTime? desde,
+        [FromQuery] DateTime? hasta)
+    {
+        var hoy   = DateTime.Today;
+        var d     = desde ?? new DateTime(hoy.Year, hoy.Month, 1);
+        var h     = hasta ?? hoy;
+        var items = await _svc.ComparativoSedesAsync(d, h);
+        return Ok(items);
     }
 }

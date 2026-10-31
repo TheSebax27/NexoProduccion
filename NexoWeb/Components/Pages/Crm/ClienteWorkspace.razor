@@ -67,7 +67,7 @@ else
         }
         @if (_prediccion?.ProximaCompraEsperada is not null)
         {
-            var diasRestantes = (int)(_prediccion.ProximaCompraEsperada.Value.Date - DateTime.Today).TotalDays;
+            var diasRestantes = (int)(_prediccion.ProximaCompraEsperada.Value.Date - NexoWeb.Common.ColombiaClock.Today).TotalDays;
             var colorPred = diasRestantes < 0 ? Color.Error : diasRestantes <= 5 ? Color.Warning : Color.Primary;
             var labelDias = diasRestantes > 0 ? $"+{diasRestantes}d" : diasRestantes < 0 ? $"{diasRestantes}d" : "hoy";
             <MudChip T="string" Size="Size.Small" Color="@colorPred" Icon="@Icons.Material.Filled.CalendarToday">
@@ -75,6 +75,34 @@ else
             </MudChip>
         }
     </MudPaper>
+
+    @* ── Banner dual-rol ──────────────────────────────────────────────── *@
+    @if (_dualRol is not null)
+    {
+        @if (_dualRol.EsProveedor && _dualRol.ProveedorID is not null)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3"
+                      Icon="@Icons.Material.Filled.SyncAlt">
+                Este cliente también está registrado como
+                <strong>Proveedor</strong>.
+                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                           OnClick="@(() => Navigation.NavigateTo($"/catalogo/proveedores/{_dualRol.ProveedorID}"))">
+                    Ver workspace de proveedor →
+                </MudButton>
+            </MudAlert>
+        }
+        else if (!_dualRol.EsProveedor && _cliente?.NIT is not null)
+        {
+            <MudAlert Severity="Severity.Normal" Dense="true" Class="mb-3"
+                      Icon="@Icons.Material.Filled.Store">
+                Este cliente no está registrado como proveedor.
+                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                           OnClick="RegistrarComoProveedorAsync" Disabled="_procesandoDualRol">
+                    @(_procesandoDualRol ? "Procesando..." : "Registrar como Proveedor")
+                </MudButton>
+            </MudAlert>
+        }
+    }
 
     <MudPaper Class="pa-0">
         <MudTabs Class="nexo-bi-tabs">
@@ -153,37 +181,6 @@ else
                         </div>
                     }
                 }
-                @if (_notasLead.Count > 0)
-                {
-                    <MudDivider Class="my-3" />
-                    <MudText Typo="Typo.caption" Class="mb-2" Style="opacity:.55;text-transform:uppercase;letter-spacing:.05em;font-size:0.7rem">
-                        Historial del lead original
-                    </MudText>
-                    @foreach (var nota in _notasLead)
-                    {
-                        var (hex, label) = nota.Tipo switch
-                        {
-                            "AVANCE_ETAPA" => ("var(--mud-palette-primary)", "↑ Avance"),
-                            "CONVERSION"   => ("#66BB6A", "✓ Conversión"),
-                            _              => ("var(--mud-palette-text-secondary)", "Nota")
-                        };
-                        <div style="border-left:3px solid @hex;padding:0.5rem 0.75rem;background:var(--mud-palette-background-grey);border-radius:0 6px 6px 0;margin-bottom:0.5rem">
-                            <div class="d-flex align-center flex-wrap mb-1" style="gap:0.4rem">
-                                <span style="font-size:0.67rem;font-weight:700;color:@hex;text-transform:uppercase;letter-spacing:.04em">@label</span>
-                                @if (!string.IsNullOrEmpty(nota.EtapaOrigen) && !string.IsNullOrEmpty(nota.EtapaDestino))
-                                {
-                                    <span style="font-size:0.67rem;opacity:.5">@nota.EtapaOrigen → @nota.EtapaDestino</span>
-                                }
-                                <span style="font-size:0.67rem;opacity:.45;margin-left:auto">@nota.Fecha.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
-                                @if (!string.IsNullOrEmpty(nota.Usuario))
-                                {
-                                    <span style="font-size:0.67rem;opacity:.45">· @nota.Usuario</span>
-                                }
-                            </div>
-                            <MudText Typo="Typo.body2">@nota.Texto</MudText>
-                        </div>
-                    }
-                }
             </MudTabPanel>
 
             <MudTabPanel Text="Historial">
@@ -249,6 +246,49 @@ else
                             </MudTd>
                         </RowTemplate>
                     </MudTable>
+                }
+            </MudTabPanel>
+
+            <!-- ══ NOTAS ══ -->
+            <MudTabPanel Text="Notas" Icon="@Icons.Material.Outlined.Notes">
+                <div class="d-flex align-end mb-4" style="gap:0.5rem">
+                    <MudTextField @bind-Value="_nuevaNota" Label="Agregar nota..."
+                                  Variant="Variant.Outlined" Lines="2" Style="flex:1"
+                                  Placeholder="Observaciones, contexto, seguimiento..." />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                               Style="padding:8px 14px;min-width:80px"
+                               Disabled="@(string.IsNullOrWhiteSpace(_nuevaNota) || _guardandoNota)"
+                               StartIcon="@Icons.Material.Filled.Add"
+                               OnClick="AgregarNotaClienteAsync">Agregar</MudButton>
+                </div>
+                @if (_cargandoNotas)
+                {
+                    <MudProgressCircular Indeterminate="true" Size="Size.Small" />
+                }
+                else if (_notasCliente.Count == 0)
+                {
+                    <MudText Style="opacity:.55;font-size:0.85rem">Sin notas registradas.</MudText>
+                }
+                else
+                {
+                    <div style="display:flex;flex-direction:column;gap:0.6rem">
+                        @foreach (var nota in _notasCliente)
+                        {
+                            var badgeColor = nota.Tipo == "LEAD" ? "var(--mud-palette-primary)" : "var(--mud-palette-text-secondary)";
+                            var badgeText  = nota.Tipo == "LEAD" ? "Desde Lead" : "Nota";
+                            <div style="border-left:3px solid @badgeColor;padding:0.6rem 0.875rem;background:var(--mud-palette-background-grey);border-radius:0 8px 8px 0">
+                                <div class="d-flex align-center flex-wrap mb-1" style="gap:0.4rem">
+                                    <span style="font-size:0.68rem;font-weight:700;color:@badgeColor;text-transform:uppercase;letter-spacing:.04em">@badgeText</span>
+                                    <span style="font-size:0.68rem;opacity:.5;margin-left:auto">@nota.Fecha.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
+                                    @if (!string.IsNullOrEmpty(nota.Usuario))
+                                    {
+                                        <span style="font-size:0.68rem;opacity:.5">· @nota.Usuario</span>
+                                    }
+                                </div>
+                                <div style="font-size:0.85rem;white-space:pre-wrap">@nota.Texto</div>
+                            </div>
+                        }
+                    </div>
                 }
             </MudTabPanel>
 
@@ -346,6 +386,12 @@ else
     private string _notasInteraccion = string.Empty;
     private DateTime? _proximoContactoInteraccion;
 
+    // Notas
+    private List<NotaClienteItem> _notasCliente = new();
+    private bool _cargandoNotas;
+    private string _nuevaNota = "";
+    private bool _guardandoNota;
+
     // Tickets
     private List<TicketItem> _tickets = new();
     private async Task CargarTicketsAsync() =>
@@ -400,6 +446,8 @@ else
                 await CargarDocumentosAsync();
                 await CargarTicketsAsync();
                 await CargarSegmentoYCreditoAsync();
+                await CargarDualRolAsync();
+                await CargarNotasClienteAsync();
             }
         }
         catch (HttpRequestException ex)
@@ -415,12 +463,31 @@ else
     private async Task CargarContactosAsync() =>
         _contactos = await ApiClient.GetAsync<List<ContactoItem>>($"api/crm/clientes/{_cliente!.ClienteID}/contactos") ?? new();
 
-    private List<NotaLeadItem> _notasLead = new();
-
     private async Task CargarInteraccionesAsync()
     {
         _interacciones = await ApiClient.GetAsync<List<InteraccionItem>>($"api/crm/clientes/{_cliente!.ClienteID}/interacciones") ?? new();
-        _notasLead = await ApiClient.GetAsync<List<NotaLeadItem>>($"api/crm/clientes/{_cliente!.ClienteID}/notas-lead") ?? new();
+    }
+
+    private async Task CargarNotasClienteAsync()
+    {
+        _cargandoNotas = true;
+        try { _notasCliente = await ApiClient.GetAsync<List<NotaClienteItem>>($"api/crm/clientes/{_cliente!.ClienteID}/notas") ?? new(); }
+        finally { _cargandoNotas = false; }
+    }
+
+    private async Task AgregarNotaClienteAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_nuevaNota)) return;
+        _guardandoNota = true;
+        try
+        {
+            var request = new CrearNotaClienteRequest(_nuevaNota.Trim());
+            await ApiClient.PostAsync<CrearNotaClienteRequest, object?>($"api/crm/clientes/{_cliente!.ClienteID}/notas", request);
+            _nuevaNota = "";
+            await CargarNotasClienteAsync();
+        }
+        catch (HttpRequestException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _guardandoNota = false; }
     }
 
     private async Task CargarHistorialAsync() =>
@@ -579,6 +646,35 @@ else
         {
             Snackbar.Add(ex.Message, Severity.Error);
         }
+    }
+
+    // ── Dual-rol ─────────────────────────────────────────────────────────
+    private DualRolInfo? _dualRol;
+    private bool _procesandoDualRol;
+
+    private async Task CargarDualRolAsync()
+    {
+        if (_cliente?.NIT is null) return;
+        try
+        {
+            _dualRol = await ApiClient.GetAsync<DualRolInfo>(
+                $"api/catalogo/verificar-dual-rol?nit={Uri.EscapeDataString(_cliente.NIT)}");
+        }
+        catch { }
+    }
+
+    private async Task RegistrarComoProveedorAsync()
+    {
+        if (_cliente is null) return;
+        _procesandoDualRol = true;
+        try
+        {
+            await ApiClient.PostAsync<object?, object?>($"api/catalogo/proveedores/desde-cliente/{_cliente.ClienteID}", null);
+            Snackbar.Add("Cliente registrado como proveedor correctamente.", Severity.Success);
+            await CargarDualRolAsync();
+        }
+        catch (HttpRequestException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _procesandoDualRol = false; }
     }
 
     // ── Segmento y crédito ────────────────────────────────────────────────

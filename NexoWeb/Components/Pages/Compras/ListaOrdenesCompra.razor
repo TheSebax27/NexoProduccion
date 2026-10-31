@@ -4,6 +4,7 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject NexoWeb.Common.Auth.PreferenciasState Preferencias
+@inject IJSRuntime JS
 @using NexoWeb.Common.Dtos
 
 <PageTitle>Entradas - NEXO</PageTitle>
@@ -16,7 +17,7 @@
             <h1 class="nexo-page-hero__title">Entradas</h1>
         </div>
     </div>
-    <div class="d-flex align-center" style="gap:8px">
+    <div class="d-flex align-center flex-wrap" style="gap:8px">
         <VistaToggle OnCambio="StateHasChanged" />
         <MudButton Variant="Variant.Outlined" Color="Color.Warning"
                    StartIcon="@Icons.Material.Filled.AutoAwesome" OnClick="AbrirOCSugeridaAsync"
@@ -64,7 +65,15 @@
                     <MudTd DataLabel="Emisión">@context.FechaEmision.ToString("dd/MM/yyyy")</MudTd>
                     <MudTd DataLabel="Total" Style="text-align:right">@context.Total.ToString("C0")</MudTd>
                     <MudTd DataLabel="Detalle">
-                        <MudButton Size="Size.Small" OnClick="@(() => VerDetalleAsync(context.OrdenCompraID))">Ver</MudButton>
+                        <div class="d-flex" style="gap:4px">
+                            <MudButton Size="Size.Small" OnClick="@(() => VerDetalleAsync(context.OrdenCompraID))">Ver</MudButton>
+                            <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf" Color="Color.Default"
+                                           Size="Size.Small" Title="Descargar PDF"
+                                           OnClick="@(() => DescargarPdfOCAsync(context.OrdenCompraID))" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Print" Color="Color.Default"
+                                           Size="Size.Small" Title="Imprimir"
+                                           OnClick="@(() => ImprimirOCAsync(context.OrdenCompraID))" />
+                        </div>
                     </MudTd>
                 </RowTemplate>
             </MudTable>
@@ -73,7 +82,7 @@
         { <MudAlert Severity="Severity.Success" Class="mt-2">No hay pedidos pendientes de recibir.</MudAlert> }
         else if (_pendientes.Any())
         {
-            <MudTable Items="_pendientes" Hover="true" Dense="true" Striped="true" Class="mt-2">
+            <MudTable Items="_pendientesPagina" Hover="true" Dense="true" Striped="true" Class="mt-2">
                 <HeaderContent>
                     <MudTh>Código</MudTh>
                     <MudTh>Proveedor</MudTh>
@@ -95,6 +104,12 @@
                             <MudButton Size="Size.Small" OnClick="@(() => VerDetalleAsync(context.OrdenCompraID))">
                                 Ver / Recibir
                             </MudButton>
+                            <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf" Color="Color.Default"
+                                           Size="Size.Small" Title="Descargar PDF"
+                                           OnClick="@(() => DescargarPdfOCAsync(context.OrdenCompraID))" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Print" Color="Color.Default"
+                                           Size="Size.Small" Title="Imprimir"
+                                           OnClick="@(() => ImprimirOCAsync(context.OrdenCompraID))" />
                             @if (!context.ExportadoVisions)
                             {
                                 <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.DeleteOutline"
@@ -105,6 +120,18 @@
                     </MudTd>
                 </RowTemplate>
             </MudTable>
+            @if (_pendTotalPaginas > 1)
+            {
+                <div class="d-flex align-center justify-end gap-2 mt-2">
+                    <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" Size="Size.Small"
+                                   Disabled="@(_pendPagina <= 1)"
+                                   OnClick="@(() => { _pendPagina--; StateHasChanged(); })" />
+                    <MudText Typo="Typo.body2">@_pendPagina / @_pendTotalPaginas</MudText>
+                    <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
+                                   Disabled="@(_pendPagina >= _pendTotalPaginas)"
+                                   OnClick="@(() => { _pendPagina++; StateHasChanged(); })" />
+                </div>
+            }
         }
     </MudTabPanel>
 
@@ -117,23 +144,25 @@
             @* Filtros *@
             <div class="d-flex flex-wrap gap-2 mt-2 mb-3">
                 <AppSelect TValue="int?" Value="_cmpFiltroArticulo"
-                           ValueChanged="@((int? v) => { _cmpFiltroArticulo = v; StateHasChanged(); })"
+                           ValueChanged="@((int? v) => { _cmpFiltroArticulo = v; _cmpPagina = 1; StateHasChanged(); })"
                            Label="Filtrar por artículo" Style="width:100%"
                            Items="@(_cmpArticulos.Select(art => new AppSelectItem<int?>(art.Value, (int?)art.Key)))" />
                 <AppSelect TValue="int?" Value="_cmpFiltroProveedor"
-                           ValueChanged="@((int? v) => { _cmpFiltroProveedor = v; StateHasChanged(); })"
+                           ValueChanged="@((int? v) => { _cmpFiltroProveedor = v; _cmpPagina = 1; StateHasChanged(); })"
                            Label="Filtrar por proveedor" Style="width:100%"
                            Items="@(_cmpProveedores.Select(prov => new AppSelectItem<int?>(prov.Value, (int?)prov.Key)))" />
             </div>
+            <MudText Typo="Typo.body2" Class="mb-2">
+                @_cmpGruposFiltrados.Count artículo(s) · página @_cmpPagina de @_cmpTotalPaginas
+            </MudText>
 
-            @if (!_cmpDatos.Any())
+            @if (!_cmpGruposFiltrados.Any())
             {
                 <MudAlert Severity="Severity.Info">Sin datos de compra para comparar con los filtros actuales.</MudAlert>
             }
             else
             {
-                @* Agrupamos por artículo para mostrar comparación entre proveedores *@
-                @foreach (var grupo in _cmpDatos.GroupBy(r => r.ArticuloID))
+                @foreach (var grupo in _cmpGruposPagina)
                 {
                     var filas = grupo.ToList();
                     var precioMenor = filas.Min(f => f.PrecioPromedio);
@@ -187,83 +216,196 @@
                         </MudTable>
                     </MudPaper>
                 }
+                @if (_cmpTotalPaginas > 1)
+                {
+                    <div class="d-flex align-center justify-end gap-2 mt-2">
+                        <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" Size="Size.Small"
+                                       Disabled="@(_cmpPagina <= 1)"
+                                       OnClick="@(() => { _cmpPagina--; StateHasChanged(); })" />
+                        <MudText Typo="Typo.body2">@_cmpPagina / @_cmpTotalPaginas</MudText>
+                        <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
+                                       Disabled="@(_cmpPagina >= _cmpTotalPaginas)"
+                                       OnClick="@(() => { _cmpPagina++; StateHasChanged(); })" />
+                    </div>
+                }
             }
         }
     </MudTabPanel>
 
-    @* ════ Tab 3: Historial ════ *@
-    <MudTabPanel Text="Historial" Icon="@Icons.Material.Filled.History">
-        @if (_cargando)
+    @* ════ Tab 3: Entradas de Visions ════ *@
+    <MudTabPanel Text="Entradas Visions" Icon="@Icons.Material.Filled.MoveToInbox">
+        @if (_visionsEntradasCargando)
         { <MudProgressLinear Indeterminate="true" Class="mt-2" /> }
-        else if (_ordenes.Count == 0)
-        { <MudAlert Severity="Severity.Info" Class="mt-2">No hay pedidos registrados.</MudAlert> }
-        else if (Preferencias.VistaListado == "tarjetas")
-        {
-            <div class="nexo-card-grid mt-2">
-                @foreach (var orden in _ordenes)
-                {
-                    <div class="nexo-item-card">
-                        <div class="d-flex align-center justify-space-between">
-                            <div class="nexo-item-card__title">@orden.Codigo</div>
-                            <MudChip T="string" Color="@(orden.EstadoOC == "RECIBIDA" ? Color.Success : Color.Warning)" Size="Size.Small">
-                                @orden.EstadoOC
-                            </MudChip>
-                        </div>
-                        <div class="nexo-item-card__sub">@orden.Proveedor</div>
-                        <div class="nexo-item-card__row"><span>Emisión</span><strong>@orden.FechaEmision.ToString("dd/MM/yyyy")</strong></div>
-                        <div class="nexo-item-card__row"><span>Recibido</span><strong>@(orden.FechaRecepcion?.ToString("dd/MM/yyyy") ?? "-")</strong></div>
-                        <div class="nexo-item-card__row"><span>Total</span><strong>@orden.Total.ToString("C0")</strong></div>
-                        <div class="nexo-item-card__actions">
-                            <MudButton Size="Size.Small" OnClick="@(() => VerDetalleAsync(orden.OrdenCompraID))">Ver / Recibir</MudButton>
-                            @if (orden.EstadoOC != "RECIBIDA")
-                            {
-                                <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.DeleteOutline"
-                                               Color="Color.Error" Title="Eliminar pedido"
-                                               OnClick="@(() => EliminarOrdenAsync(orden))" />
-                            }
-                        </div>
-                    </div>
-                }
-            </div>
-        }
         else
         {
-            <MudTable Items="_ordenes" Hover="true" Dense="true" Striped="true" Class="mt-2">
+        <div class="d-flex align-center justify-space-between mt-2 mb-1">
+            <MudText Typo="Typo.body2">@_evTotal documento(s) · página @_evPagina de @_evTotalPaginas</MudText>
+            <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh"
+                       OnClick="RefrescarEntradasVisionsAsync">Actualizar</MudButton>
+        </div>
+        }
+        @if (!_visionsEntradasCargando && _visionsEntradas.Count == 0 && _visionsEntradasCargadas)
+        { <MudAlert Severity="Severity.Info" Class="mt-1">No hay entradas directas de Visions registradas aún.</MudAlert> }
+        else if (!_visionsEntradasCargando && _visionsEntradas.Count > 0)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                Estas entradas fueron generadas directamente desde Visions (no por pedido NEXO). El inventario ya fue actualizado en el momento de la sincronización.
+            </MudAlert>
+            <MudTable Items="_visionsEntradas" Hover="true" Dense="true" Striped="true" Class="mt-2">
                 <HeaderContent>
-                    <MudTh>Código</MudTh>
-                    <MudTh>Proveedor</MudTh>
-                    <MudTh>Estado</MudTh>
-                    <MudTh>Emisión</MudTh>
-                    <MudTh>Recepción</MudTh>
-                    <MudTh Style="text-align:right">Total</MudTh>
-                    <MudTh>Detalle</MudTh>
+                    <MudTh>Tipo/Número</MudTh>
+                    <MudTh>Proveedor (NIT)</MudTh>
+                    <MudTh>Fecha Documento</MudTh>
+                    <MudTh>Fecha Procesado</MudTh>
+                    <MudTh Style="text-align:right">Total Costo</MudTh>
+                    <MudTh>Acciones</MudTh>
                 </HeaderContent>
                 <RowTemplate>
-                    <MudTd DataLabel="Código">@context.Codigo</MudTd>
-                    <MudTd DataLabel="Proveedor">@context.Proveedor</MudTd>
-                    <MudTd DataLabel="Estado">
-                        <MudChip T="string" Color="@(context.EstadoOC == "RECIBIDA" ? Color.Success : Color.Warning)" Size="Size.Small">
-                            @context.EstadoOC
-                        </MudChip>
+                    <MudTd DataLabel="Tipo/Número">
+                        <MudChip T="string" Size="Size.Small" Color="Color.Primary" Style="pointer-events:none">@context.TipDoc</MudChip>
+                        @context.NroDoc
                     </MudTd>
-                    <MudTd DataLabel="Emisión">@context.FechaEmision.ToString("dd/MM/yyyy")</MudTd>
-                    <MudTd DataLabel="Recepción">@(context.FechaRecepcion?.ToString("dd/MM/yyyy") ?? "-")</MudTd>
-                    <MudTd DataLabel="Total" Style="text-align:right">@context.Total.ToString("C0")</MudTd>
-                    <MudTd DataLabel="Detalle">
+                    <MudTd DataLabel="Proveedor (NIT)">@(string.IsNullOrWhiteSpace(context.NitProveedor) ? "-" : context.NitProveedor)</MudTd>
+                    <MudTd DataLabel="Fecha Documento">@context.FechaDocumento.ToString("dd/MM/yyyy")</MudTd>
+                    <MudTd DataLabel="Fecha Procesado">@(context.FechaProcesado?.ToString("dd/MM/yyyy HH:mm") ?? "-")</MudTd>
+                    <MudTd DataLabel="Total Costo" Style="text-align:right">@context.Total.ToString("C0")</MudTd>
+                    <MudTd DataLabel="Acciones">
                         <div class="d-flex" style="gap:4px">
-                            <MudButton Size="Size.Small" OnClick="@(() => VerDetalleAsync(context.OrdenCompraID))">
-                                Ver / Recibir
+                            <MudButton Size="Size.Small" Variant="Variant.Text"
+                                       StartIcon="@Icons.Material.Filled.ListAlt"
+                                       OnClick="@(() => ToggleLineasEntrada(context))">
+                                @context.Lineas.Count línea(s)
                             </MudButton>
-                            @if (context.EstadoOC != "RECIBIDA")
-                            {
-                                <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.DeleteOutline"
-                                               Color="Color.Error" Title="Eliminar pedido"
-                                               OnClick="@(() => EliminarOrdenAsync(context))" />
-                            }
+                            <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf" Color="Color.Default"
+                                           Size="Size.Small" Title="Descargar PDF"
+                                           OnClick="@(() => DescargarPdfEntradaVisionsAsync(context))" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Print" Color="Color.Default"
+                                           Size="Size.Small" Title="Imprimir"
+                                           OnClick="@(() => ImprimirEntradaVisionsAsync(context))" />
                         </div>
                     </MudTd>
                 </RowTemplate>
+                <ChildRowContent>
+                    @if (_entradaExpandida != null &&
+                         _entradaExpandida.TipDoc == context.TipDoc &&
+                         _entradaExpandida.NroDoc == context.NroDoc &&
+                         _entradaExpandida.CentroCostoID == context.CentroCostoID)
+                    {
+                        <MudTd colspan="6" Style="padding:0 1rem 0.5rem">
+                            <MudTable Items="context.Lineas" Dense="true" Elevation="0"
+                                      Style="background:var(--mud-palette-background-grey)">
+                                <HeaderContent>
+                                    <MudTh>Código</MudTh>
+                                    <MudTh>Artículo</MudTh>
+                                    <MudTh Style="text-align:right">Cantidad</MudTh>
+                                    <MudTh Style="text-align:right">Costo Unit.</MudTh>
+                                    <MudTh Style="text-align:right">Subtotal</MudTh>
+                                </HeaderContent>
+                                <RowTemplate Context="linea">
+                                    <MudTd>@linea.CodigoVisions</MudTd>
+                                    <MudTd>@linea.NombreVisions</MudTd>
+                                    <MudTd Style="text-align:right">@linea.Cantidad.ToString("N0")</MudTd>
+                                    <MudTd Style="text-align:right">@linea.Costo.ToString("C0")</MudTd>
+                                    <MudTd Style="text-align:right">@((linea.Cantidad * linea.Costo).ToString("C0"))</MudTd>
+                                </RowTemplate>
+                            </MudTable>
+                        </MudTd>
+                    }
+                </ChildRowContent>
             </MudTable>
+            @if (_evTotalPaginas > 1)
+            {
+                <div class="d-flex align-center justify-end gap-2 mt-2">
+                    <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" Size="Size.Small"
+                                   Disabled="@(_evPagina <= 1)"
+                                   OnClick="@(async () => { _evPagina--; await CargarEntradasVisionsAsync(); })" />
+                    <MudText Typo="Typo.body2">@_evPagina / @_evTotalPaginas</MudText>
+                    <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
+                                   Disabled="@(_evPagina >= _evTotalPaginas)"
+                                   OnClick="@(async () => { _evPagina++; await CargarEntradasVisionsAsync(); })" />
+                </div>
+            }
+        }
+    </MudTabPanel>
+
+    @* ════ Tab 4: Historial ════ *@
+    <MudTabPanel Text="Historial" Icon="@Icons.Material.Filled.History">
+        @if (_historialCargando && !_historialCargado)
+        { <MudProgressLinear Indeterminate="true" Class="mt-2" /> }
+        else if (_historial.Count == 0 && _historialCargado)
+        { <MudAlert Severity="Severity.Info" Class="mt-2">No hay pedidos recibidos registrados.</MudAlert> }
+        else if (_historial.Count > 0)
+        {
+            @if (Preferencias.VistaListado == "tarjetas")
+            {
+                <div class="nexo-card-grid mt-2">
+                    @foreach (var orden in _historial)
+                    {
+                        <div class="nexo-item-card">
+                            <div class="d-flex align-center justify-space-between">
+                                <div class="nexo-item-card__title">@orden.Codigo</div>
+                                <MudChip T="string" Color="Color.Success" Size="Size.Small">@orden.EstadoOC</MudChip>
+                            </div>
+                            <div class="nexo-item-card__sub">@orden.Proveedor</div>
+                            <div class="nexo-item-card__row"><span>Emisión</span><strong>@orden.FechaEmision.ToString("dd/MM/yyyy")</strong></div>
+                            <div class="nexo-item-card__row"><span>Recibido</span><strong>@(orden.FechaRecepcion?.ToString("dd/MM/yyyy") ?? "-")</strong></div>
+                            <div class="nexo-item-card__row"><span>Total</span><strong>@orden.Total.ToString("C0")</strong></div>
+                            <div class="nexo-item-card__actions">
+                                <MudButton Size="Size.Small" OnClick="@(() => VerDetalleAsync(orden.OrdenCompraID))">Ver detalle</MudButton>
+                                <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf" Color="Color.Default"
+                                               Size="Size.Small" Title="Descargar PDF"
+                                               OnClick="@(() => DescargarPdfOCAsync(orden.OrdenCompraID))" />
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <MudTable Items="_historial" Hover="true" Dense="true" Striped="true" Class="mt-2">
+                    <HeaderContent>
+                        <MudTh>Código</MudTh>
+                        <MudTh>Proveedor</MudTh>
+                        <MudTh>Emisión</MudTh>
+                        <MudTh>Recepción</MudTh>
+                        <MudTh Style="text-align:right">Total</MudTh>
+                        <MudTh>Detalle</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Código">@context.Codigo</MudTd>
+                        <MudTd DataLabel="Proveedor">@context.Proveedor</MudTd>
+                        <MudTd DataLabel="Emisión">@context.FechaEmision.ToString("dd/MM/yyyy")</MudTd>
+                        <MudTd DataLabel="Recepción">@(context.FechaRecepcion?.ToString("dd/MM/yyyy") ?? "-")</MudTd>
+                        <MudTd DataLabel="Total" Style="text-align:right">@context.Total.ToString("C0")</MudTd>
+                        <MudTd DataLabel="Detalle">
+                            <div class="d-flex" style="gap:4px">
+                                <MudButton Size="Size.Small" OnClick="@(() => VerDetalleAsync(context.OrdenCompraID))">
+                                    Ver detalle
+                                </MudButton>
+                                <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf" Color="Color.Default"
+                                               Size="Size.Small" Title="Descargar PDF"
+                                               OnClick="@(() => DescargarPdfOCAsync(context.OrdenCompraID))" />
+                            </div>
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+            @if (_histHayMas)
+            {
+                <div class="d-flex justify-center mt-3">
+                    <MudButton Variant="Variant.Outlined" Color="Color.Default"
+                               Disabled="_historialCargando"
+                               OnClick="@(async () => { _histPagina++; await CargarHistorialAsync(); })">
+                        @(_historialCargando ? "Cargando…" : "Cargar más")
+                    </MudButton>
+                </div>
+            }
+            else
+            {
+                <div style="text-align:center;margin-top:12px;font-size:.8rem;color:var(--n-text-3)">
+                    Mostrando @_historial.Count pedido(s) — sin más resultados
+                </div>
+            }
         }
     </MudTabPanel>
 </MudTabs>
@@ -271,7 +413,12 @@
 @if (_detalleAbierto is not null)
 {
     <MudPaper Class="pa-4 mt-4">
-        <MudText Typo="Typo.subtitle1" Class="mb-2">Detalle del pedido</MudText>
+        <div class="d-flex align-center justify-space-between mb-2">
+            <MudText Typo="Typo.subtitle1">Detalle del pedido</MudText>
+            <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf" Color="Color.Default"
+                           Size="Size.Small" Title="Descargar PDF"
+                           OnClick="@(() => DescargarPdfOCAsync(_detalleAbierto!.Value))" />
+        </div>
         @{ var _ordenDetalle = _ordenes.FirstOrDefault(o => o.OrdenCompraID == _detalleAbierto); }
         @if (_ordenDetalle?.NroDocVisions is not null)
         {
@@ -317,10 +464,33 @@
 }
 
 @code {
+    // Activas (no RECIBIDA) — para Pendientes tab, cargadas al init
     private List<OrdenCompraResumen> _ordenes = new();
     private IEnumerable<OrdenCompraResumen> _pendientes   => _ordenes.Where(o => o.EstadoOC != "RECIBIDA" && !o.ExportadoVisions);
     private IEnumerable<OrdenCompraResumen> _enVisions    => _ordenes.Where(o => o.EstadoOC != "RECIBIDA" && o.ExportadoVisions);
-    private bool _ordenDetalleEsVisions => _ordenes.FirstOrDefault(o => o.OrdenCompraID == _detalleAbierto)?.ExportadoVisions ?? false;
+    private int _pendPagina = 1;
+    private const int _pendTamano = 50;
+    private IEnumerable<OrdenCompraResumen> _pendientesPagina => _pendientes.Skip((_pendPagina - 1) * _pendTamano).Take(_pendTamano);
+    private int _pendTotalPaginas => Math.Max(1, (int)Math.Ceiling((double)_pendientes.Count() / _pendTamano));
+
+    // Historial (RECIBIDA) — cargado lazy con paginación al abrir tab 3
+    private List<OrdenCompraResumen> _historial     = new();
+    private bool   _historialCargado;
+    private bool   _historialCargando;
+    private int    _histPagina     = 1;
+    private const int _histTamano  = 50;
+    private bool   _histHayMas     = true;
+
+    private bool _ordenDetalleEsVisions
+    {
+        get
+        {
+            var en = _ordenes.FirstOrDefault(o => o.OrdenCompraID == _detalleAbierto);
+            if (en != null) return en.ExportadoVisions;
+            return _historial.FirstOrDefault(o => o.OrdenCompraID == _detalleAbierto)?.ExportadoVisions ?? false;
+        }
+    }
+
     private List<OrdenCompraDetalleItem> _detalle = new();
     private List<ProveedorItem> _proveedores = new();
     private List<BodegaItem> _bodegas = new();
@@ -329,6 +499,16 @@
     private bool _cargando = true;
     private bool _cargandoSugerencia;
     private string? _errorCarga;
+
+    // ── Tab Entradas Visions ──
+    private List<EntradaVisionsDocItem> _visionsEntradas = new();
+    private bool _visionsEntradasCargando;
+    private bool _visionsEntradasCargadas;
+    private int  _evPagina = 1;
+    private const int _evTamano = 50;
+    private int  _evTotal = 0;
+    private int  _evTotalPaginas => Math.Max(1, (int)Math.Ceiling((double)_evTotal / _evTamano));
+    private EntradaVisionsDocItem? _entradaExpandida;
 
     // ── Tab Comparación ──
     private List<ComparacionPrecioRow> _cmpTodos = new();
@@ -342,6 +522,13 @@
     private int? _cmpFiltroProveedor;
     private bool _cmpCargando;
     private bool _cmpCargado;
+    private int _cmpPagina = 1;
+    private const int CmpTamano = 5;
+    private IList<IGrouping<int, ComparacionPrecioRow>> _cmpGruposFiltrados =>
+        _cmpDatos.GroupBy(r => r.ArticuloID).ToList();
+    private IEnumerable<IGrouping<int, ComparacionPrecioRow>> _cmpGruposPagina =>
+        _cmpGruposFiltrados.Skip((_cmpPagina - 1) * CmpTamano).Take(CmpTamano);
+    private int _cmpTotalPaginas => Math.Max(1, (int)Math.Ceiling((double)_cmpGruposFiltrados.Count / CmpTamano));
 
     [SupplyParameterFromQuery] private int? ArticuloId { get; set; }
 
@@ -357,19 +544,29 @@
     {
         _cargando = true;
         _errorCarga = null;
-
         try
         {
-            _ordenes = await ApiClient.GetAsync<List<OrdenCompraResumen>>("api/compras/ordenes") ?? new();
+            // Solo activas (no recibidas) al inicio — rápido y sin límite de fecha
+            _ordenes = await ApiClient.GetAsync<List<OrdenCompraResumen>>("api/compras/ordenes?soloActivas=true") ?? new();
         }
-        catch (Exception ex)
+        catch (Exception ex) { _errorCarga = ex.Message; }
+        finally { _cargando = false; }
+    }
+
+    private async Task CargarHistorialAsync()
+    {
+        if (_historialCargando) return;
+        _historialCargando = true;
+        try
         {
-            _errorCarga = ex.Message;
+            var nuevas = await ApiClient.GetAsync<List<OrdenCompraResumen>>(
+                $"api/compras/ordenes?estado=RECIBIDA&pagina={_histPagina}&tamano={_histTamano}") ?? new();
+            _historial.AddRange(nuevas);
+            _histHayMas = nuevas.Count == _histTamano;
+            _historialCargado = true;
         }
-        finally
-        {
-            _cargando = false;
-        }
+        catch (Exception ex) { Snackbar.Add($"Error al cargar historial: {ex.Message}", Severity.Warning); }
+        finally { _historialCargando = false; }
     }
 
     private async Task VerDetalleAsync(int ordenCompraId)
@@ -476,6 +673,61 @@
     {
         if (index == 1 && !_cmpCargado)
             await CargarComparacionAsync();
+        else if (index == 2 && !_visionsEntradasCargadas)
+            await CargarEntradasVisionsAsync();
+        else if (index == 3 && !_historialCargado)
+            await CargarHistorialAsync();
+    }
+
+    private async Task CargarEntradasVisionsAsync()
+    {
+        _visionsEntradasCargando = true;
+        _entradaExpandida = null;
+        try
+        {
+            var resp = await ApiClient.GetAsync<EntradasVisionsPaginadasResponse>(
+                $"api/compras/ordenes/entradas-visions?pagina={_evPagina}&tamano={_evTamano}");
+            _visionsEntradas  = resp?.Items ?? new();
+            _evTotal          = resp?.Total ?? 0;
+            _visionsEntradasCargadas = true;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar entradas de Visions: {ex.Message}", Severity.Warning);
+            _visionsEntradasCargadas = true;
+        }
+        finally { _visionsEntradasCargando = false; }
+    }
+
+    private async Task RefrescarEntradasVisionsAsync()
+    {
+        _evPagina = 1;
+        _visionsEntradasCargadas = false;
+        await CargarEntradasVisionsAsync();
+    }
+
+    private void ToggleLineasEntrada(EntradaVisionsDocItem entrada)
+    {
+        if (_entradaExpandida?.TipDoc == entrada.TipDoc &&
+            _entradaExpandida?.NroDoc == entrada.NroDoc &&
+            _entradaExpandida?.CentroCostoID == entrada.CentroCostoID)
+            _entradaExpandida = null;
+        else
+            _entradaExpandida = entrada;
+    }
+
+    private async Task DescargarPdfEntradaVisionsAsync(EntradaVisionsDocItem entrada)
+    {
+        try
+        {
+            var url = $"api/compras/ordenes/entradas-visions/pdf?tipDoc={Uri.EscapeDataString(entrada.TipDoc)}&nroDoc={Uri.EscapeDataString(entrada.NroDoc)}&centroCostoId={entrada.CentroCostoID}";
+            var bytes = await ApiClient.GetBytesAsync(url);
+            await JS.InvokeVoidAsync("nexoDescargarArchivo", $"entrada-visions-{entrada.NroDoc}.pdf", "application/pdf", Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"No se pudo generar el PDF: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task CargarComparacionAsync()
@@ -495,6 +747,46 @@
         }
         catch (Exception ex) { Snackbar.Add($"Error al cargar comparación: {ex.Message}", Severity.Warning); }
         finally { _cmpCargando = false; }
+    }
+
+    private async Task DescargarPdfOCAsync(int ocId)
+    {
+        try
+        {
+            var bytes = await ApiClient.GetBytesAsync($"api/compras/ordenes/{ocId}/pdf");
+            await JS.InvokeVoidAsync("nexoDescargarArchivo", $"orden-compra-{ocId}.pdf", "application/pdf", Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"No se pudo generar el PDF: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task ImprimirOCAsync(int ocId)
+    {
+        try
+        {
+            var bytes = await ApiClient.GetBytesAsync($"api/compras/ordenes/{ocId}/pdf");
+            await JS.InvokeVoidAsync("nexoImprimirPdf", Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"No se pudo imprimir: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task ImprimirEntradaVisionsAsync(EntradaVisionsDocItem entrada)
+    {
+        try
+        {
+            var url = $"api/compras/ordenes/entradas-visions/pdf?tipDoc={Uri.EscapeDataString(entrada.TipDoc)}&nroDoc={Uri.EscapeDataString(entrada.NroDoc)}&centroCostoId={entrada.CentroCostoID}";
+            var bytes = await ApiClient.GetBytesAsync(url);
+            await JS.InvokeVoidAsync("nexoImprimirPdf", Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"No se pudo imprimir: {ex.Message}", Severity.Error);
+        }
     }
 
     private async Task EliminarOrdenAsync(OrdenCompraResumen orden)

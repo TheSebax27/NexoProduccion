@@ -246,6 +246,17 @@ public class CrmController : ControllerBase
     public async Task<ActionResult<IEnumerable<NotaLeadItem>>> NotasLeadDeCliente(int id)
         => Ok(await _service.ListarNotasLeadPorClienteAsync(id));
 
+    [HttpGet("clientes/{id:int}/notas")]
+    public async Task<ActionResult<IEnumerable<NotaClienteItem>>> ListarNotasCliente(int id)
+        => Ok(await _service.ListarNotasClienteAsync(id));
+
+    [HttpPost("clientes/{id:int}/notas")]
+    public async Task<ActionResult> CrearNotaCliente(int id, CrearNotaClienteRequest request)
+    {
+        var notaId = await _service.CrearNotaClienteAsync(id, request, UsuarioActualId);
+        return CreatedAtAction(nameof(ListarNotasCliente), new { id }, new { notaId });
+    }
+
     [HttpPost("leads/{id:int}/notas")]
     public async Task<ActionResult> CrearNotaLead(int id, CrearNotaLeadRequest request)
     {
@@ -409,6 +420,24 @@ public class CrmController : ControllerBase
         }
     }
 
+    [HttpPost("cotizaciones/{id:int}/enviar-a-visions")]
+    public async Task<ActionResult<ConvertirCotizacionResponse>> EnviarCotizacionAVisions(int id)
+    {
+        try
+        {
+            var facturaId = await _service.EnviarCotizacionAVisionsAsync(id, UsuarioActualId);
+            return Ok(new ConvertirCotizacionResponse(facturaId));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { error = ex.Message });
+        }
+    }
+
     [HttpPost("cotizaciones/{id:int}/enviar-email")]
     public async Task<ActionResult> EnviarEmailCotizacion(int id)
     {
@@ -459,6 +488,15 @@ public class CrmController : ControllerBase
         return File(bytes, "application/pdf", $"cotizacion_{id}.pdf");
     }
 
+    [HttpDelete("cotizaciones/{id:int}")]
+    [Authorize(Roles = "Administracion,Jefes")]
+    public async Task<IActionResult> EliminarCotizacion(int id)
+    {
+        try { await _service.EliminarCotizacionAsync(id); return NoContent(); }
+        catch (KeyNotFoundException) { return NotFound(); }
+        catch (InvalidOperationException ex) { return BadRequest(new { mensaje = ex.Message }); }
+    }
+
     [HttpPost("cotizaciones/expirar-vencidas")]
     [Authorize(Roles = "Administracion,Jefes")]
     public async Task<ActionResult> ExpirarCotizacionesVencidas()
@@ -476,7 +514,7 @@ public class CrmController : ControllerBase
         var bytes    = ExportService.GenerarExcelClientes(clientes);
         return File(bytes,
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            $"clientes_{DateTime.Now:yyyyMMdd}.xlsx");
+            $"clientes_{NexoApi.Common.ColombiaClock.Now:yyyyMMdd}.xlsx");
     }
 
     [HttpGet("clientes/exportar/pdf")]
@@ -485,12 +523,17 @@ public class CrmController : ControllerBase
         var clientes = await _service.ListarClientesAsync(null, null, null, null);
         var empresa  = await _config.ObtenerEmpresaAsync();
         var bytes    = ExportService.GenerarPdfClientes(clientes, empresa.NombreEmpresa);
-        return File(bytes, "application/pdf", $"clientes_{DateTime.Now:yyyyMMdd}.pdf");
+        return File(bytes, "application/pdf", $"clientes_{NexoApi.Common.ColombiaClock.Now:yyyyMMdd}.pdf");
     }
 
     [HttpGet("clientes/{id:int}/prediccion-compra")]
     public async Task<ActionResult<PrediccionCompraItem>> PrediccionCompra(int id)
         => Ok(await _service.PrediccionCompraAsync(id));
+
+    [HttpGet("clientes/panel-recompra")]
+    public async Task<ActionResult<IEnumerable<PanelRecompraItem>>> PanelRecompra(
+        [FromQuery] int diasUmbral = 7)
+        => Ok(await _service.PanelRecompraAsync(diasUmbral));
 
     [HttpGet("duplicados")]
     public async Task<ActionResult<IEnumerable<DuplicadoCandidatoItem>>> BuscarDuplicados(

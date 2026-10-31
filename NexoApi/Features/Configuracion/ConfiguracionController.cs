@@ -93,4 +93,28 @@ public class ConfiguracionController : ControllerBase
         await _service.ActualizarVentaDesdeRecetaAsync(request.VentaDesdeReceta);
         return NoContent();
     }
+
+    [HttpPut("empresa/sistema-medidas")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult> ActualizarSistemaMedidas(ActualizarSistemaMedidasRequest request)
+    {
+        await _service.ActualizarSistemaMedidasAsync(request.SistemaMedidas);
+        return NoContent();
+    }
+
+    [HttpPut("empresa/vender-sin-stock")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult> ActualizarVenderSinStock(ActualizarVenderSinStockRequest request)
+    {
+        await _service.ActualizarVenderSinStockAsync(request.VenderSinStock);
+        return NoContent();
+    }
+
+    [HttpPut("empresa/precios-por-sede")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult> ActualizarPreciosPorSede(ActualizarPreciosPorSedeRequest request)
+    {
+        await _service.ActualizarPreciosPorSedeAsync(request.PreciosPorSede);
+        return NoContent();
+    }
 }

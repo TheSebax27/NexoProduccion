@@ -16,6 +16,8 @@ Este archivo es la fuente principal de contexto del proyecto. Léelo antes de cu
 
 **Pendientes / próximos pasos**: [19](#19-pendientes-conocidos-phase-3) Pendientes conocidos · `docs/AUDITORIA_2026.md` sección "Roadmap sugerido" (más completo y priorizado que la sección 19 de este archivo)
 
+**Octubre 2026**: [42](#42-combos-visions-sync--fix-bajas-inventario-octubre-2026) Combos Visions sync + Fix bajas (SP FIFO lotes + UI stock por bodega) — patch SQL pendiente en producción · [46](#46-auditoría-y-fix-horario-y-asistencia-octubre-2026) Auditoría Asistencia (11 bugs) · [47](#47-subproductos-anclados-a-orden-de-producción-octubre-2026) Subproductos en OP (tablas+SP+API) — patch SQL pendiente en producción · [50](#50-pdf-de-facturas-y-órdenes-de-compra-octubre-2026) PDF Facturas+OC (QuestPDF, sin cambios BD) · [51](#51-cuadrar-horario-octubre-2026) Cuadrar Horario (plantillas + restricciones + generador + PDF/Excel) — SQL pendiente · [52](#52-nexovisions-tipdoctipomovimieto--limpieza-de-menú-octubre-2026) TipDoc/TipoMov VISIONS + limpieza menú · [53](#53-grupos-base-de-conocimiento-octubre-2026) Grupos Base de Conocimiento — SQL pendiente en prod · [54](#54-devoluciones-octubre-2026) Devoluciones (CLIENTE/PROVEEDOR, stock+kardex) · [55](#55-bugs-corregidos-oct-2026--barras--comisiones) Bugs: Barras XML + Comisiones 500 — SQL pendiente en prod · [56](#56-mejoras-base-de-conocimiento-imágenes--excerpt--búsqueda-oct-2026) Base Conocimiento: proxy imágenes + thumbnails + búsqueda en contenido · [57](#57-fixes-reportes--canal-visions--estado-facturas-oct-2026) Fixes Reportes: CanalPrincipal Visions, chip "Pag. Visions", Excel+PDF con fechas, títulos dark mode — **patch SQL cotizaciones ejecutado en prod** · [58](#58-fix-doble-descuento-entregafactura-oct-2026) Fix ENTREGA+FACTURA doble stock — **patch SQL pendiente en prod**
+
 ---
 
 ## 1. Descripción General
@@ -942,6 +944,8 @@ El usuario reportó que el Dashboard (tabla Plan vs Real y el gráfico de variac
 
 `RegistrarBaja.razor` antes listaba TODAS las bodegas sin importar si el artículo elegido tenía stock ahí — fácil de seleccionar por error una bodega vacía. Ahora carga `api/inventario/stock` completo una sola vez al iniciar (sin filtro, dataset chico) y calcula `_bodegasConStock` client-side (`_stock.Any(s => s.ArticuloID == articuloId && s.BodegaID == bodegaId && s.CantidadActual > 0)`) — sin llamada nueva a la API por cada cambio de artículo. El `MudSelect` de Bodega se deshabilita hasta elegir un artículo, y si la bodega ya elegida deja de tener stock del nuevo artículo seleccionado, se resetea a 0.
 
+**Fix adicional (octubre 2026, ver §42.2 y §42.3)**: `sp_RegistrarBajaInventario` fallaba con artículos con lotes (`@LoteID IS NULL` nunca hacía match) y `_stockArticulo` mostraba el stock de la bodega con más stock (no la seleccionada). Ambos corregidos. Ver §42.
+
 ### 20.24 — `.mud-picker { overflow: hidden; min-width: 340px }` sospechoso de recortar el calendario (fecha futura "inseleccionable")
 
 El usuario reportó no poder seleccionar fechas de hoy en adelante en el `MudDateRangePicker` del Dashboard. Investigación: no hay `MaxDate`/`MinDate` en ningún `.razor` del proyecto, el backend no limita fechas futuras, y el código fuente de MudBlazor 7.15 confirma que `MaxDate` es `null` por defecto y no restringe navegación de mes por sí solo. Hipótesis más probable: `.mud-picker-content` (clase propia de MudBlazor) ya trae `overflow: hidden; max-width: 100%` de fábrica — el `overflow: hidden !important` + `min-width: 340px !important` que se le había agregado a `.mud-picker` en `app.css` (sección 20.17/20.19) pudo estar forzando contenido más ancho que el dialog disponible, y como MudBlazor recorta sin mostrar scrollbar, el resultado visual es que la navegación al mes siguiente (o las columnas de días más "tarde") desaparece sin ningún indicio de que algo se está cortando. Se quitó `overflow: hidden` y `min-width: 340px` de `.mud-picker`, y se redujo el padding lateral de `.mud-picker-calendar-container` (1rem → 0.5rem) por la misma razón. **Sin confirmar en vivo** (el usuario prefiere verificar solo con `dotnet build`, ver [[feedback_verificacion_ui_solo_compilar]]) — si sigue sin poder seleccionar fechas futuras después de este cambio, es un síntoma distinto y hay que replantear el diagnóstico (probablemente sí requiera abrir el navegador para inspeccionar el DOM en vivo).
@@ -1597,10 +1601,14 @@ Solo exploración amplia cuando:
 
 ### 40.3 — Reportes personalizados
 
-- API: `GET api/reportes` (lista de tipos), `POST api/reportes/ejecutar`, `POST api/reportes/exportar` (devuelve Excel bytes)
-- Tipos: `ventas_por_cliente`, `ventas_por_articulo`, `tickets_por_estado`, `oportunidades_embudo`, `nps_resumen`, `clientes_nuevos`
-- Web: `/reportes` con tabla y botón "Exportar Excel"
-- Se agrega `PostBytesAsync<TRequest>` a `INexoApiClient`/`NexoApiClient`
+- API: `GET api/reportes` (lista), `POST api/reportes/ejecutar`, `POST api/reportes/exportar` (Excel), `POST api/reportes/exportar-pdf` (PDF QuestPDF)
+- 13 tipos: `stock_actual`, `ventas_por_periodo`, `ventas_por_articulo`, `ventas_por_cliente`, `top_articulos`, `articulos_sin_movimiento`, `rotacion_inventario`, `clientes_todos`, `clientes_nuevos`, `tickets_por_estado`, `oportunidades_embudo`, `nps_resumen`, `kardex_individual`
+- Todos los queries que cruzan `Facturacion.Facturas` filtrán `VisionsConfirmado = 0` para excluir ventas de VISIONS POS del canal NEXO
+- Excel: 3 filas de cabecera (título, rango de fechas, separador) antes de los datos
+- PDF: `ExportarPdfAsync` con QuestPDF — tabla landscape si >5 columnas, header azul, rayas alternadas, footer con número de página
+- Web: `/reportes` (módulo principal), `/reportes/ventas`, `/reportes/inventario`, `/reportes/clientes` (submodulos), `/reportes/comparativo-sedes`
+- Cada submodulo tiene botón Excel + PDF por tarjeta; `/reportes` tiene ambos botones junto a "Ejecutar"
+- **CSS**: cada página de reportes necesita su propio `.razor.css` con el bloque `inv-header` para que el título sea visible en modo oscuro (CSS isolation de Blazor); archivos creados: `Reportes.razor.css`, `VentasReportes.razor.css`, `InventarioReportes.razor.css`, `ClientesReportes.razor.css`
 - NavMenu: junto a Business Intelligence
 
 ### 40.4 — Comparativa año a año (Dashboard)
@@ -1627,3 +1635,642 @@ Solo exploración amplia cuando:
 - **FromNumber por defecto = Twilio Sandbox** (`whatsapp:+14155238886`). Para producción, comprar número Twilio con WhatsApp habilitado.
 - Web: botón WhatsApp en el drawer de Tickets → panel inline con campo teléfono + mensaje (pre-rellenado con contexto del ticket)
 - Service: `IWhatsAppService`/`WhatsAppService` en `Features/WhatsApp/` (HttpClient inyectado)
+
+
+## 41. Módulo Documentos y Contratos (octubre 2026)
+
+Módulo independiente para generar, firmar y exportar documentos profesionales/contratos.
+
+### Tablas SQL
+- `Documentos.PlantillasDocumento` — plantillas con `Cuerpo` (texto con `{{vars}}`), `TipoEntidad` (GENERAL/CLIENTE/PROVEEDOR/EMPLEADO), `Variables` (JSON array de nombres de variables)
+- `Documentos.DocumentosGenerados` — documentos generados con `Contenido` (vars sustituidas), FKs opcionales a `Crm.Clientes`, `catalogo.Proveedores`, `Rrhh.Empleados`, firma base64
+
+### API: `NexoApi/Features/Documentos/`
+- `Dtos/DocumentosDtos.cs` — PlantillaResumen, PlantillaDetalle, DocumentoResumen, DocumentoDetalle, CrearPlantillaRequest, ActualizarPlantillaRequest, GenerarDocumentoRequest, AgregarFirmaRequest
+- `DocumentosService.cs` — IDocumentosService + implementación (Dapper, QuestPDF para PDF)
+- `DocumentosController.cs` — endpoints `/api/documentos/plantillas` + `/api/documentos` + `/api/documentos/{id}/pdf` + `/api/documentos/{id}/firma` + `/api/documentos/{id}/archivar`
+- Registrado en `Program.cs` con `AddScoped<IDocumentosService, DocumentosService>()`
+
+### Web: `NexoWeb/Components/Pages/Documentos/`
+- `ListaDocumentos.razor` — página `/documentos` con dos tabs: Documentos | Plantillas
+- `EditorPlantillaDialog.razor` — crear/editar plantilla (nombre, tipo, cuerpo, variables se extraen con regex)
+- `GenerarDocumentoDialog.razor` — flujo 2 pasos: (1) seleccionar plantilla + llenar vars + entidad, (2) firma en canvas con signature_pad
+- `FirmaDialog.razor` — agregar firma a documento ya existente
+
+### JS: `wwwroot/js/signaturePad.js`
+- Interop con `signature_pad` (CDN `cdn.jsdelivr.net/npm/signature_pad@4.2.0`)
+- API: `signaturePadInterop.init(canvasId)` / `.clear()` / `.isEmpty()` / `.toDataURL()` / `.destroy()`
+- Cargado en `App.razor` junto con el CDN de signature_pad
+
+### PDF (QuestPDF)
+- `DocumentosService.ExportarPdfAsync(id)` — genera PDF A4 con header (título + entidad + fecha), body (párrafos del Contenido), sección de firma (imagen PNG decodificada de base64 + nombre + fecha firma)
+- Usa `.Image(bytes).FitWidth()` (API no obsoleta de QuestPDF 2026.x)
+
+### NavMenu
+- Nuevo grupo "documentos" en `_ordenDefault` (entre rrhh y admin)
+- Módulos: `DOCUMENTOS` (grupo) + `DOCUMENTOS.CONTRATOS` (hoja → `/documentos`)
+- Orden 75 en `Seguridad.Modulos`
+
+---
+
+## 42. Combos Visions sync + Fix bajas inventario (octubre 2026)
+
+### 42.1 — Sync bidireccional de Combos NEXO ↔ Visions (NexoSyncAgent)
+
+Faltaba toda la parte del agente para combos. El API/SQL/UI de NEXO ya estaba, pero el agente no tenía la tarea de sincronización.
+
+**Tablas creadas en Visions** (via `TareaInicializarVisions.cs`, idempotente `IF NOT EXISTS`):
+- `dbo.NEXO_Combos` — espejo local de combos. Columnas: `ComboID IDENTITY PK`, `NexoComboID INT NULL` (ID en NEXO), `ReferenciaVisions NVARCHAR(30)`, `Nombre`, `Descripcion`, `PrecioManual DECIMAL(18,2)`, `Estado NVARCHAR(20)`, `Origen NVARCHAR(10)` (`'NEXO'` o `'VISIONS'`), `FechaModificacion DATETIME`, `Exportado BIT`, `Eliminado BIT`.
+- `dbo.NEXO_CombosLineas` — ítems del combo: `ComboID`, `Orden`, `Referencia NVARCHAR(30)`, `Cantidad DECIMAL(18,4)`. PK compuesta `(ComboID, Orden)`.
+
+**Archivos modificados/creados**:
+| Archivo | Cambio |
+|---|---|
+| `NexoSyncAgent/NexoApiClient/Dtos/EventoDtos.cs` | + 5 records: `ComboParaVisionsDto`, `ComboItemParaVisionsDto`, `MarcarComboExportadoRequest`, `SyncComboDesdeVisionsRequest`, `SyncComboItemVisionsDto` |
+| `NexoSyncAgent/NexoApiClient/INexoApiClient.cs` | + 4 métodos: `ListarCombosParaVisions`, `MarcarComboExportadoVisions`, `SyncComboDesdeVisions`, `EliminarComboVisions` |
+| `NexoSyncAgent/NexoApiClient/NexoApiClient.cs` | Implementaciones de los 4 métodos |
+| `NexoSyncAgent/Tareas/TareaSincronizarCombos.cs` | **Nuevo** — sync bidireccional |
+| `NexoSyncAgent/Tareas/TareaInicializarVisions.cs` | + creación de `NEXO_Combos` y `NEXO_CombosLineas` |
+| `NexoSyncAgent/Worker.cs` | + campo `_ultimaSyncCombos`; paso 5d llama `TareaSincronizarCombos.EjecutarAsync` |
+| `NexoSyncAgent/Program.cs` | + `AddScoped<TareaSincronizarCombos>()` |
+
+**Lógica de `TareaSincronizarCombos`**:
+- Paso 1 (Visions → NEXO): lee `NEXO_Combos WHERE Origen='VISIONS' AND Eliminado=0 AND Exportado=0`, llama `SyncComboDesdeVisionsAsync`. Combos con `Eliminado=1` se eliminan en NEXO vía `EliminarComboVisionsAsync`.
+- Paso 2 (NEXO → Visions): llama `ListarCombosParaVisionsAsync(ultimaSync)`, hace upsert en `NEXO_Combos`/`NEXO_CombosLineas` (NO sobreescribe combos con `Origen='VISIONS'`), llama `MarcarComboExportadoVisionsAsync`.
+
+**Endpoints API requeridos** (ya existían antes de esta sesión):
+- `GET api/integracion/sync/combos?desde={iso}` — devuelve `List<ComboParaVisionsDto>`
+- `PUT api/integracion/sync/combos/{id}/exportado` — marca ExportadoVisions
+- `POST api/integracion/sync/combo-desde-visions` — upsert combo desde Visions
+- `POST api/integracion/sync/combo-eliminar-visions?codigoVisions={id}` — elimina combo de Visions
+
+### 42.2 — Fix `sp_RegistrarBajaInventario`: falla con artículos con lotes
+
+**Bug**: cuando `@LoteID IS NULL` (siempre desde la UI), el SP filtraba `s.LoteID IS NULL` — solo matches artículos sin lote. Artículos con lotes (`s.LoteID IS NOT NULL`) no devolvían ninguna fila, `@Disponible = NULL`, SP lanzaba `THROW 52001` falso aunque hubiera stock.
+
+**Fix en `nexosql_compat2016.sql`**:
+- Validación: cuando `@LoteID IS NULL`, usa `SUM(s.CantidadActual)` sobre todos los lotes `APROBADO` de la bodega (antes: single-row con `AND s.LoteID IS NULL`).
+- Descuento: cursor FIFO `curLotesBaja` ordenado por `ISNULL(FechaVencimiento, '9999-12-31') ASC, InventarioID ASC` — genera una línea de `KardexMovimientos` por cada lote consumido.
+- Cuando `@LoteID IS NOT NULL`: descuento directo de ese lote específico (sin cambios).
+- La cabecera `BajasInventarioPerdidas.CostoUnitario` se actualiza al costo promedio ponderado real de los lotes consumidos.
+
+**Script de patch**: `C:\Produccion\SQL\patch_sp_RegistrarBajaInventario.sql` — listo para ejecutar en cada BD cliente en `45.171.180.182\VISIONS` (DROP + CREATE, idempotente).
+
+### 42.3 — Fix `RegistrarBaja.razor`: stock mostraba bodega incorrecta
+
+**Bug**: `_stockArticulo` hacía `OrderByDescending(s => s.CantidadActual).FirstOrDefault()` sobre todas las bodegas/centros de costo del artículo — mostraba el stock de la bodega con MÁS stock, no de la bodega seleccionada. Llevaba al usuario a registrar una baja con cantidad mayor al stock real de su bodega.
+
+**Fix en `NexoWeb/Components/Pages/Inventario/RegistrarBaja.razor`**:
+- Eliminado `_stockArticulo` (propiedad `StockConsolidadoItem?`).
+- Nuevo `_stockEnBodegaSeleccionada` (`decimal`): suma `CantidadActual` de todos los lotes del artículo en la bodega seleccionada; si no hay bodega seleccionada aún, suma todas las bodegas.
+- Label "Stock disponible" cambia dinámicamente a "Stock en bodega" / "Stock total" según si hay bodega seleccionada.
+- La condición del bloque info artículo cambió de `&& _stockArticulo is { } s` a solo `ArticuloSeleccionado is { } artInfo` (independiente del stock).
+
+### 42.4 — Nota: patch SQL pendiente en producción
+
+`patch_sp_RegistrarBajaInventario.sql` debe ejecutarse en cada BD de cliente activo en `45.171.180.182\VISIONS` antes de usar el módulo de bajas. No se ejecutó automáticamente — confirmar con el usuario antes de correr.
+
+---
+
+## 43. Optimización ConsultaStock / Kardex / AuditLog (octubre 2026)
+
+### 43.1 — vw_StockConsolidado: subquery correlacionada reemplazada por window function
+
+**Problema**: la vista tenía una subquery correlacionada para `RequierePedido` — ejecutaba `SELECT ISNULL(SUM(...), 0) FROM InventarioStock WHERE ArticuloID = a.ArticuloID` **una vez por cada fila de InventarioStock**. Con 500 artículos × 3 lotes promedio = 1500 filas → 1500 subqueries por cada carga de Consulta de Stock.
+
+**Fix** (`nexosql_compat2016.sql`): reemplazada por `SUM(ist.CantidadActual) OVER (PARTITION BY ist.ArticuloID)` — SQL Server la evalúa una sola vez por partición. Sin cambios en columnas ni comportamiento.
+
+**Patch de producción**: `SQL/patch_perf_stock_kardex.sql` — incluye DROP + CREATE de la vista y el índice filtrado del §43.3.
+
+### 43.2 — ConsultarKardexAsync: eliminada recomputación de CantidadSaldo
+
+**Problema**: `InventarioService.ConsultarKardexAsync` usaba un CTE con `SUM(k.Cantidad) OVER (PARTITION BY k.ArticuloID, k.BodegaID ORDER BY k.Fecha, k.KardexID ROWS UNBOUNDED PRECEDING)` sobre **todos** los movimientos del artículo+bodega, luego aplicaba el filtro de fecha fuera del CTE. Si un artículo tiene 5000 movimientos y el usuario filtra el último mes (50 filas), el window function procesaba los 5000 igualmente.
+
+`KardexMovimientos.CantidadSaldo` es una columna física ya almacenada por los SPs en el momento del movimiento (cada SP hace `SELECT SUM(CantidadActual) FROM InventarioStock` y lo guarda). No hay necesidad de recomputarlo.
+
+**Fix** (`NexoApi/Features/Inventario/InventarioService.cs`): eliminado el CTE por completo; query directa con `k.CantidadSaldo`; los filtros de fecha van en el WHERE de la query principal, permitiendo al optimizer usar `IX_Kardex_Articulo_Bodega_Fecha`.
+
+### 43.3 — Índice filtrado IX_Kardex_Salidas_Fecha
+
+**Problema**: la CTE `ConsumoUltimos30` en `ConsultarStockAsync` hace `WHERE Cantidad < 0 AND Fecha >= DATEADD(day,-30,...)` sin índice específico — terminaba en scan del índice `IX_Kardex_Articulo_Bodega_Fecha` descartando entradas.
+
+**Fix**: nuevo índice `IX_Kardex_Salidas_Fecha ON KardexMovimientos(Fecha, ArticuloID) INCLUDE(Cantidad) WHERE Cantidad < 0` — cubre exactamente el patrón de acceso del CTE.
+
+### 43.4 — AuditoriaService.ContarLogAsync: bug de inconsistencia con ListarLogAsync
+
+**Problema**: `ListarLogAsync` hace JOIN a `Seguridad.Usuarios` para resolver `NombreUsuario` cuando es NULL, y filtra con `ISNULL(a.NombreUsuario, u.Nombres + ' ' + u.Apellidos) LIKE @pattern`. `ContarLogAsync` no tenía ese JOIN — filtraba solo `NombreUsuario LIKE @pattern`, excluyendo usuarios cuyo nombre viene del JOIN. El total paginado nunca coincidía con los resultados visibles al filtrar por nombre.
+
+**Fix** (`NexoApi/Features/Auditoria/AuditoriaService.cs`): `ContarLogAsync` ahora tiene el mismo LEFT JOIN a `Seguridad.Usuarios` y el mismo `ISNULL(...)` que `ListarLogAsync`.
+
+### 43.5 — Pendientes en producción
+
+Ejecutar `SQL/patch_perf_stock_kardex.sql` en cada BD cliente en `45.171.180.182\VISIONS` para:
+- Recrear `vw_StockConsolidado` con window function (§43.1)
+- Crear `IX_Kardex_Salidas_Fecha` (§43.3)
+
+El cambio de `ConsultarKardexAsync` (§43.2) y `ContarLogAsync` (§43.4) son solo C# — toman efecto con reinicio de VS (F5).
+
+---
+
+## 44. FirmaDialog: tab "Subir imagen" (octubre 2026)
+
+**Antes**: `FirmaDialog.razor` solo tenía canvas de dibujo con signature_pad.
+
+**Ahora**: dos tabs — "Dibujar" (sin cambios) y "Subir imagen".
+
+**Tab "Subir imagen"**:
+- `InputFile` oculto activado por botón vía `signaturePadInterop.clickElement(id)`.
+- Imagen cargada se convierte a `data:{type};base64,...` en C# y se pasa a JS.
+- Canvas de previsualización (`_imageCanvasId`) se inicializa en `OnAfterRenderAsync` con flag `_pendingImageUrl` (evita race con render).
+- **Slider Tamaño** (0.2–2.0, paso 0.05): llama `redrawImage` al cambiar — reescala la imagen centrada.
+- **Slider Quitar fondo blanco** (0–254, paso 2, default 200): aplica threshold a los píxeles — cualquier píxel con R,G,B > umbral se hace transparente. Útil para fotos de firma sobre papel.
+- Salida: PNG con canal alfa (transparencia donde estaba el fondo blanco).
+
+**Archivos modificados**:
+- `NexoWeb/Components/Pages/Documentos/FirmaDialog.razor` — añadidos `MudTabs`, tab imagen, sliders, campos `_tabActivo/_imagenCargada/_escala/_umbral/_pendingImageUrl`.
+- `NexoWeb/wwwroot/js/signaturePad.js` — añadidos `clickElement`, `initImageCanvas`, `loadImage`, `redrawImage`, `_redrawImage`, `getImageDataUrl`, `destroyImage`. El objeto `imgData` guarda `{img, ratio}` por canvasId.
+
+---
+
+## 45. Fix Pipeline CRM — Kanban siempre vacío (octubre 2026)
+
+**Bugs corregidos en `NexoWeb/Components/Pages/Crm/Pipeline.razor`**:
+
+1. **Kanban vacío (crítico)**: `leadsK` filtraba `Tipo == "LEAD"` — las oportunidades nunca aparecían en ninguna columna aunque el pipeline estuviera lleno. Fix: eliminado el filtro; Kanban ahora usa `ItemsFiltrados.ToList()` y muestra leads y oportunidades en sus columnas correspondientes. Eliminada la alerta engañosa "N oportunidades no se muestran".
+
+2. **`_soloVencidos` no aplicado en Kanban ni tabla**: `ItemsFiltrados` retornaba `_items` sin filtrar. Fix: `ItemsFiltrados => _soloVencidos ? _items.Where(EsVencido) : _items`. La check per-item `@if (_soloVencidos && !EsVencido(item)) { continue; }` en la vista cards fue eliminada (ya cubierta por `ItemsFiltrados`).
+
+3. **Mejora UX Kanban**: tarjetas de oportunidades muestran badge "Oportunidad", valor estimado, y el mensaje de columna vacía cambió de "Sin leads" a "Sin registros".
+
+**Bugs adicionales corregidos (auditoría post-fix):**
+
+4. **`CrmService.cs:816` — Leads DESCARTADO/CONTACTO_NO_UTIL visibles en pipeline**: `NOT IN ('CONVERTIDO')` → `NOT IN ('CONVERTIDO','DESCARTADO','CONTACTO_NO_UTIL')`.
+
+5. **`Pipeline.razor:382` — Columna "Nuevo" siempre vacía**: `MapEtapaKanban` mapea `NUEVO → CONTACTO_INICIAL` pero `_etapasFlujo` tenía ambas columnas. Eliminada la columna `("NUEVO", ...)` del array.
+
+6. **`Pipeline.razor:548` — `CambiarEtapaOportunidadAsync` hacía GET de todas las oportunidades**: reemplazado por construcción directa del `ActualizarOportunidadRequest` desde los campos del `PipelineItem` ya en memoria (sin llamada extra a la API).
+
+7. **`CrmService.cs:697` — `CambiarEtapaLeadAsync` sin validación**: cualquier string podía grabarse como etapa. Agregado `HashSet<string> _etapasLeadValidas` y `throw ArgumentException` si no es válida.
+
+8. **`CrmService.cs:802` — Score usa `'PROSPECTO'` que no existe**: reemplazado por etapas reales (`NUEVO/CONTACTO_INICIAL/PRESENTACION/REVISITA/VENTA_GANADA`) con pesos escalonados; etapas legacy mantenidas para retrocompatibilidad.
+
+**Pendiente (no implementado — requiere diálogo)**: `CrearOportunidadAsync` envía `ValorEstimado: 0` hardcoded; sesga el KPI "Valor en embudo".
+
+## 46. Auditoría y fix Horario y Asistencia (octubre 2026)
+
+Auditoría completa del módulo. Se corrigieron **11 bugs** en `AsistenciaService.cs`, `AsistenciaController.cs`, `Asistencia.razor` y DTOs.
+
+### Bugs críticos corregidos
+
+1. **Sin transacciones en `CrearHorarioAsync`/`ActualizarHorarioAsync`**: un fallo entre el DELETE y los INSERTs dejaba el horario sin días. Fix: `conn.Open()` + `BeginTransaction()` + `tx.Commit()` en ambos métodos. Todos los `ExecuteAsync`/`ExecuteScalarAsync` reciben `transaction: tx`.
+
+2. **Semana incorrecta para `SEMANA_AB`** (`TieneAlmuerzoDiaAsync` y `CalcularTardanzaAsync`): usaba `isoWeek % 4` para todos los ciclos → producía `'C'`/`'D'` para ciclos AB que solo tienen `'A'`/`'B'` en BD → 50% de las semanas sin tardanza ni almuerzo. Fix: nuevo helper `ComputarSemana(isoWeek, tipoCiclo)` — AB: `isoWeek % 2 == 1 ? "A" : "B"`, SEMANA_4: `mod4→A/B/C/D`, FIJO: `"A"` (días tienen `Semana=NULL` en BD). Ambos métodos ahora obtienen todas las filas del día (sin filtro de Semana en SQL) y filtran en C# después de computar la semana correcta con el `TipoCiclo` devuelto por el JOIN.
+
+3. **`HorasEfectivas` ignoraba el segundo tramo** (almuerzo): calculaba solo `DATEDIFF(HoraEntrada, HoraSalida)` → 50% de las horas para empleados con almuerzo. Fix: `CASE WHEN HoraSalida2 IS NOT NULL THEN ... ELSE ...` con suma de ambos tramos.
+
+4. **`DateTime.UtcNow` en marcado QR vs `GETDATE()` (hora local) en SQL**: empleados marcando tarde (UTC-5) podían registrarse en el día siguiente. Fix: `DateTime.Now`.
+
+5. **Salida anterior a entrada aceptada en marcado manual**: no había validación `hora > HoraEntrada`. Fix: check en bloque SALIDA antes de cada UPDATE.
+
+### Bugs de seguridad corregidos
+
+6. **Cualquier empleado podía ver asistencia de todos**: `GET /lista` sin restricción de rol. Fix: si no es `Administracion`, el controller fuerza `empleadoId = empId` del usuario actual (no puede ver otros empleados).
+
+7. **Endpoints de escritura de horarios sin rol**: `POST/PUT/DELETE horarios`, `PATCH toggle-activo`, `POST empleados/{id}/horario` y `PUT config-qr` tenían `[Authorize]` sin rol. Fix: todos cambiados a `[Authorize(Roles = "Administracion")]`.
+
+### Bug de UI corregido
+
+8. **`HoraEntrada2`/`HoraSalida2` no aparecían en la tabla ni tarjetas**: el DTO `RegistroAsistenciaItem` no incluía esos campos ni en `NexoApi/Dtos` ni en `NexoWeb/Common/Dtos/RrhhDtos.cs`. Fix: campos agregados al DTO en ambos proyectos, columnas `Entrada 2`/`Salida 2` en tabla, filas condicionales en tarjetas.
+
+### Bugs menores pendientes (no bloqueantes)
+
+- **BUG 10 — Turnos nocturnos no soportados**: `Fecha = hora.Date` falla si la salida es el día siguiente. Requiere cambio de esquema (columna `FechaReferencia`) — pospuesto.
+- **BUG 14 — UI no valida `HoraSalida > HoraEntrada` al crear/editar horarios**: en `NuevoHorarioDialog.razor` y `EditarHorarioDialog.razor`. Menor, el backend ya valida en marcado manual.
+- **BUG 15 — Toggle desactiva horario con empleados sin advertencia**: el toggle deja de calcular tardanza para empleados asignados sin avisar. Menor, no corrompe datos.
+- **BUG 16 — Etiqueta "Marcar SALIDA (almuerzo)"** en la primera salida aunque no sea almuerzo. En `MarcarAsistencia.razor`.
+- **BUG 17 — Error silencioso en `VerHorarioDialog` al cargar empleados**: `catch { _asignados = []; }` sin Snackbar.
+- **BUG 18 — UNIQUE constraint no previene duplicados con `Semana = NULL`**: SQL Server no garantiza unicidad sobre NULL. Fix sugerido: índice filtrado `WHERE Semana IS NULL`. No implementado todavía.
+
+## 47. Subproductos anclados a Orden de Producción (octubre 2026)
+
+Implementa la generación automática de subproductos/mermas aprovechables (ej. aserrín, sobrantes) al cerrar una OP.
+
+### Tablas nuevas
+
+- **`Produccion.RecetaBOM_Subproducto`** — define qué subproductos genera cada receta, con cantidad por lote base y bodega destino opcional por subproducto.
+- **`Produccion.OrdenProduccionSubproducto`** — registra los subproductos realmente generados al cerrar cada OP (lote, cantidad, kardex ID).
+
+### Tipo Kardex nuevo
+
+- **`ENTRADA_SUBPRODUCTO` (ID 13, signo +1)** — distingue en el kardex las entradas de subproductos de las entradas de PT.
+
+### SP modificado: `sp_CerrarOrdenProduccion`
+
+Ahora incluye cursor `curSub` al final de la transacción (justo antes del COMMIT). Si la receta no tiene subproductos activos, el cursor abre y cierra con 0 iteraciones — comportamiento existente intacto. Por cada subproducto activo:
+1. Calcula `CantidadGenerada = CantidadPorLoteBase × (CantidadProducidaReal / RendimientoBase)`.
+2. Crea lote `SUB-OP{id}-A{subID}` en `Inventario.Lotes`.
+3. Actualiza `Inventario.InventarioStock` via MERGE en la bodega destino (o `BodegaDestinoPT` si no tiene bodega propia).
+4. Inserta movimiento Kardex `ENTRADA_SUBPRODUCTO`.
+5. Inserta fila en `Produccion.OrdenProduccionSubproducto`.
+
+### Endpoints API nuevos
+
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| GET  | `api/produccion/ordenes/recetas/{recetaId}/subproductos` | Lista subproductos de la receta |
+| POST | `api/produccion/ordenes/recetas/{recetaId}/subproductos` | Agrega subproducto a receta |
+| DELETE | `api/produccion/ordenes/recetas/subproductos/{id}` | Elimina subproducto de receta |
+| GET  | `api/produccion/ordenes/{id}/subproductos` | Lista subproductos generados por una OP |
+
+### Archivos modificados
+
+- `NexoApi/Features/Produccion/Dtos/OrdenProduccionDtos.cs` — DTOs: `SubproductoRecetaItem`, `SubproductoOpItem`, `AgregarSubproductoRecetaRequest`
+- `NexoApi/Features/Produccion/OrdenesProduccionService.cs` — 4 métodos nuevos + interface actualizada
+- `NexoApi/Features/Produccion/OrdenesProduccionController.cs` — 4 endpoints nuevos
+- `SQL/nexosql_compat2016.sql` — tablas, FKs, tipo Kardex, SP modificado
+- `SQL/patch_subproductos_op.sql` — patch idempotente para BDs existentes en producción
+
+### Pendiente
+
+- Ejecutar `patch_subproductos_op.sql` en cada BD cliente en `45.171.180.182\VISIONS`.
+- UI en Blazor: panel "Subproductos" en la vista de receta BOM y en la ficha de OP cerrada.
+
+## 48. Módulo Carpintería — Sistema de Medidas (octubre 2026)
+
+Activa con toggle **Settings → Tipo de Negocio → Sistema de Medidas** (columna `SistemaMedidas BIT` en `Organizacion.ConfiguracionEmpresa`, surfaceado en `ConfiguracionEmpresaState.SistemaMedidas`).
+
+### Tablas nuevas (5)
+
+| Tabla | Descripción |
+|---|---|
+| `Produccion.DespiecePiezas` | Piezas de corte por línea BOM (RecetaDetalleID FK) |
+| `Produccion.PlanCorte` | Cabecera plan de corte por OP; AnchoSierra DECIMAL(8,2) |
+| `Produccion.PlanCortePieza` | Piezas dentro del plan; FK ON DELETE CASCADE a PlanCorte |
+| `Produccion.OrdenEtapa` | Etapas por OP (PENDIENTE/EN_PROCESO/COMPLETADA); FechaCreacion |
+| `Produccion.SobranteMaterial` | Retazos reutilizables; estados DISPONIBLE/USADO/DESECHADO |
+
+**Script:** `SQL/patch_carpinteria_v1.sql` — idéntico a los bloques en `nexosql_compat2016.sql`.
+
+### Controllers API nuevos (en NexoApi/Features/Produccion/)
+
+- `DespiecePiezasController.cs` — rutas bajo `api/produccion`
+- `PlanCorteController.cs` — incluye `CalcularEstadisticas` (aprovechamiento %, kerf, pies tabla)
+- `OrdenEtapaController.cs` — inicializa 6 etapas default: CORTE→MECANIZADO→ARMADO→LIJADO→PINTURA→DESPACHO
+- `SobranteMaterialController.cs` — `api/produccion/sobrantes`
+
+### DTOs Web
+
+`NexoWeb/Common/Dtos/CarpinteriaDtos.cs` — todos los records cliente para los 4 controllers.
+
+### Componentes UI nuevos (NexoWeb/Components/Pages/Produccion/)
+
+| Componente | Acceso |
+|---|---|
+| `DespiecePiezasDialog.razor` | Recetas → detalle → ícono ✂️ por línea BOM |
+| `PlanCorteDialog.razor` | Órdenes → ícono ✂️ por orden |
+| `EtapasOrdenDialog.razor` | Órdenes → ícono árbol por orden |
+| `SobrantesPage.razor` | `/produccion/sobrantes` (nav lateral, solo si SistemaMedidas=true) |
+
+### Archivos modificados
+
+- `Settings.razor` — toggle SistemaMedidas en sección Tipo de Negocio
+- `EditarArticulo.razor` — sección Dimensiones físicas (Área, Volumen, Pies tabla, Peso)
+- `RecetaDetalleDialog.razor` — columna Despiece cuando SistemaMedidas=true
+- `ListaOrdenes.razor` — botones Plan de corte + Etapas cuando SistemaMedidas=true
+- `NavMenu.razor` — enlace Sobrantes bajo Producción cuando SistemaMedidas=true
+- `GestionEmpleadoDialog.razor` — tab Horas Extras (`Rrhh.HorasExtras`)
+- `nexosql_compat2016.sql` — 5 tablas carpintería + `SistemaMedidas` en ConfiguracionEmpresa + `Produccion.MedidasArticulo` + `Rrhh.HorasExtras`
+
+### Pendiente
+
+- Ejecutar `patch_carpinteria_v1.sql` en cada BD cliente en `45.171.180.182\VISIONS`.
+
+## 49. RRHH v3 — Contratos, Saldo Vacaciones, Alertas, Export Excel (octubre 2026)
+
+### Nuevas tablas (1)
+- `Rrhh.Contratos`: contrato laboral por empleado. Campos: TipoContrato (FIJO/INDEFINIDO/OBRA_LABOR/TEMPORAL/PRACTICAS), FechaInicio, FechaFin (nullable), SalarioBase, Notas, Estado (ACTIVO/TERMINADO/NO_RENOVADO).
+
+### Nuevos controllers
+- `ContratosController.cs` — `GET/POST api/rrhh/empleados/{id}/contratos`, `PATCH api/rrhh/contratos/{id}/estado`, `DELETE api/rrhh/contratos/{id}`
+
+### Nuevos endpoints en EmpleadosController
+- `GET api/rrhh/empleados/{id}/saldo-vacaciones` — computa DiasGanados (15/año pro-rata), DiasTomados (ausencias VACACIONES+APROBADA), DiasDisponibles.
+- `GET api/rrhh/empleados/alertas` — capacitaciones por vencer (30 días) + contratos por vencer (30 días, tolera tabla ausente) + ausencias PENDIENTE.
+- `GET api/rrhh/empleados/exportar/excel` — Excel con listado completo de empleados (ClosedXML via ExportService.GenerarExcelEmpleados).
+
+### ExportService
+- `GenerarExcelEmpleados(IEnumerable<EmpleadoExportRow>)` — 12 columnas, mismo patrón que GenerarExcelArticulos.
+
+### UI
+- `GestionEmpleadoDialog.razor` — nuevo tab "Contratos" (form crear + tabla) + bloque saldo vacaciones al inicio del tab Ausencias. `OnInitializedAsync` usa `Task.WhenAll` para cargar todo en paralelo.
+- `Empleados.razor` — banner de alertas debajo de InfoAyuda (chips agrupados por tipo); botón icono Export Excel en header.
+
+### Nuevos DTOs (ambos proyectos)
+- `ContratoItem`, `CrearContratoRequest`, `ActualizarEstadoContratoRequest`, `SaldoVacacionesItem`, `AlertaRrhh`, `EmpleadoExportRow` (solo API).
+
+### Pendiente
+- Ejecutar `patch_rrhh_contratos.sql` en cada BD cliente en `45.171.180.182\VISIONS`.
+
+## 50. PDF de Facturas y Órdenes de Compra (octubre 2026)
+
+### Nuevos archivos (API)
+- `NexoApi/Features/Facturacion/FacturaPdfService.cs` — QuestPDF A4; logo empresa, datos cliente, tabla de líneas zebra, totales, detalle de pagos, notas.
+- `NexoApi/Features/Compras/OrdenCompraPdfService.cs` — QuestPDF A4; logo empresa, datos proveedor, tabla de líneas con columnas Pedido/Recibido, totales.
+
+### Nuevos endpoints
+- `GET api/facturacion/facturas/{id}/pdf` → `FacturacionController` inyecta `FacturaPdfService`.
+- `GET api/compras/ordenes/{id}/pdf` → `OrdenesCompraController` inyecta `OrdenCompraPdfService`.
+
+### UI
+- `Facturas.razor` — `@inject IJSRuntime JS` + botón `PictureAsPdf` en tabla Pendientes, cards Pendientes, tabla Historial. `DescargarPdfAsync(int, string?)` usa `ApiClient.GetBytesAsync` → `nexoDescargarArchivo`.
+- `ListaOrdenesCompra.razor` — `@inject IJSRuntime JS` + botón PDF en panel detalle, cards Historial, tabla Historial. `DescargarPdfOCAsync(int)` mismo patrón.
+
+### Registrado en Program.cs
+```csharp
+builder.Services.AddScoped<NexoApi.Features.Facturacion.FacturaPdfService>();
+builder.Services.AddScoped<NexoApi.Features.Compras.OrdenCompraPdfService>();
+```
+
+### Sin cambios de BD ni SQL pendiente.
+
+---
+
+## 51. Cuadrar Horario (octubre 2026)
+
+Nuevo módulo en RRHH > Tiempo (tab 4 "Cuadrar Horario").
+
+### Tablas nuevas (SQL en `NexoApi/sql/migration_cuadre_horario_v1.sql` — pendiente ejecutar)
+- `Rrhh.PlantillaHorario` — plantillas de optimización (nombre, empleado opcional, horario base opcional)
+- `Rrhh.RestriccionHorario` — reglas/restricciones por plantilla, ON DELETE CASCADE
+- `Rrhh.HorarioGenerado` — horarios generados (modo, rango, totales)
+- `Rrhh.HorarioGeneradoDia` — días individuales del horario generado
+
+### Tipos de restricción soportados
+| TipoRestriccion | Parámetros JSON | Efecto |
+|---|---|---|
+| `SIEMPRE_LIBRE` | `{"DiaSemana":6}` | Ese día de semana siempre libre |
+| `SIEMPRE_TRABAJA` | `{"DiaSemana":6}` | Ese día de semana siempre trabaja |
+| `PRIMER_DIA_SEMANA_MES` | `{"DiaSemana":6}` | Primer [día] del mes = trabajo |
+| `ULTIMO_DIA_SEMANA_MES` | `{"DiaSemana":6}` | Último [día] del mes = trabajo |
+| `TURNO_DIA_SEMANA` | `{"DiaSemana":6,"Entrada":"08:00","Salida":"14:00"}` | Horario diferente ese día |
+| `FECHA_TRABAJA` | `{"Fecha":"2026-12-25"}` | Fecha específica = trabajo |
+| `FECHA_LIBRE` | `{"Fecha":"2026-12-25"}` | Fecha específica = libre |
+| `MAX_DIAS_CONSECUTIVOS` | `{"Max":5}` | Fuerza descanso al exceder racha |
+| `MIN_HORAS_SEMANA` | `{"Horas":40}` | Alerta si semana queda bajo mínimo |
+| `MAX_HORAS_SEMANA` | `{"Horas":48}` | Alerta si semana excede máximo |
+
+### Modos de generación
+- `MES`: 1 mes desde fecha inicio
+- `ANO`: 12 meses desde fecha inicio
+- `PERMANENTE`: 2 años hacia adelante
+- `TEMPORAL`: rango personalizado
+
+### API (`api/rrhh/cuadre/...`)
+- CRUD plantillas + restricciones
+- `POST plantillas/{id}/generar` → genera y persiste
+- `GET generados/{id}/exportar/pdf` → QuestPDF calendario A4 landscape
+- `GET generados/{id}/exportar/excel` → ClosedXML 2 hojas (Resumen + Horario)
+
+### Archivos clave
+- `NexoApi/Features/Rrhh/HorarioCuadreService.cs` — algoritmo puro C#, sin SP
+- `NexoApi/Features/Rrhh/HorarioCuadreController.cs`
+- `NexoApi/Features/Rrhh/HorarioCuadrePdfService.cs`
+- `NexoApi/Common/Export/ExportService.cs` → `GenerarExcelHorario()`
+- `NexoWeb/Components/Pages/Rrhh/CuadrarHorario.razor` — componente completo con todos los diálogos
+
+## 52. NEXO↔Visions TipDoc/TipoMovimiento + limpieza de menú (octubre 2026)
+
+### TipDoc/TipoMovimiento flow — NEXO→VISIONS (salidas y entradas)
+
+Completado el flujo bidireccional de selección de tipo de documento al confirmar en VISIONS.
+
+#### Salidas (NEXO→VISIONS vía frm_nexo + FRMVENTAS)
+- `frm_nexo.vb`: combo `cbo_tipdoc` rellena con `{FACTURA, COTIZACION, REMISION, ORDEN COMPRA}` (TIQUETE quitado — no existe en FRMVENTAS). Al seleccionar fila, pre-carga el TipDoc de NEXO. btn_facturar_Click guarda `Variables.NEXO_TIPDOC_PENDIENTE` antes de llamar `facturar_pedido_web`.
+- `FRMVENTAS.vb` — confirm post-GRABAR: usa `NEXO_TIPDOC_PENDIENTE` para TipDocVisions; solo limpia vars si SP retorna True (conditional reset — permite reintentar si falla).
+- `FRMVENTAS.vb` — `select_tipdoc()` (~línea 1462): guard `If Variables.NEXO_FACTURA_PENDIENTE = 0 Then` alrededor de los overrides `FIJAORDCOM`/`BORRASALI` — evita que BUSCACONSECUTIVO corra con TipDoc incorrecto.
+
+#### Entradas (NEXO→VISIONS vía frm_nexo_entradas + FRMENTRADAS)
+- `frm_nexo_entradas.vb`: nuevo `cbo_tipmov {FACTURA, REMISION, PEDIDO}`. NEXO devuelve `TipoMovimiento='COMPRA'` por defecto → mapeado a `FACTURA`. btn_recibir_Click guarda `Variables.NEXO_TIPMOV_PENDIENTE` antes de llamar `recibir_pedido_nexo`.
+- `FRMENTRADAS.vb` — `recibir_pedido_nexo`: re-aplica `NEXO_TIPMOV_PENDIENTE` DESPUÉS de `buscarDocumento()` (rama N>1 puede sobreescribir TIPDOC en líneas 3782/3796) y llama `BUSCACONSECUTIVO()`. NroDoc usa `txt_prefijo + NRODOC`. Conditional reset. FormClosing + LIMPIAR() también limpian vars.
+
+#### Variables nuevas en Variables.vb
+```vb
+Public Shared NEXO_TIPDOC_PENDIENTE As String = ""   ' TipDoc elegido en frm_nexo
+Public Shared NEXO_TIPMOV_PENDIENTE As String = ""   ' TipDoc elegido en frm_nexo_entradas
+```
+
+#### TareaInicializarVisions — guard Estado='PENDIENTE'
+`NEXO_SP_ConfirmarFactura` y `NEXO_SP_ConfirmarPedido` ahora incluyen `AND Estado = 'PENDIENTE'` en el WHERE — impide reconfirmar documentos ya procesados si el agente reinicia.
+
+### VISIONS→NEXO cotización — sin movimiento de inventario (confirmado)
+
+`IntegracionService.cs` líneas 258-267: cuando llega un evento con `TipDoc='COTIZACION'`, solo marca `Procesado=1` **sin** ejecutar `sp_ProcesarEventoEntrante`. El SP de inventario solo corre para FACTURA/REMISION/TIQUETE. Al convertir cotización a factura en VISIONS, se genera un documento nuevo (FACTURA en MOVDETALLES) que el agente exporta como evento separado con stock real.
+
+**Script limpieza BDs existentes**: `SQL/patch_limpieza_cotizaciones_visions.sql` — inserta en `FacturasExportadasVisions` las cotizaciones antiguas (pre-Fix A) con VisionsConfirmado=0 y sin cotización activa referenciándolas, para que el agente no las re-exporte.
+
+### Limpieza NavMenu.razor
+
+Items removidos (contenido ya accesible desde workspace o dashboard):
+
+| Item removido | Estaba en workspace |
+|---|---|
+| Cotizaciones (`/crm/cotizaciones`) | Módulo desactivado |
+| Horarios | `TiempoWorkspace` (`/rrhh/tiempo`) |
+| Asistencia | `TiempoWorkspace` |
+| Ausencias y Vacaciones | `TiempoWorkspace` |
+| Cargos y Departamentos | `EstructuraWorkspace` (`/rrhh/estructura`) |
+| Organigrama | `EstructuraWorkspace` |
+| Comisiones | `CompensacionWorkspace` (`/rrhh/compensacion`) |
+| Reportes > Comparativo Sedes | Ya en dashboard BI |
+
+RRHH nav resultado: **Empleados · Gestión de Tiempo · Compensación · Estructura**
+
+### ImportarXmlController — error format
+
+`catch (Exception ex)` ahora devuelve `StatusCode(500, new { error = "..." })` en lugar de string plano — el cliente puede parsear el mensaje real en vez de mostrar "Internal Server Error".
+
+### ConocimientoController — constructor duplicado eliminado
+
+Había dos constructores (uno sin `IWebHostEnvironment`). El segundo causaba error al intentar acceder `_env` en `SubirImagen`/`ServirImagen`. Eliminado. La tabla `Conocimiento.Articulos` ya existe en `nexosql_compat2016.sql` — si la BD de producción da error 500 en Base de Conocimiento, verificar que el compat fue ejecutado en esa BD.
+
+### Imágenes en BD, no en disco — Conocimiento y Soporte (octubre 2026)
+
+`ConocimientoController` y `SoporteController` ya **no** usan `IWebHostEnvironment` ni carpeta `Storage/`. Las imágenes se guardan en BD como `VARBINARY(MAX)`.
+
+**Tablas nuevas** (idempotentes en compat):
+- `Conocimiento.Imagenes` — `ImagenID UNIQUEIDENTIFIER PK`, `Nombre NVARCHAR(200) UNIQUE`, `Contenido VARBINARY(MAX)`, `ContentType NVARCHAR(100)`, `FechaCreacion DATETIME2`
+- `Soporte.Imagenes` — misma estructura
+
+**Flujo**:
+- `POST api/conocimiento/imagenes` → lee bytes en `MemoryStream`, `INSERT INTO Conocimiento.Imagenes`, devuelve `{ Url = "api/conocimiento/imagenes/{guid.ext}" }`
+- `GET api/conocimiento/imagenes/{nombre}` → `SELECT Contenido, ContentType WHERE Nombre = @Nombre`, devuelve `File(bytes, contentType)`
+- Idem para `api/soporte/imagenes`
+
+**Dependencia de inyección**: ambos controllers reciben `IDbConnectionFactory _db` (Dapper, igual que servicios). No inyectan `IWebHostEnvironment`.
+
+**Pendiente en producción**: ejecutar scripts en cada BD de cliente antes de subir esta versión de la API:
+```sql
+-- Conocimiento.Imagenes
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='Conocimiento' AND TABLE_NAME='Imagenes')
+CREATE TABLE Conocimiento.Imagenes ( ... );  -- ver nexosql_compat2016.sql
+
+-- Soporte.Imagenes
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='Soporte' AND TABLE_NAME='Imagenes')
+CREATE TABLE Soporte.Imagenes ( ... );  -- ver nexosql_compat2016.sql
+```
+
+## 53. Grupos Base de Conocimiento (octubre 2026)
+
+Artículos de Base de Conocimiento pueden anclarse a un grupo. Grupos son filtrables desde `ConocimientoIndex.razor` con chips.
+
+### Tablas nuevas (en nexosql_compat2016.sql — **pendiente en producción**)
+```sql
+Conocimiento.Grupos (GrupoID PK IDENTITY, Nombre NVARCHAR(100) NOT NULL, Descripcion NVARCHAR(500) NULL,
+                     Orden INT DEFAULT 0, Activo BIT DEFAULT 1)
+-- Columna nueva en tabla existente:
+ALTER TABLE Conocimiento.Articulos ADD GrupoID INT NULL
+-- FK: FK_ConocimientoArticulos_Grupos → Conocimiento.Grupos(GrupoID)
+```
+
+### Archivos clave
+- `ConocimientoService.cs` — `ListarGruposAsync`, `CrearGrupoAsync`, `ActualizarGrupoAsync`, `EliminarGrupoAsync` (soft delete); LEFT JOINs incluyen `AND g.Activo = 1` para no mostrar grupos eliminados
+- `ConocimientoDtos.cs` — `GrupoItem`, `CrearGrupoRequest`, `ActualizarGrupoRequest`; `ArticuloResumenItem` y `ArticuloItem` incluyen `int? GrupoID, string? GrupoNombre`
+- `ConocimientoController.cs` — endpoints `GET/POST/PUT/DELETE api/conocimiento/grupos`; `GET api/conocimiento` acepta `?grupoId={int}`
+- `GestionarGruposDialog.razor` — dialog CRUD inline (edición en fila, agregar al pie); `MudDialogInstance` (no `IMudDialogInstance`)
+- `ConocimientoIndex.razor` — chips "Todos" + uno por grupo activo; icono carpeta abre dialog
+- `ArticuloEditar.razor` — `MudSelect T="int?"` con Placeholder="Sin grupo"; limpia `_grupoId` si grupo fue soft-deleted
+- `ArticuloVer.razor` — chip `Color.Secondary Filled` para grupo antes del chip de categoría
+
+### Reglas UX
+- `GrupoID` nullable — artículo sin grupo es válido
+- Soft delete (`Activo=0`) no rompe artículos existentes; solo desaparece de filtros y selects
+- `_guardando` siempre en `try/finally` en el dialog para no atascar botones ante error de API
+
+### Bugs corregidos post-review (misma sesión oct 2026)
+1. `GestionarGruposDialog` — `EliminarGrupo` llamaba `MudDialog.Close()` → cerraba al primer delete; eliminado, solo `Cerrar()` cierra el dialog
+2. `GestionarGruposDialog` — `AgregarGrupo` y `GuardarEdicion` sin `try/finally` → `_guardando` atascado si API falla; envueltos en `try/finally`
+3. `ConocimientoService` — LEFT JOIN sin `AND g.Activo = 1` → grupos soft-deleted aparecían en chips de artículos; corregido en ambas queries (`ListarAsync` y `ObtenerAsync`)
+4. `ArticuloEditar` — al editar artículo con grupo soft-deleted, `_grupoId` retenía el ID eliminado; ahora se limpia si grupo no está en lista activa: `art.GrupoID.HasValue && _grupos.Any(g => g.GrupoID == art.GrupoID) ? art.GrupoID : null`
+
+## 55. Bugs corregidos oct 2026 — Barras + Comisiones
+
+### XmlComprasService — Invalid column name 'Barras'
+`Catalogo.Tarjetas` no tiene columna `Barras`. `XmlComprasService.cs` la referenciaba en SELECT y WHERE.
+Fix: query simplificado a solo `WHERE Referencia IN @Codigos`. Artículos sin `Referencia` coincidente van a "Sin resolver". `TarjetaRow` record actualizado sin `Barras`.
+**Pendiente futuro:** si se necesita matching por código de barras, agregar `Barras NVARCHAR(100) NULL` a `Catalogo.Tarjetas` y restaurar búsqueda dual.
+
+### Comisiones — error 500 al cargar
+`Rrhh.ConfigComision` y `Facturacion.Facturas.VendedorID` nunca se migraron a BD.
+Fix: ambos agregados a `nexosql_compat2016.sql` (idempotentes). **Ejecutar script en cada BD cliente.**
+- `Facturacion.Facturas.VendedorID INT NULL` + FK a `Rrhh.Empleados`
+- `Rrhh.ConfigComision` (ConfigID PK, EmpleadoID UNIQUE, PorcentajeBase, MetaMensual, BonoPorMeta, Activo)
+Facturas existentes quedan con `VendedorID NULL` → comisiones históricas en $0 (esperado).
+
+## 56. Mejoras Base de Conocimiento — Imágenes + Excerpt + Búsqueda (oct 2026)
+
+### Proxy de imágenes en Program.cs (NexoWeb)
+`/api/conocimiento/imagenes/{nombre}` y `/api/soporte/imagenes/{nombre}` no tenían proxy en NexoWeb. Las imágenes en `<img src="...">` llegaban a NexoWeb → 404. Agregadas ambas rutas usando la función `ProxyImagen` existente, igual que otros endpoints de imagen.
+
+### Editor — imágenes como thumbnails (no markdown en textarea)
+`ArticuloEditar.razor` ya no inserta `![imagen](url)` en `_contenido`. Ahora:
+- Imágenes subidas van a `List<string> _imagenesAdjuntas`
+- Se muestran como thumbnails 52×52 debajo del textarea con botón × para eliminar
+- Al cargar artículo existente: regex `!\[[^\]]*\]\(([^)]+)\)` extrae URLs de imágenes del contenido y las separa a `_imagenesAdjuntas`; `_contenido` muestra solo texto
+- `ContenidoFinal()` recompone `_contenido + "\n" + imágenes markdown` antes de guardar
+
+### Index — excerpt + thumbnail en tarjetas
+`ConocimientoIndex.razor` tarjetas ahora muestran:
+- Excerpt de 110 chars del contenido (markdown de imágenes removido con regex)
+- Thumbnail 52×52 de primera imagen si el artículo tiene una
+- Helpers `Excerpt(contenido)` y `PrimerImagen(contenido)` inline en `@code`
+
+### Búsqueda en contenido
+`ConocimientoService.ListarAsync` WHERE ahora incluye `OR a.Contenido LIKE '%' + @Busqueda + '%'`. `ArticuloResumenItem` DTO incluye `string? Contenido` tanto en API como en Web.
+
+## 54. Devoluciones (octubre 2026)
+
+Módulo en `Features/Facturacion/` — `DevolucionController`, `DevolucionService`, `DevolucionDialog.razor`.
+
+### Tipos
+| Tipo | Acción inventario | Kardex |
+|---|---|---|
+| `CLIENTE` | Stock sube (MERGE InventarioStock) | `ENTRADA_DEVOLUCION_CLIENTE` |
+| `PROVEEDOR` | Stock baja (UPDATE, valida disponible) | `SALIDA_DEVOLUCION_PROVEEDOR` |
+
+### Flujo `CrearAsync`
+1. INSERT cabecera `Facturacion.Devoluciones` (con `FacturaOrigenID` nullable)
+2. Resuelve `TipoMovID` de `Kardex.TiposMovimientoKardex` por `Codigo` — lanza si no existe
+3. Resuelve `BodegaVentaVisionsID` de `Organizacion.CentrosCosto` — **requerido**, lanza si NULL
+4. Por cada línea: INSERT `Facturacion.DevolucionLineas` → MERGE/UPDATE `Inventario.InventarioStock` → INSERT `Kardex.KardexMovimientos`
+5. UPDATE `StockRestituido=1` → commit
+
+### Restricciones
+- `CentroCostoID` requerido con `BodegaVentaVisionsID` configurado
+- PROVEEDOR valida stock disponible antes de restar — error explícito con cantidades
+- Sin reverso: no existe endpoint de anulación
+- No genera nota crédito electrónica DIAN
+
+## 57. Fixes Reportes + Canal Visions + Estado Facturas (oct 2026)
+
+### 57.1 — Fix CanalPrincipal incorrecto en reportes
+- **Problema**: reportes mostraban canal "NEXO" para artículos vendidos solo en Visions POS
+- **Causa**: CTEs `nexo` en `ReportesService.cs` no excluían facturas creadas por el agente (`VisionsConfirmado = 1`)
+- **Fix**: `AND f.VisionsConfirmado = 0` en los 5 CTEs nexo de: `ventas_por_periodo`, `ventas_por_articulo`, `ventas_por_cliente`, `top_articulos`, `rotacion_inventario`
+
+### 57.2 — Chip "Pag. Visions" en Facturas.razor
+- **Problema**: facturas pagadas en Visions mostraban chip rojo "Pendiente" en NEXO (pagos ocurren en Visions, tabla Pagos de NEXO queda vacía → Estado="PENDIENTE")
+- **Fix**: cuando `VisionsConfirmado = true` → chip verde "Pag. Visions" en las 4 ubicaciones (tabla/cards × PENDIENTES/HISTORIAL)
+- La pestaña PENDIENTES ya los filtraba correctamente (soloNoPagadas=true agrega `AND f.VisionsConfirmado = 0`)
+
+### 57.3 — Reportes: Excel con fechas + PDF
+- Excel: 3 filas cabecera (título en azul bold 14pt, rango "Período: DD/MM/YYYY — DD/MM/YYYY" en gris itálico, separador), datos inician fila 5
+- PDF: endpoint `POST api/reportes/exportar-pdf`, `ExportarPdfAsync` con QuestPDF (landscape si >5 columnas, header azul, rayas, paginado)
+- Botón "Exportar PDF" (Color.Error) en `/reportes` y en cada tarjeta de submodulos
+
+### 57.4 — Fix títulos invisibles en modo oscuro (reportes)
+- **Causa**: 4 páginas de reportes sin `.razor.css` → CSS isolation de Blazor no aplica `.inv-header__title { color: var(--n-text-1) }` → browser default negro invisible en fondo oscuro
+- **Fix**: creados `Reportes.razor.css`, `VentasReportes.razor.css`, `InventarioReportes.razor.css`, `ClientesReportes.razor.css` con bloque `inv-header` estándar
+
+### 57.5 — Fix cotizaciones procesadas como facturas (patch SQL ejecutado)
+- **Problema**: versiones anteriores del agente llamaban `sp_ProcesarEventoEntrante` para TipDoc=COTIZACION → decrementaba stock, creaba Kardex, aumentaba `InventarioReportadoVisions`
+- **Fix agente**: `esCotizacion` check en `IntegracionService.cs` líneas ~260 y ~1085 (main + reproceso) — bug no puede repetirse
+- **Patch BD**: `SQL/patch_reproceso_cotizaciones.sql` — revertir stock/kardex/InventarioReportadoVisions de cotizaciones ya procesadas. **Ejecutar en producción** (cambiar ROLLBACK→COMMIT después de verificar diagnóstico)
+
+## 58. Fix doble descuento ENTREGA+FACTURA (oct 2026)
+
+### Problema
+Visions genera dos eventos `TipoEvento='VENTA'` para una misma venta cuando existe flujo ENTREGA?FACTURA:
+- ENTREGA (fecha entrega f�sica) ? NEXO procesaba y descontaba stock
+- FACTURA (fecha facturaci�n, 1 d�a despu�s) ? NEXO volv�a a descontar stock
+
+Resultado: stock doble-decrementado para esas referencias. Detectado comparando reporte Visions "RPREFERENCIASVENDIDAS" vs `EventosEntrantes`: REF 473 (+1 ud) y REF 630 (+2 uds) en el per�odo 29/09�29/10/2026.
+
+### Fix en c�digo (`IntegracionService.cs` ~l�nea 260)
+Cuando llega `TipDoc='FACTURA'`: verificar si existe `ENTREGA` procesada del mismo art�culo en �3 d�as.
+- Si existe ? marcar FACTURA como procesada sin descontar stock (ENTREGA ya lo hizo)
+- Si no existe ? procesar FACTURA normalmente (venta directa sin ENTREGA previa)
+
+```csharp
+var facturaConEntregaPrevia = false;
+if (string.Equals(r.TipDoc, "FACTURA", StringComparison.OrdinalIgnoreCase))
+{
+    facturaConEntregaPrevia = await connection.ExecuteScalarAsync<int>(@"
+        SELECT COUNT(1) FROM Integracion.EventosEntrantes
+        WHERE CodigoArticuloVisions = @Ref AND CentroCostoID = @CcId
+          AND TipDoc = 'ENTREGA' AND Procesado = 1
+          AND ABS(DATEDIFF(day, FechaEventoOrigen, @Fecha)) <= 3",
+        new { Ref = r.CodigoArticuloVisions, CcId = centroCostoId, Fecha = r.FechaEventoOrigen }) > 0;
+}
+if (esCotizacion || facturaConEntregaPrevia) { /* solo Procesado=1, sin stock */ }
+```
+
+### Patch BD
+`SQL/patch_revertir_factura_entrega_duplicada.sql` � **pendiente ejecutar en producci�n**
+- Revierte Kardex de las 2 FACTURAs duplicadas (REF 473: 1 ud, REF 630: 2 uds)
+- Suma 3 unidades a `InventarioStock` de los art�culos afectados
+
+### Nota sobre precios
+`PrecioArticuloVisions` en `EventosEntrantes` es precio snapshot al momento del evento.
+Si Visions aplica descuento o cambia precio en la factura final, NEXO NO recibe ese cambio
+(el trigger solo dispara en INSERT de MOVDETALLES, no en UPDATE de precios).
+Diferencia detectada en comparativo: $17.7M entre total PDF Visions y total NEXO para per�odo 29/09�29/10/2026 � causa normal, no bug.

@@ -1,4 +1,5 @@
 @using NexoWeb.Common.Dtos
+@inject NexoWeb.Common.ApiClient.INexoApiClient ApiClient
 
 <MudDialog>
     <DialogContent>
@@ -15,9 +16,12 @@
 
         @if (_modo == "existente")
         {
-            <ArticuloAutocomplete Value="_articuloSeleccionado"
-                                  ValueChanged="@(a => _articuloSeleccionado = a)"
-                                  Label="Articulo (Producto Terminado)" />
+            <MudAutocomplete T="ArticuloItem?" @bind-Value="_articuloSeleccionado"
+                             Label="Artículo (Producto Terminado)"
+                             SearchFunc="BuscarArticulos"
+                             ToStringFunc="@(a => a is null ? "" : $"{a.Referencia} — {a.Nombre}")"
+                             Variant="Variant.Outlined" Class="mb-3"
+                             MinCharacters="0" ResetValueOnEmptyText="true" DebounceInterval="300" />
         }
         else
         {
@@ -74,6 +78,9 @@
 
         MudDialog.Close(DialogResult.Ok(request));
     }
+
+    private Task<IEnumerable<ArticuloItem>> BuscarArticulos(string? texto, CancellationToken ct)
+        => ApiClient.BuscarArticulosAsync(texto, ct);
 
     private void Cancelar() => MudDialog.Cancel();
 }

@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using Dapper;
 using NexoApi.Common.Data;
+using NexoApi.Features.Crm.Dtos;
 using NexoApi.Features.WhatsApp.Dtos;
 
 namespace NexoApi.Features.WhatsApp;
@@ -11,6 +12,11 @@ public interface IWhatsAppService
     Task<WhatsAppConfigItem> ObtenerConfigAsync();
     Task GuardarConfigAsync(WhatsAppConfigItem config);
     Task<WhatsAppResponse> EnviarAsync(string telefono, string mensaje);
+
+    Task<IEnumerable<NumeroWhatsAppItem>> ListarNumerosAsync();
+    Task<int> CrearNumeroAsync(CrearNumeroWhatsAppRequest req);
+    Task ToggleNumeroAsync(int numeroWaId);
+    Task EliminarNumeroAsync(int numeroWaId);
 }
 
 public class WhatsAppService(HttpClient http, IDbConnectionFactory db) : IWhatsAppService
@@ -80,6 +86,48 @@ public class WhatsAppService(HttpClient http, IDbConnectionFactory db) : IWhatsA
         {
             return new WhatsAppResponse(false, null, ex.Message);
         }
+    }
+
+    public async Task<IEnumerable<NumeroWhatsAppItem>> ListarNumerosAsync()
+    {
+        using var conn = db.CreateConnection();
+        return await conn.QueryAsync<NumeroWhatsAppItem>(@"
+            SELECT n.NumeroWAID, n.Descripcion, n.Numero,
+                   n.EmpleadoID,
+                   ISNULL(e.Nombres + ' ' + e.Apellidos, NULL) AS NombreEmpleado,
+                   n.CentroCostoID,
+                   cc.Nombre AS NombreCentroCosto,
+                   n.Activo
+            FROM Organizacion.NumerosWhatsApp n
+            LEFT JOIN Rrhh.Empleados e ON e.EmpleadoID = n.EmpleadoID
+            LEFT JOIN Organizacion.CentrosCosto cc ON cc.CentroCostoID = n.CentroCostoID
+            ORDER BY n.Descripcion");
+    }
+
+    public async Task<int> CrearNumeroAsync(CrearNumeroWhatsAppRequest req)
+    {
+        using var conn = db.CreateConnection();
+        return await conn.ExecuteScalarAsync<int>(@"
+            INSERT INTO Organizacion.NumerosWhatsApp (Descripcion, Numero, EmpleadoID, CentroCostoID)
+            OUTPUT INSERTED.NumeroWAID
+            VALUES (@Descripcion, @Numero, @EmpleadoID, @CentroCostoID)",
+            req);
+    }
+
+    public async Task ToggleNumeroAsync(int numeroWaId)
+    {
+        using var conn = db.CreateConnection();
+        await conn.ExecuteAsync(
+            "UPDATE Organizacion.NumerosWhatsApp SET Activo = ~Activo WHERE NumeroWAID = @id",
+            new { id = numeroWaId });
+    }
+
+    public async Task EliminarNumeroAsync(int numeroWaId)
+    {
+        using var conn = db.CreateConnection();
+        await conn.ExecuteAsync(
+            "DELETE FROM Organizacion.NumerosWhatsApp WHERE NumeroWAID = @id",
+            new { id = numeroWaId });
     }
 
     private record ConfigRow(string? AccountSid, string? AuthToken, string FromNumber, bool Activo);

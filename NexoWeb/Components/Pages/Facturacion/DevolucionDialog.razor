@@ -1,4 +1,4 @@
-@using NexoWeb.Common.Dtos
+﻿@using NexoWeb.Common.Dtos
 @inject INexoApiClient ApiClient
 @inject ISnackbar Snackbar
 
@@ -98,7 +98,7 @@
     [CascadingParameter] MudDialogInstance MudDialog { get; set; } = null!;
 
     private string _tipo = "CLIENTE";
-    private DateTime? _fecha = DateTime.Today;
+    private DateTime? _fecha = NexoWeb.Common.ColombiaClock.Today;
     private string? _nroDoc;
     private string? _motivo;
     private int? _clienteId;
@@ -151,7 +151,7 @@
                 ClienteID:  _tipo == "CLIENTE"   ? _clienteId   : null,
                 ProveedorID: _tipo == "PROVEEDOR" ? _proveedorId : null,
                 CentroCostoID: _centroCostoId,
-                Fecha: _fecha ?? DateTime.Today,
+                Fecha: _fecha ?? NexoWeb.Common.ColombiaClock.Today,
                 Motivo: _motivo,
                 NroDoc: _nroDoc,
                 Lineas: _lineas

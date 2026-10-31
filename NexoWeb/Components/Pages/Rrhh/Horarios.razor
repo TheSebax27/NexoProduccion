@@ -239,7 +239,7 @@
 
     int? _asigEmpleadoId;
     int? _asigHorarioId;
-    DateTime? _asigDesde = DateTime.Today;
+    DateTime? _asigDesde = NexoWeb.Common.ColombiaClock.Today;
     bool _asignando;
 
     bool AsignacionValida =>
@@ -339,12 +339,12 @@
                 new AsignarHorarioEmpleadoRequest(_asigHorarioId!.Value, _asigDesde!.Value));
 
             var horarioNombre = _horarios.FirstOrDefault(h => h.HorarioID == _asigHorarioId)?.Nombre ?? "";
-            var emp = _empleadosSinHorario.FirstOrDefault(e => e.EmpleadoID == _asigEmpleadoId.Value);
+            var emp = _empleadosSinHorario.FirstOrDefault(e => e.EmpleadoID == _asigEmpleadoId!.Value);
             var empleadoNombre = emp is not null ? $"{emp.Nombres} {emp.Apellidos}" : "";
             Snackbar.Add($"Horario '{horarioNombre}' asignado a {empleadoNombre} desde {_asigDesde!.Value:dd/MM/yyyy}.", Severity.Success);
             _asigEmpleadoId = null;
             _asigHorarioId = null;
-            _asigDesde = DateTime.Today;
+            _asigDesde = NexoWeb.Common.ColombiaClock.Today;
             // Recargar empleados sin horario (el asignado ya no debe aparecer)
             _empleadosSinHorario = await Api.GetAsync<List<EmpleadoSimpleItem>>("api/rrhh/asistencia/empleados-sin-horario") ?? [];
         }

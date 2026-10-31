@@ -1,68 +1,4 @@
-﻿USE [master]
-GO
-/****** Object:  Database [NEXO_ERP]    Script Date: 1/09/2026 5:35:41 p. m. ******/
-CREATE DATABASE [NEXO_ERP]
-GO
-ALTER DATABASE [NEXO_ERP] SET COMPATIBILITY_LEVEL = 130
-GO
-IF (1 = FULLTEXTSERVICEPROPERTY('IsFullTextInstalled'))
-begin
-EXEC [NEXO_ERP].[dbo].[sp_fulltext_database] @action = 'enable'
-end
-GO
-ALTER DATABASE [NEXO_ERP] SET ANSI_NULL_DEFAULT OFF 
-GO
-ALTER DATABASE [NEXO_ERP] SET ANSI_NULLS OFF 
-GO
-ALTER DATABASE [NEXO_ERP] SET ANSI_PADDING OFF 
-GO
-ALTER DATABASE [NEXO_ERP] SET ANSI_WARNINGS OFF 
-GO
-ALTER DATABASE [NEXO_ERP] SET ARITHABORT OFF 
-GO
-ALTER DATABASE [NEXO_ERP] SET AUTO_CLOSE OFF
-GO
-ALTER DATABASE [NEXO_ERP] SET AUTO_SHRINK OFF 
-GO
-ALTER DATABASE [NEXO_ERP] SET AUTO_UPDATE_STATISTICS ON 
-GO
-ALTER DATABASE [NEXO_ERP] SET CURSOR_CLOSE_ON_COMMIT OFF 
-GO
-ALTER DATABASE [NEXO_ERP] SET CURSOR_DEFAULT  GLOBAL 
-GO
-ALTER DATABASE [NEXO_ERP] SET CONCAT_NULL_YIELDS_NULL OFF 
-GO
-ALTER DATABASE [NEXO_ERP] SET NUMERIC_ROUNDABORT OFF 
-GO
-ALTER DATABASE [NEXO_ERP] SET QUOTED_IDENTIFIER OFF 
-GO
-ALTER DATABASE [NEXO_ERP] SET RECURSIVE_TRIGGERS OFF 
-GO
-ALTER DATABASE [NEXO_ERP] SET  ENABLE_BROKER 
-GO
-ALTER DATABASE [NEXO_ERP] SET AUTO_UPDATE_STATISTICS_ASYNC OFF 
-GO
-ALTER DATABASE [NEXO_ERP] SET DATE_CORRELATION_OPTIMIZATION OFF 
-GO
-ALTER DATABASE [NEXO_ERP] SET TRUSTWORTHY OFF 
-GO
-ALTER DATABASE [NEXO_ERP] SET ALLOW_SNAPSHOT_ISOLATION OFF 
-GO
-ALTER DATABASE [NEXO_ERP] SET PARAMETERIZATION SIMPLE 
-GO
-ALTER DATABASE [NEXO_ERP] SET READ_COMMITTED_SNAPSHOT OFF 
-GO
-ALTER DATABASE [NEXO_ERP] SET HONOR_BROKER_PRIORITY OFF 
-GO
-ALTER DATABASE [NEXO_ERP] SET RECOVERY SIMPLE 
-GO
-ALTER DATABASE [NEXO_ERP] SET  MULTI_USER 
-GO
-ALTER DATABASE [NEXO_ERP] SET PAGE_VERIFY CHECKSUM  
-GO
-ALTER DATABASE [NEXO_ERP] SET DB_CHAINING OFF 
-GO
-USE [NEXO_ERP]
+﻿USE [NEXO_ERP]
 GO
 /****** Object:  Schema [Auditoria]    Script Date: 1/09/2026 5:35:41 p. m. ******/
 CREATE SCHEMA [Auditoria]
@@ -310,42 +246,6 @@ UNIQUE NONCLUSTERED
 )WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON) ON [PRIMARY]
 ) ON [PRIMARY]
 GO
-/****** Object:  View [Produccion].[vw_ProduccionPlanVsReal]    Script Date: 1/09/2026 5:35:41 p. m. ******/
-SET ANSI_NULLS ON
-GO
-SET QUOTED_IDENTIFIER ON
-GO
-
-CREATE VIEW [Produccion].[vw_ProduccionPlanVsReal] AS
-SELECT
-    CAST(op.FechaPlanificada AS DATE) AS Fecha,
-    cc.CentroCostoID,
-    cc.Nombre AS CentroCosto,
-    a.Nombre  AS Producto,
-    SUM(op.CantidadProgramada)                   AS TotalPlanificado,
-    SUM(ISNULL(op.CantidadProducidaReal, 0))     AS TotalReal
-FROM Produccion.OrdenesProduccion op
-JOIN Organizacion.CentrosCosto cc ON cc.CentroCostoID = op.CentroCostoDestinoID
-JOIN Catalogo.Tarjetas a          ON a.ArticuloID     = op.ProductoTerminadoID
-WHERE op.EstadoOPID <> (SELECT EstadoOPID FROM Produccion.EstadosOP WHERE Nombre = 'Cancelada')
-GROUP BY CAST(op.FechaPlanificada AS DATE), cc.CentroCostoID, cc.Nombre, a.Nombre
-
-UNION ALL
-
-SELECT
-    CAST(k.Fecha AS DATE)    AS Fecha,
-    k.CentroCostoID,
-    cc.Nombre                AS CentroCosto,
-    t.Nombre                 AS Producto,
-    0                        AS TotalPlanificado,
-    ABS(SUM(k.Cantidad))     AS TotalReal
-FROM Kardex.KardexMovimientos k
-JOIN Kardex.TiposMovimientoKardex tm ON tm.TipoMovID = k.TipoMovID AND tm.Codigo = 'SALIDA_VENTA_VISIONS'
-JOIN Organizacion.CentrosCosto cc    ON cc.CentroCostoID = k.CentroCostoID
-JOIN Catalogo.Tarjetas t             ON t.ArticuloID = k.ArticuloID
-GROUP BY CAST(k.Fecha AS DATE), k.CentroCostoID, cc.Nombre, t.Nombre;
-
-GO
 /****** Object:  Table [Inventario].[Bodegas]    Script Date: 1/09/2026 5:35:41 p. m. ******/
 SET ANSI_NULLS ON
 GO
@@ -568,42 +468,6 @@ FROM Integracion.EventosSalientes e
 JOIN Organizacion.CentrosCosto cc ON cc.CentroCostoID = e.CentroCostoID
 JOIN Integracion.MapeoArticulos m ON m.ArticuloID = e.ArticuloID AND m.CentroCostoID = e.CentroCostoID
 WHERE e.Estado = 'PENDIENTE' AND cc.TieneVisions = 1;
-GO
-/****** Object:  View [Produccion].[vw_DistribucionPorCentroCosto]    Script Date: 1/09/2026 5:35:41 p. m. ******/
-SET ANSI_NULLS ON
-GO
-SET QUOTED_IDENTIFIER ON
-GO
--- ----------------------------------------------------------------------------
-CREATE   VIEW [Produccion].[vw_DistribucionPorCentroCosto] AS
-SELECT
-    cc.CentroCostoID,
-    cc.Nombre AS CentroCosto,
-    COUNT(op.OrdenProduccionID) AS TotalOrdenes,
-    SUM(ISNULL(op.CantidadProducidaReal,0)) AS TotalUnidadesProducidas,
-    SUM(op.CostoMateriales + op.CostoMOD + op.CostoCIF) AS InversionTotal
-FROM Produccion.OrdenesProduccion op
-JOIN Organizacion.CentrosCosto cc ON cc.CentroCostoID = op.CentroCostoDestinoID
-WHERE op.EstadoOPID = (SELECT EstadoOPID FROM Produccion.EstadosOP WHERE Nombre = 'Finalizada')
-GROUP BY cc.CentroCostoID, cc.Nombre
-
-UNION ALL
-
-SELECT
-    k.CentroCostoID,
-    cc.Nombre AS CentroCosto,
-    0         AS TotalOrdenes,
-    ABS(SUM(k.Cantidad)) AS TotalUnidadesProducidas,
-    0         AS InversionTotal
-FROM Kardex.KardexMovimientos k
-JOIN Kardex.TiposMovimientoKardex tm ON tm.TipoMovID = k.TipoMovID AND tm.Codigo = 'SALIDA_VENTA_VISIONS'
-JOIN Organizacion.CentrosCosto cc    ON cc.CentroCostoID = k.CentroCostoID
-WHERE NOT EXISTS (
-    SELECT 1 FROM Produccion.OrdenesProduccion op
-    JOIN Produccion.EstadosOP e ON e.EstadoOPID = op.EstadoOPID AND e.Nombre = 'Finalizada'
-    WHERE op.CentroCostoDestinoID = k.CentroCostoID
-)
-GROUP BY k.CentroCostoID, cc.Nombre;
 GO
 /****** Object:  Table [Kardex].[TiposMotivoLoss]    Script Date: 1/09/2026 5:35:41 p. m. ******/
 SET ANSI_NULLS ON
@@ -1295,6 +1159,26 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name='FK_NotasLead_Leads')
 ALTER TABLE [Crm].[NotasLead] ADD CONSTRAINT [FK_NotasLead_Leads]
     FOREIGN KEY([LeadID]) REFERENCES [Crm].[Leads] ([LeadID])
+
+/****** Object:  Table [Crm].[NotasCliente]    ******/
+SET ANSI_NULLS ON
+GO
+SET QUOTED_IDENTIFIER ON
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.tables t JOIN sys.schemas s ON t.schema_id=s.schema_id WHERE s.name='Crm' AND t.name='NotasCliente')
+CREATE TABLE [Crm].[NotasCliente](
+	[NotaID]    [int] IDENTITY(1,1) NOT NULL,
+	[ClienteID] [int] NOT NULL,
+	[Texto]     [nvarchar](2000) NOT NULL,
+	[Tipo]      [nvarchar](30) NOT NULL CONSTRAINT [DF_NotasCliente_Tipo] DEFAULT ('MANUAL'),
+	[UsuarioID] [int] NULL,
+	[Fecha]     [datetime2](7) NOT NULL CONSTRAINT [DF_NotasCliente_Fecha] DEFAULT (GETDATE()),
+PRIMARY KEY CLUSTERED ([NotaID] ASC)
+) ON [PRIMARY]
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name='FK_NotasCliente_Clientes')
+ALTER TABLE [Crm].[NotasCliente] ADD CONSTRAINT [FK_NotasCliente_Clientes]
+    FOREIGN KEY([ClienteID]) REFERENCES [Crm].[Clientes] ([ClienteID])
 GO
 
 /****** Object:  Table [Crm].[LineasCredito]    Script Date: 1/09/2026 5:35:41 p. m. ******/
@@ -1818,6 +1702,78 @@ UNIQUE NONCLUSTERED
 	[Codigo] ASC
 )WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON) ON [PRIMARY]
 ) ON [PRIMARY]
+GO
+/****** Object:  View [Produccion].[vw_ProduccionPlanVsReal]    Script Date: 1/09/2026 5:35:41 p. m. ******/
+SET ANSI_NULLS ON
+GO
+SET QUOTED_IDENTIFIER ON
+GO
+
+CREATE VIEW [Produccion].[vw_ProduccionPlanVsReal] AS
+SELECT
+    CAST(op.FechaPlanificada AS DATE) AS Fecha,
+    cc.CentroCostoID,
+    cc.Nombre AS CentroCosto,
+    a.Nombre  AS Producto,
+    SUM(op.CantidadProgramada)                   AS TotalPlanificado,
+    SUM(ISNULL(op.CantidadProducidaReal, 0))     AS TotalReal
+FROM Produccion.OrdenesProduccion op
+JOIN Organizacion.CentrosCosto cc ON cc.CentroCostoID = op.CentroCostoDestinoID
+JOIN Catalogo.Tarjetas a          ON a.ArticuloID     = op.ProductoTerminadoID
+WHERE op.EstadoOPID <> (SELECT EstadoOPID FROM Produccion.EstadosOP WHERE Nombre = 'Cancelada')
+GROUP BY CAST(op.FechaPlanificada AS DATE), cc.CentroCostoID, cc.Nombre, a.Nombre
+
+UNION ALL
+
+SELECT
+    CAST(k.Fecha AS DATE)    AS Fecha,
+    k.CentroCostoID,
+    cc.Nombre                AS CentroCosto,
+    t.Nombre                 AS Producto,
+    0                        AS TotalPlanificado,
+    ABS(SUM(k.Cantidad))     AS TotalReal
+FROM Kardex.KardexMovimientos k
+JOIN Kardex.TiposMovimientoKardex tm ON tm.TipoMovID = k.TipoMovID AND tm.Codigo = 'SALIDA_VENTA_VISIONS'
+JOIN Organizacion.CentrosCosto cc    ON cc.CentroCostoID = k.CentroCostoID
+JOIN Catalogo.Tarjetas t             ON t.ArticuloID = k.ArticuloID
+GROUP BY CAST(k.Fecha AS DATE), k.CentroCostoID, cc.Nombre, t.Nombre;
+
+GO
+/****** Object:  View [Produccion].[vw_DistribucionPorCentroCosto]    Script Date: 1/09/2026 5:35:41 p. m. ******/
+SET ANSI_NULLS ON
+GO
+SET QUOTED_IDENTIFIER ON
+GO
+-- ----------------------------------------------------------------------------
+CREATE   VIEW [Produccion].[vw_DistribucionPorCentroCosto] AS
+SELECT
+    cc.CentroCostoID,
+    cc.Nombre AS CentroCosto,
+    COUNT(op.OrdenProduccionID) AS TotalOrdenes,
+    SUM(ISNULL(op.CantidadProducidaReal,0)) AS TotalUnidadesProducidas,
+    SUM(op.CostoMateriales + op.CostoMOD + op.CostoCIF) AS InversionTotal
+FROM Produccion.OrdenesProduccion op
+JOIN Organizacion.CentrosCosto cc ON cc.CentroCostoID = op.CentroCostoDestinoID
+WHERE op.EstadoOPID = (SELECT EstadoOPID FROM Produccion.EstadosOP WHERE Nombre = 'Finalizada')
+GROUP BY cc.CentroCostoID, cc.Nombre
+
+UNION ALL
+
+SELECT
+    k.CentroCostoID,
+    cc.Nombre AS CentroCosto,
+    0         AS TotalOrdenes,
+    ABS(SUM(k.Cantidad)) AS TotalUnidadesProducidas,
+    0         AS InversionTotal
+FROM Kardex.KardexMovimientos k
+JOIN Kardex.TiposMovimientoKardex tm ON tm.TipoMovID = k.TipoMovID AND tm.Codigo = 'SALIDA_VENTA_VISIONS'
+JOIN Organizacion.CentrosCosto cc    ON cc.CentroCostoID = k.CentroCostoID
+WHERE NOT EXISTS (
+    SELECT 1 FROM Produccion.OrdenesProduccion op
+    JOIN Produccion.EstadosOP e ON e.EstadoOPID = op.EstadoOPID AND e.Nombre = 'Finalizada'
+    WHERE op.CentroCostoDestinoID = k.CentroCostoID
+)
+GROUP BY k.CentroCostoID, cc.Nombre;
 GO
 /****** Object:  Table [Logistica].[DespachoDetalle]    Script Date: 1/09/2026 5:35:41 p. m. ******/
 SET ANSI_NULLS ON
@@ -2646,7 +2602,8 @@ CREATE TABLE [Rrhh].[Empleados](
 	[CargoID] [int] NULL,
 	[JefeDirectoID] [int] NULL,
 	[TarifaHora] [decimal](18, 4) NULL,
-PRIMARY KEY CLUSTERED 
+	[TipoSangre] [nvarchar](5) NULL,
+PRIMARY KEY CLUSTERED
 (
 	[EmpleadoID] ASC
 )WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON) ON [PRIMARY]
@@ -2797,6 +2754,73 @@ PRIMARY KEY CLUSTERED
 	[EmpleadoID] ASC,
 	[Fecha] ASC
 )WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON) ON [PRIMARY]
+) ON [PRIMARY]
+GO
+/****** Object:  Table [Rrhh].[PlantillaHorario] ******/
+SET ANSI_NULLS ON
+GO
+SET QUOTED_IDENTIFIER ON
+GO
+CREATE TABLE [Rrhh].[PlantillaHorario](
+	[PlantillaID]   [int] IDENTITY(1,1) NOT NULL,
+	[Nombre]        [nvarchar](100) NOT NULL,
+	[EmpleadoID]    [int] NULL,
+	[HorarioBaseID] [int] NULL,
+	[Descripcion]   [nvarchar](500) NOT NULL CONSTRAINT [DF_PlantillaHorario_Descripcion] DEFAULT (''),
+PRIMARY KEY CLUSTERED ([PlantillaID] ASC)
+) ON [PRIMARY]
+GO
+/****** Object:  Table [Rrhh].[RestriccionHorario] ******/
+SET ANSI_NULLS ON
+GO
+SET QUOTED_IDENTIFIER ON
+GO
+CREATE TABLE [Rrhh].[RestriccionHorario](
+	[RestriccionID]   [int] IDENTITY(1,1) NOT NULL,
+	[PlantillaID]     [int] NOT NULL,
+	[TipoRestriccion] [nvarchar](50)  NOT NULL,
+	[Parametros]      [nvarchar](MAX) NOT NULL CONSTRAINT [DF_RestriccionHorario_Parametros] DEFAULT ('{}'),
+	[Descripcion]     [nvarchar](300) NOT NULL CONSTRAINT [DF_RestriccionHorario_Descripcion] DEFAULT (''),
+	[Activo]          [bit] NOT NULL CONSTRAINT [DF_RestriccionHorario_Activo] DEFAULT (1),
+PRIMARY KEY CLUSTERED ([RestriccionID] ASC)
+) ON [PRIMARY] TEXTIMAGE_ON [PRIMARY]
+GO
+/****** Object:  Table [Rrhh].[HorarioGenerado] ******/
+SET ANSI_NULLS ON
+GO
+SET QUOTED_IDENTIFIER ON
+GO
+CREATE TABLE [Rrhh].[HorarioGenerado](
+	[HorarioGenID]  [int] IDENTITY(1,1) NOT NULL,
+	[PlantillaID]   [int] NULL,
+	[Nombre]        [nvarchar](150) NOT NULL,
+	[EmpleadoID]    [int] NULL,
+	[FechaDesde]    [date] NOT NULL,
+	[FechaHasta]    [date] NULL,
+	[Modo]          [nvarchar](20) NOT NULL CONSTRAINT [DF_HorarioGenerado_Modo] DEFAULT ('NORMAL'),
+	[Estado]        [nvarchar](20) NOT NULL CONSTRAINT [DF_HorarioGenerado_Estado] DEFAULT ('GENERADO'),
+	[TotalDias]     [int] NOT NULL CONSTRAINT [DF_HorarioGenerado_TotalDias] DEFAULT (0),
+	[DiasLibres]    [int] NOT NULL CONSTRAINT [DF_HorarioGenerado_DiasLibres] DEFAULT (0),
+	[HorasTotales]  [decimal](8,2) NOT NULL CONSTRAINT [DF_HorarioGenerado_HorasTotales] DEFAULT (0),
+	[CreadoEn]      [datetime] NOT NULL CONSTRAINT [DF_HorarioGenerado_CreadoEn] DEFAULT (GETDATE()),
+PRIMARY KEY CLUSTERED ([HorarioGenID] ASC)
+) ON [PRIMARY]
+GO
+/****** Object:  Table [Rrhh].[HorarioGeneradoDia] ******/
+SET ANSI_NULLS ON
+GO
+SET QUOTED_IDENTIFIER ON
+GO
+CREATE TABLE [Rrhh].[HorarioGeneradoDia](
+	[DiaID]        [int] IDENTITY(1,1) NOT NULL,
+	[HorarioGenID] [int] NOT NULL,
+	[Fecha]        [date] NOT NULL,
+	[HoraEntrada]  [time](7) NULL,
+	[HoraSalida]   [time](7) NULL,
+	[EsLibre]      [bit] NOT NULL CONSTRAINT [DF_HorarioGeneradoDia_EsLibre] DEFAULT (0),
+	[EsExtra]      [bit] NOT NULL CONSTRAINT [DF_HorarioGeneradoDia_EsExtra] DEFAULT (0),
+	[Nota]         [nvarchar](200) NULL,
+PRIMARY KEY CLUSTERED ([DiaID] ASC)
 ) ON [PRIMARY]
 GO
 /****** Object:  Table [Seguridad].[Modulos]    Script Date: 1/09/2026 5:35:42 p. m. ******/
@@ -3066,7 +3090,8 @@ CREATE NONCLUSTERED INDEX [IX_LogAuditoria_Fecha_Accion] ON [Auditoria].[LogAudi
 	[Fecha] DESC,
 	[Accion] ASC
 )WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, SORT_IN_TEMPDB = OFF, DROP_EXISTING = OFF, ONLINE = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON) ON [PRIMARY]
-GO/****** Object:  Index [IX_Articulos_Tipo]    Script Date: 1/09/2026 5:35:42 p. m. ******/
+GO
+/****** Object:  Index [IX_Articulos_Tipo]    Script Date: 1/09/2026 5:35:42 p. m. ******/
 CREATE NONCLUSTERED INDEX [IX_Articulos_Tipo] ON [catalogo].[Tarjetas]
 (
 	[TipoArticuloID] ASC
@@ -4622,11 +4647,11 @@ ALTER TABLE [Facturacion].[Facturas]  WITH CHECK ADD  CONSTRAINT [CK_Facturas_Ti
 GO
 ALTER TABLE [Facturacion].[Facturas] CHECK CONSTRAINT [CK_Facturas_TipDoc]
 GO
-ALTER TABLE [Integracion].[EventosEntrantes]  WITH CHECK ADD CONSTRAINT [CK_EventosEntrantes_TipoEvento] CHECK  (([TipoEvento]='AJUSTE_INVENTARIO' OR [TipoEvento]='VENTA' OR [TipoEvento]='ENTRADA_COMPRA'))
+ALTER TABLE [Integracion].[EventosEntrantes]  WITH CHECK ADD CONSTRAINT [CK_EventosEntrantes_TipoEvento] CHECK  (([TipoEvento]='AJUSTE_INVENTARIO' OR [TipoEvento]='VENTA' OR [TipoEvento]='ENTRADA_COMPRA' OR [TipoEvento]='AJUSTE_PRECIO'))
 GO
 ALTER TABLE [Integracion].[EventosSalientes]  WITH CHECK ADD CHECK  (([Estado]='ERROR' OR [Estado]='CONFIRMADO' OR [Estado]='ENVIADO' OR [Estado]='PENDIENTE'))
 GO
-ALTER TABLE [Integracion].[EventosSalientes]  WITH CHECK ADD  CONSTRAINT [CK_EventosSalientes_TipoEvento] CHECK  (([TipoEvento]='SINCRONIZAR_ARTICULO' OR [TipoEvento]='TRASPASO_RECIBIDO' OR [TipoEvento]='ENTRADA_PRODUCTO_TERMINADO'))
+ALTER TABLE [Integracion].[EventosSalientes]  WITH CHECK ADD  CONSTRAINT [CK_EventosSalientes_TipoEvento] CHECK  (([TipoEvento]='SINCRONIZAR_ARTICULO' OR [TipoEvento]='TRASPASO_RECIBIDO' OR [TipoEvento]='ENTRADA_PRODUCTO_TERMINADO' OR [TipoEvento]='BAJA_INVENTARIO' OR [TipoEvento]='AJUSTE_INVENTARIO' OR [TipoEvento]='ENTRADA_INVENTARIO' OR [TipoEvento]='CONSUMO_INSUMO' OR [TipoEvento]='RECEPCION_COMPRA'))
 GO
 ALTER TABLE [Integracion].[EventosSalientes] CHECK CONSTRAINT [CK_EventosSalientes_TipoEvento]
 GO
@@ -6231,13 +6256,37 @@ BEGIN
     ) k
     WHERE c.OrdenProduccionID = @OrdenProduccionID;
 
-    DECLARE @CostoHoraMOD DECIMAL(18,4) = 0, @CostoHoraCIF DECIMAL(18,4) = 0;
-    IF @CentroTrabajoID IS NOT NULL
-        SELECT @CostoHoraMOD = CostoHoraManoObra, @CostoHoraCIF = CostoHoraCIF
-        FROM Organizacion.CentrosTrabajo WHERE CentroTrabajoID = @CentroTrabajoID;
+    -- Costo mano de obra: empleados reales de la OP (TarifaHora x HorasReales).
+    -- Si no hay empleados registrados, usa fallback: @HorasManoObra x CentrosTrabajo.CostoHoraManoObra.
+    DECLARE @CostoMOD DECIMAL(18,4) = 0;
+    SELECT @CostoMOD = ISNULL(SUM(oe.HorasReales * ISNULL(e.TarifaHora, 0)), 0)
+    FROM Produccion.OrdenEmpleado oe
+    JOIN Rrhh.Empleados e ON e.EmpleadoID = oe.EmpleadoID
+    WHERE oe.OrdenProduccionID = @OrdenProduccionID AND oe.HorasReales > 0;
 
-    DECLARE @CostoMOD DECIMAL(18,4) = @HorasManoObra * @CostoHoraMOD;
-    DECLARE @CostoCIF DECIMAL(18,4) = @HorasCIF * @CostoHoraCIF;
+    IF @CostoMOD = 0
+    BEGIN
+        DECLARE @CostoHoraMOD DECIMAL(18,4) = 0;
+        IF @CentroTrabajoID IS NOT NULL
+            SELECT @CostoHoraMOD = CostoHoraManoObra FROM Organizacion.CentrosTrabajo WHERE CentroTrabajoID = @CentroTrabajoID;
+        SET @CostoMOD = @HorasManoObra * @CostoHoraMOD;
+    END
+
+    -- Costo maquinaria: máquinas reales de la OP (CostoHoraOperacion x HorasReales).
+    -- Si no hay máquinas registradas, usa fallback: @HorasCIF x CentrosTrabajo.CostoHoraCIF.
+    DECLARE @CostoCIF DECIMAL(18,4) = 0;
+    SELECT @CostoCIF = ISNULL(SUM(om.HorasReales * ISNULL(m.CostoHoraOperacion, 0)), 0)
+    FROM Produccion.OrdenMaquinaria om
+    JOIN Produccion.Maquinaria m ON m.MaquinariaID = om.MaquinariaID
+    WHERE om.OrdenProduccionID = @OrdenProduccionID AND om.HorasReales > 0;
+
+    IF @CostoCIF = 0
+    BEGIN
+        DECLARE @CostoHoraCIF DECIMAL(18,4) = 0;
+        IF @CentroTrabajoID IS NOT NULL
+            SELECT @CostoHoraCIF = CostoHoraCIF FROM Organizacion.CentrosTrabajo WHERE CentroTrabajoID = @CentroTrabajoID;
+        SET @CostoCIF = @HorasCIF * @CostoHoraCIF;
+    END
     DECLARE @CostoTotal DECIMAL(18,4) = ISNULL(@CostoMateriales,0) + @CostoMOD + @CostoCIF;
     DECLARE @CostoUnitarioReal DECIMAL(18,4) = @CostoTotal / NULLIF(@CantidadProducidaReal,0);
 
@@ -6487,15 +6536,10 @@ BEGIN
     SELECT 'OK' AS Resultado, 'Orden liberada correctamente.' AS Mensaje;
 END
 GO
-USE [master]
-GO
-ALTER DATABASE [NEXO_ERP] SET  READ_WRITE 
-GO
 
 
 
-USE [NEXO_ERP]
-GO
+
 SET IDENTITY_INSERT [catalogo].[Iva] ON
 
 INSERT [catalogo].[Iva] ([IvaID], [Iva], [Descripcion], [TipoImpuesto]) VALUES (1, 0, N'EXENTO', N'IVA')
@@ -7650,8 +7694,7 @@ GO
 -- SEED DATA DE FABRICA — ejecutar siempre en una BD nueva
 -- Estos datos son requeridos para que el sistema arranque correctamente.
 -- ============================================================================
-USE [NEXO_ERP]
-GO
+
 
 -- ── Seguridad.Roles ─────────────────────────────────────────────────────────
 SET IDENTITY_INSERT [Seguridad].[Roles] ON
@@ -7793,11 +7836,8 @@ BEGIN
     CREATE INDEX IX_AA_ArticuloID ON Catalogo.ArticuloAdicionales (ArticuloID);
 END
 
--- Ejecutar en CADA base de datos cliente (las 3)
--- Verificar primero si ya tienen datos:
-SELECT * FROM Produccion.TiposProduccion;
-
--- Si la tabla está vacía, insertar:
+IF NOT EXISTS (SELECT 1 FROM Produccion.TiposProduccion)
+BEGIN
 SET IDENTITY_INSERT Produccion.TiposProduccion ON;
 INSERT INTO Produccion.TiposProduccion (TipoProduccionID, Codigo, Nombre)
 VALUES
@@ -7806,6 +7846,8 @@ VALUES
     (3, 'REP', 'Reproceso'),
     (6, 'MTO', 'Por Cliente (Make to Order)');
 SET IDENTITY_INSERT Produccion.TiposProduccion OFF;
+END
+GO
 
 -- sp_DescontarStockFactura_Receta v2: hibrido PT-stock / insumos-receta por articulo
 CREATE OR ALTER PROCEDURE Facturacion.sp_DescontarStockFactura_Receta
@@ -8156,28 +8198,62 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EventosSalientes_Estad
 GO
 
 -- Kardex.KardexMovimientos
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Kardex.KardexMovimientos') AND name = 'PrecioVentaUnitario')
+    ALTER TABLE Kardex.KardexMovimientos ADD PrecioVentaUnitario DECIMAL(18,4) NULL;
+GO
+
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_KardexMovimientos_Fecha_ArticuloID' AND object_id = OBJECT_ID('Kardex.KardexMovimientos'))
     CREATE NONCLUSTERED INDEX IX_KardexMovimientos_Fecha_ArticuloID ON Kardex.KardexMovimientos (Fecha DESC, ArticuloID) INCLUDE (BodegaID, TipoMovID, Cantidad, CantidadSaldo);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Kardex_Salidas_Fecha' AND object_id = OBJECT_ID('Kardex.KardexMovimientos'))
+    CREATE NONCLUSTERED INDEX IX_Kardex_Salidas_Fecha ON Kardex.KardexMovimientos (Fecha, ArticuloID) INCLUDE (Cantidad) WHERE Cantidad < 0;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE SCHEMA_NAME(schema_id) = 'Produccion' AND name = 'RecetaBOM_Subproducto')
+BEGIN
+    CREATE TABLE Produccion.RecetaBOM_Subproducto (
+        SubproductoBOMID    INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        RecetaID            INT NOT NULL REFERENCES Produccion.RecetaBOM(RecetaID),
+        SubproductoID       INT NOT NULL REFERENCES Catalogo.Tarjetas(ArticuloID),
+        CantidadPorLoteBase DECIMAL(18,4) NOT NULL DEFAULT 1,
+        BodegaDestinoID     INT NULL REFERENCES Inventario.Bodegas(BodegaID),
+        Activo              BIT NOT NULL DEFAULT 1
+    );
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE SCHEMA_NAME(schema_id) = 'Produccion' AND name = 'OrdenProduccionSubproducto')
+BEGIN
+    CREATE TABLE Produccion.OrdenProduccionSubproducto (
+        SubproductoOPID     INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        OrdenProduccionID   INT NOT NULL REFERENCES Produccion.OrdenesProduccion(OrdenProduccionID),
+        SubproductoID       INT NOT NULL REFERENCES Catalogo.Tarjetas(ArticuloID),
+        CantidadGenerada    DECIMAL(18,4) NOT NULL,
+        LoteID              INT NULL REFERENCES Inventario.Lotes(LoteID),
+        KardexID            BIGINT NULL REFERENCES Kardex.KardexMovimientos(KardexID),
+        FechaGeneracion     DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+    );
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE SCHEMA_NAME(schema_id) = 'Produccion' AND name = 'MedidasArticulo')
+BEGIN
+    CREATE TABLE Produccion.MedidasArticulo (
+        ArticuloID   INT NOT NULL PRIMARY KEY REFERENCES Catalogo.Tarjetas(ArticuloID),
+        Largo        DECIMAL(18,4) NULL,
+        Ancho        DECIMAL(18,4) NULL,
+        Espesor      DECIMAL(18,4) NULL,
+        Diametro     DECIMAL(18,4) NULL,
+        UnidadMedida NVARCHAR(20)  NULL,
+        Notas        NVARCHAR(500) NULL
+    );
+END
 GO
 
 -- Produccion.OrdenesProduccion
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_OrdenesProduccion_Estado_CC' AND object_id = OBJECT_ID('Produccion.OrdenesProduccion'))
     CREATE NONCLUSTERED INDEX IX_OrdenesProduccion_Estado_CC ON Produccion.OrdenesProduccion (EstadoOPID, CentroCostoDestinoID) INCLUDE (OrdenProduccionID, FechaCreacion, ProductoTerminadoID);
-GO
-
--- BI rentabilidad: soporta filtro por Fecha sin CentroCostoID.
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Facturas_Fecha' AND object_id = OBJECT_ID('Facturacion.Facturas'))
-    CREATE NONCLUSTERED INDEX IX_Facturas_Fecha ON Facturacion.Facturas (Fecha) INCLUDE (FacturaID, CentroCostoID);
-GO
-
--- BI rentabilidad: lookup de costo de produccion por artículo.
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_OrdenesProduccion_ProductoTerminado' AND object_id = OBJECT_ID('Produccion.OrdenesProduccion'))
-    CREATE NONCLUSTERED INDEX IX_OrdenesProduccion_ProductoTerminado ON Produccion.OrdenesProduccion (ProductoTerminadoID) INCLUDE (CostoUnitarioReal);
-GO
-
--- BI rentabilidad: lookup de costo BOM por artículo terminado.
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_RecetaBOM_ProductoTerminado' AND object_id = OBJECT_ID('Produccion.RecetaBOM'))
-    CREATE NONCLUSTERED INDEX IX_RecetaBOM_ProductoTerminado ON Produccion.RecetaBOM (ProductoTerminadoID, Estado) INCLUDE (RecetaID);
 GO
 
 -- ============================================================
@@ -8441,6 +8517,26 @@ IF NOT EXISTS (SELECT 1 FROM Seguridad.Modulos WHERE Codigo = 'RRHH.USUARIOS')
     VALUES ('RRHH.USUARIOS', 'Usuarios del Sistema', '/admin/usuarios',
             (SELECT ModuloID FROM Seguridad.Modulos WHERE Codigo = 'RRHH'), NULL, 80, 0);
 
+IF NOT EXISTS (SELECT 1 FROM Seguridad.Modulos WHERE Codigo = 'RRHH.TIEMPO')
+    INSERT INTO Seguridad.Modulos (Codigo, Nombre, Ruta, ModuloPadreID, Icono, Orden, EsGrupo)
+    VALUES ('RRHH.TIEMPO', 'Gestión de Tiempo', '/rrhh/tiempo',
+            (SELECT ModuloID FROM Seguridad.Modulos WHERE Codigo = 'RRHH'), NULL, 82, 0);
+
+IF NOT EXISTS (SELECT 1 FROM Seguridad.Modulos WHERE Codigo = 'RRHH.COMPENSACION')
+    INSERT INTO Seguridad.Modulos (Codigo, Nombre, Ruta, ModuloPadreID, Icono, Orden, EsGrupo)
+    VALUES ('RRHH.COMPENSACION', 'Compensación', '/rrhh/compensacion',
+            (SELECT ModuloID FROM Seguridad.Modulos WHERE Codigo = 'RRHH'), NULL, 84, 0);
+
+IF NOT EXISTS (SELECT 1 FROM Seguridad.Modulos WHERE Codigo = 'RRHH.COMISIONES')
+    INSERT INTO Seguridad.Modulos (Codigo, Nombre, Ruta, ModuloPadreID, Icono, Orden, EsGrupo)
+    VALUES ('RRHH.COMISIONES', 'Comisiones', '/rrhh/comisiones',
+            (SELECT ModuloID FROM Seguridad.Modulos WHERE Codigo = 'RRHH'), NULL, 86, 0);
+
+IF NOT EXISTS (SELECT 1 FROM Seguridad.Modulos WHERE Codigo = 'RRHH.ESTRUCTURA')
+    INSERT INTO Seguridad.Modulos (Codigo, Nombre, Ruta, ModuloPadreID, Icono, Orden, EsGrupo)
+    VALUES ('RRHH.ESTRUCTURA', 'Estructura', '/rrhh/estructura',
+            (SELECT ModuloID FROM Seguridad.Modulos WHERE Codigo = 'RRHH'), NULL, 88, 0);
+
 -- Eliminar modulo obsoleto
 DELETE FROM Seguridad.PermisoModuloUsuario
 WHERE ModuloID = (SELECT ModuloID FROM Seguridad.Modulos WHERE Codigo = 'OPERACIONES.MOVIMIENTOS');
@@ -8540,169 +8636,161 @@ WHERE r.Nombre = 'Ventas'
     WHERE x.RolID = r.RolID AND x.ModuloID = m.ModuloID
   );
 
--- ══════════════════════════════════════════════════════
--- Control de pausa y purga de datos de prueba (Visions)
--- ══════════════════════════════════════════════════════
+-- ── Precios por sede/centro de costo ─────────────────────────────────────
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='Catalogo' AND TABLE_NAME='PreciosPorCentro')
+CREATE TABLE Catalogo.PreciosPorCentro (
+    ArticuloID    INT NOT NULL,
+    CentroCostoID INT NOT NULL,
+    PPublico      DECIMAL(18,4) NOT NULL DEFAULT 0,
+    PBodega       DECIMAL(18,4) NULL,
+    PCredito      DECIMAL(18,4) NULL,
+    CONSTRAINT PK_PreciosPorCentro PRIMARY KEY (ArticuloID, CentroCostoID),
+    CONSTRAINT FK_PreciosPorCentro_Articulo FOREIGN KEY (ArticuloID) REFERENCES Catalogo.Tarjetas(ArticuloID) ON DELETE CASCADE,
+    CONSTRAINT FK_PreciosPorCentro_Centro FOREIGN KEY (CentroCostoID) REFERENCES Organizacion.CentrosCosto(CentroCostoID) ON DELETE CASCADE
+);
+GO
 
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Organizacion.ConfiguracionEmpresa') AND name = 'PreciosPorSede')
+    ALTER TABLE Organizacion.ConfiguracionEmpresa ADD PreciosPorSede BIT NOT NULL DEFAULT 0;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Organizacion.ConfiguracionEmpresa') AND name = 'SistemaMedidas')
+    ALTER TABLE Organizacion.ConfiguracionEmpresa ADD SistemaMedidas BIT NOT NULL DEFAULT 0;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Organizacion.ConfiguracionEmpresa') AND name = 'VenderSinStock')
+    ALTER TABLE Organizacion.ConfiguracionEmpresa ADD VenderSinStock BIT NOT NULL DEFAULT 0;
+GO
+
+-- Marketing.Combos: columnas de integración Visions (sync bidireccional combos)
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Marketing.Combos') AND name = 'Origen')
+    ALTER TABLE Marketing.Combos ADD Origen NVARCHAR(20) NOT NULL DEFAULT 'NEXO';
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Marketing.Combos') AND name = 'CodigoVisions')
+    ALTER TABLE Marketing.Combos ADD CodigoVisions INT NULL;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Marketing.Combos') AND name = 'ReferenciaVisions')
+    ALTER TABLE Marketing.Combos ADD ReferenciaVisions NVARCHAR(100) NULL;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Marketing.Combos') AND name = 'ExportadoVisions')
+    ALTER TABLE Marketing.Combos ADD ExportadoVisions BIT NOT NULL DEFAULT 0;
+GO
+
+-- Integracion.AgentesSync: columna de control de pausa de sincronización
 IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Integracion.AgentesSync') AND name = 'SyncPausada')
     ALTER TABLE Integracion.AgentesSync ADD SyncPausada BIT NOT NULL DEFAULT 0;
+GO
 
+-- Integracion.AgentesSync: columnas de reproceso y purga (oct 2026)
 IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Integracion.AgentesSync') AND name = 'PurgaVisionsRequerida')
     ALTER TABLE Integracion.AgentesSync ADD PurgaVisionsRequerida BIT NOT NULL DEFAULT 0;
-
+GO
 IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Integracion.AgentesSync') AND name = 'ReprocesarArticulos')
     ALTER TABLE Integracion.AgentesSync ADD ReprocesarArticulos BIT NOT NULL DEFAULT 0;
+GO
 IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Integracion.AgentesSync') AND name = 'ReprocesarClientes')
     ALTER TABLE Integracion.AgentesSync ADD ReprocesarClientes BIT NOT NULL DEFAULT 0;
+GO
 IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Integracion.AgentesSync') AND name = 'ReprocesarProveedores')
     ALTER TABLE Integracion.AgentesSync ADD ReprocesarProveedores BIT NOT NULL DEFAULT 0;
-
-IF NOT EXISTS (SELECT 1 FROM sys.objects WHERE object_id = OBJECT_ID('Integracion.EstadoReproceso') AND type = 'U')
-CREATE TABLE Integracion.EstadoReproceso (
-    CentroCostoID  INT           NOT NULL PRIMARY KEY,
-    TipoReproceso  VARCHAR(20)   NOT NULL DEFAULT 'Articulos', -- 'Articulos'|'Clientes'|'Proveedores'|'Todo'
-    Estado         VARCHAR(20)   NOT NULL DEFAULT 'Inactivo',  -- 'Inactivo'|'EnProceso'|'Completado'|'Error'
-    TotalEstimado  INT           NULL,
-    Procesados     INT           NOT NULL DEFAULT 0,
-    FechaInicio    DATETIME      NULL,
-    FechaFin       DATETIME      NULL,
-    Mensaje        NVARCHAR(500) NULL,
-    CONSTRAINT FK_EstadoReproceso_CC FOREIGN KEY (CentroCostoID) REFERENCES Organizacion.CentrosCosto(CentroCostoID)
-);
-
 GO
 
--- SP: borra TODOS los datos transaccionales de la BD (artículos, clientes, leads,
--- facturas, compras, producción, CRM, inventario, logística, kardex, combos).
--- Conserva: usuarios, roles, IVA, grupos, marcas, presentaciones, bodegas,
--- maquinaria, recetas BOM, reglas de automatización y config del agente.
--- Orden de DELETE respeta dependencias FK para no lanzar violaciones de constraint.
--- Uso exclusivo para limpiar datos de prueba antes de go-live.
-IF OBJECT_ID('Integracion.sp_PurgarVentasTestVisions', 'P') IS NOT NULL
-    DROP PROCEDURE Integracion.sp_PurgarVentasTestVisions;
-GO
-
-CREATE PROCEDURE Integracion.sp_PurgarVentasTestVisions
-    @CentroCostoID INT   -- retenido para compatibilidad con la API; no filtra por CC
-AS
+-- Integracion.EstadoReproceso: seguimiento de reproceso de datos maestros (oct 2026)
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE SCHEMA_NAME(schema_id) = 'Integracion' AND name = 'EstadoReproceso')
 BEGIN
-    SET NOCOUNT ON;
-    SET XACT_ABORT ON;
-
-    BEGIN TRANSACTION;
-
-    -- ── Kardex / Trazabilidad ─────────────────────────────────────────────────
-    -- Hijos de Tarjetas; deben ir antes que Tarjetas, Logistica y Produccion.
-    IF OBJECT_ID('Kardex.KardexMovimientos',          'U') IS NOT NULL EXEC('DELETE FROM Kardex.KardexMovimientos');
-    IF OBJECT_ID('Kardex.BajasInventarioPerdidas',    'U') IS NOT NULL EXEC('DELETE FROM Kardex.BajasInventarioPerdidas');
-    IF OBJECT_ID('Kardex.TraspasosDetalle',           'U') IS NOT NULL EXEC('DELETE FROM Kardex.TraspasosDetalle');
-    IF OBJECT_ID('Kardex.Traspasos',                  'U') IS NOT NULL EXEC('DELETE FROM Kardex.Traspasos');
-
-    -- ── Logística ─────────────────────────────────────────────────────────────
-    -- Logistica.Despachos tiene FK a Crm.Clientes y a Tarjetas;
-    -- debe borrarse antes que ambas tablas padre.
-    IF OBJECT_ID('Logistica.DespachoDetalle', 'U') IS NOT NULL EXEC('DELETE FROM Logistica.DespachoDetalle');
-    IF OBJECT_ID('Logistica.Despachos',       'U') IS NOT NULL EXEC('DELETE FROM Logistica.Despachos');
-
-    -- ── Planificación / Proyectos ─────────────────────────────────────────────
-    IF OBJECT_ID('Planificacion.DemandaProyectada', 'U') IS NOT NULL EXEC('DELETE FROM Planificacion.DemandaProyectada');
-    IF OBJECT_ID('Proyectos.Costos',                'U') IS NOT NULL EXEC('DELETE FROM Proyectos.Costos');
-
-    -- ── Marketing: combos antes de FacturaLineas (FK ComboID) ────────────────
-    IF OBJECT_ID('Marketing.ComboItems', 'U') IS NOT NULL EXEC('DELETE FROM Marketing.ComboItems');
-    IF OBJECT_ID('Marketing.Combos',     'U') IS NOT NULL EXEC('DELETE FROM Marketing.Combos');
-
-    -- ── Producción (órdenes; conserva maquinaria, recetas BOM, tipos) ────────
-    -- OrdenesProduccion tiene FK a Crm.Clientes; borra ANTES que Clientes.
-    IF OBJECT_ID('Produccion.OrdenMaquinaria',          'U') IS NOT NULL EXEC('DELETE FROM Produccion.OrdenMaquinaria');
-    IF OBJECT_ID('Produccion.OrdenEmpleado',            'U') IS NOT NULL EXEC('DELETE FROM Produccion.OrdenEmpleado');
-    IF OBJECT_ID('Produccion.OrdenesProduccionConsumo', 'U') IS NOT NULL EXEC('DELETE FROM Produccion.OrdenesProduccionConsumo');
-    DELETE FROM Produccion.OrdenesProduccion;
-
-    -- ── CRM (hijos antes que padres; Clientes al final del bloque CRM) ───────
-    DELETE FROM Crm.EjecucionesAutomatizacion;
-    DELETE FROM Crm.Actividades;
-    DELETE FROM Crm.CotizacionLineas;
-    -- Cotizaciones tiene FK(FacturaID) a Facturacion.Facturas; borra antes.
-    DELETE FROM Crm.Cotizaciones;
-    DELETE FROM Crm.NotasLead;
-    DELETE FROM Crm.Interacciones;
-    DELETE FROM Crm.Contactos;
-    DELETE FROM Crm.ClienteDocumentos;
-    DELETE FROM Crm.LineasCredito;
-    DELETE FROM Crm.Oportunidades;
-    DELETE FROM Crm.Leads;
-
-    -- ── Facturación ──────────────────────────────────────────────────────────
-    -- Facturas y Devoluciones tienen FK a Crm.Clientes; deben borrarse ANTES que Clientes.
-    DELETE FROM Facturacion.DevolucionLineas;
-    DELETE FROM Facturacion.Devoluciones;
-    DELETE FROM Facturacion.Pagos;
-    DELETE FROM Facturacion.FacturasExportadasVisions;
-    DELETE FROM Facturacion.FacturaLineas;
-    DELETE FROM Facturacion.Facturas;
-    DELETE FROM Crm.Clientes;
-
-    -- ── Compras ──────────────────────────────────────────────────────────────
-    DELETE FROM Compras.OrdenesCompraDetalle;
-    DELETE FROM Compras.OrdenesCompra;
-
-    -- ── Marketing: campañas (sin hijos FK pendientes a esta altura) ──────────
-    IF OBJECT_ID('Marketing.Campanas', 'U') IS NOT NULL EXEC('DELETE FROM Marketing.Campanas');
-
-    -- ── Integración ──────────────────────────────────────────────────────────
-    DELETE FROM Integracion.EventosEntrantes;
-    DELETE FROM Integracion.EventosSalientes;
-    IF OBJECT_ID('Integracion.PendientesLimpiezaVisions',    'U') IS NOT NULL EXEC('DELETE FROM Integracion.PendientesLimpiezaVisions');
-    IF OBJECT_ID('Integracion.InventarioReportadoVisions',   'U') IS NOT NULL EXEC('DELETE FROM Integracion.InventarioReportadoVisions');
-
-    -- ── Inventario ────────────────────────────────────────────────────────────
-    -- Lotes tiene FK a Tarjetas y a Proveedores; borra antes que ambas.
-    DELETE FROM Inventario.InventarioStock;
-    IF OBJECT_ID('Inventario.Lotes', 'U') IS NOT NULL EXEC('DELETE FROM Inventario.Lotes');
-
-    -- ── Catálogo: relaciones de Tarjetas (antes de la tabla padre) ───────────
-    DELETE FROM Integracion.MapeoArticulos;
-    IF OBJECT_ID('Catalogo.ArticuloAdicionales',  'U') IS NOT NULL EXEC('DELETE FROM Catalogo.ArticuloAdicionales');
-    IF OBJECT_ID('Catalogo.ArticuloEsAdicional',  'U') IS NOT NULL EXEC('DELETE FROM Catalogo.ArticuloEsAdicional');
-    IF OBJECT_ID('Auditoria.HistorialPrecios',     'U') IS NOT NULL EXEC('DELETE FROM Auditoria.HistorialPrecios');
-    -- ArticuloProveedor tiene FK a Tarjetas Y a Proveedores; borra antes que ambas.
-    IF OBJECT_ID('Catalogo.ArticuloProveedor',     'U') IS NOT NULL EXEC('DELETE FROM Catalogo.ArticuloProveedor');
-    DELETE FROM Catalogo.Tarjetas;
-
-    -- ── Proveedores (después de Lotes y ArticuloProveedor) ───────────────────
-    DELETE FROM Catalogo.Proveedores;
-
-    -- ── Resetear flag de purga ────────────────────────────────────────────────
-    UPDATE Integracion.AgentesSync
-    SET PurgaVisionsRequerida = 0
-    WHERE CentroCostoID = @CentroCostoID;
-
-    COMMIT TRANSACTION;
-
-    SELECT 1 AS PurgaCompletada;
-END;
+    CREATE TABLE Integracion.EstadoReproceso (
+        CentroCostoID   INT           NOT NULL PRIMARY KEY
+            REFERENCES Organizacion.CentrosCosto(CentroCostoID),
+        TipoReproceso   NVARCHAR(20)  NOT NULL,
+        Estado          NVARCHAR(20)  NOT NULL DEFAULT('EnProceso'),
+        TotalEstimado   INT           NULL,
+        Procesados      INT           NOT NULL DEFAULT(0),
+        FechaInicio     DATETIME2     NOT NULL DEFAULT(SYSUTCDATETIME()),
+        FechaFin        DATETIME2     NULL,
+        Mensaje         NVARCHAR(500) NULL
+    );
+END
 GO
 
--- ── Índices de performance (agregados 2026-10-03) ────────────────────────────
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_MapeoArticulos_Articulo_CC_Estado' AND object_id = OBJECT_ID('Integracion.MapeoArticulos'))
-    CREATE NONCLUSTERED INDEX [IX_MapeoArticulos_Articulo_CC_Estado]
-    ON [Integracion].[MapeoArticulos] (ArticuloID, CentroCostoID, Estado);
+-- Auditoria.LogAuditoria: NombreUsuario e IP (ya en CREATE TABLE, solo por si BD creada antes)
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Auditoria.LogAuditoria') AND name = 'NombreUsuario')
+    ALTER TABLE Auditoria.LogAuditoria ADD NombreUsuario VARCHAR(150) NULL;
 GO
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EventosSalientes_CC_Estado_FechaEnvio' AND object_id = OBJECT_ID('Integracion.EventosSalientes'))
-    CREATE NONCLUSTERED INDEX [IX_EventosSalientes_CC_Estado_FechaEnvio]
-    ON [Integracion].[EventosSalientes] (CentroCostoID, Estado, FechaEnvio)
-    INCLUDE (TipoEvento);
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Auditoria.LogAuditoria') AND name = 'IP')
+    ALTER TABLE Auditoria.LogAuditoria ADD IP VARCHAR(45) NULL;
 GO
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EventosEntrantes_CC_Tipo_Proc_Fecha' AND object_id = OBJECT_ID('Integracion.EventosEntrantes'))
-    CREATE NONCLUSTERED INDEX [IX_EventosEntrantes_CC_Tipo_Proc_Fecha]
-    ON [Integracion].[EventosEntrantes] (CentroCostoID, TipoEvento, Procesado, FechaRecepcion);
+
+-- Soporte.Imagenes: almacenamiento binario en BD (no en disco)
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='Soporte' AND TABLE_NAME='Imagenes')
+CREATE TABLE Soporte.Imagenes (
+    ImagenID      UNIQUEIDENTIFIER NOT NULL DEFAULT NEWID(),
+    Nombre        NVARCHAR(200)    NOT NULL,
+    Contenido     VARBINARY(MAX)   NOT NULL,
+    ContentType   NVARCHAR(100)    NOT NULL DEFAULT 'image/jpeg',
+    FechaCreacion DATETIME2(7)     NOT NULL DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_SoporteImagenes PRIMARY KEY (ImagenID),
+    CONSTRAINT UQ_SoporteImagenes_Nombre UNIQUE (Nombre)
+);
 GO
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Tarjetas_TipoArticulo_Estado' AND object_id = OBJECT_ID('Catalogo.Tarjetas'))
-    CREATE NONCLUSTERED INDEX [IX_Tarjetas_TipoArticulo_Estado]
-    ON [Catalogo].[Tarjetas] (TipoArticuloID, Estado)
-    INCLUDE (Nombre, Referencia, PPublico, CostoPromedio);
+
+-- Conocimiento.Grupos: grupos para clasificar artículos de la base de conocimiento
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='Conocimiento' AND TABLE_NAME='Grupos')
+CREATE TABLE Conocimiento.Grupos (
+    GrupoID     INT           NOT NULL IDENTITY(1,1),
+    Nombre      NVARCHAR(100) NOT NULL,
+    Descripcion NVARCHAR(500) NULL,
+    Orden       INT           NOT NULL DEFAULT 0,
+    Activo      BIT           NOT NULL DEFAULT 1,
+    CONSTRAINT PK_ConocimientoGrupos PRIMARY KEY (GrupoID)
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Conocimiento.Articulos') AND name = 'GrupoID')
+    ALTER TABLE Conocimiento.Articulos ADD GrupoID INT NULL;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_ConocimientoArticulos_Grupos')
+    ALTER TABLE Conocimiento.Articulos ADD CONSTRAINT FK_ConocimientoArticulos_Grupos
+        FOREIGN KEY (GrupoID) REFERENCES Conocimiento.Grupos(GrupoID);
+GO
+
+-- Conocimiento.Imagenes: almacenamiento binario en BD (no en disco)
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='Conocimiento' AND TABLE_NAME='Imagenes')
+CREATE TABLE Conocimiento.Imagenes (
+    ImagenID      UNIQUEIDENTIFIER NOT NULL DEFAULT NEWID(),
+    Nombre        NVARCHAR(200)    NOT NULL,
+    Contenido     VARBINARY(MAX)   NOT NULL,
+    ContentType   NVARCHAR(100)    NOT NULL DEFAULT 'image/jpeg',
+    FechaCreacion DATETIME2(7)     NOT NULL DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_ConocimientoImagenes PRIMARY KEY (ImagenID),
+    CONSTRAINT UQ_ConocimientoImagenes_Nombre UNIQUE (Nombre)
+);
+GO
+
+-- ── Comisiones (oct 2026) ─────────────────────────────────────────────────
+
+-- VendedorID en Facturas (empleado que realizó la venta)
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Facturacion.Facturas') AND name = 'VendedorID')
+    ALTER TABLE Facturacion.Facturas ADD VendedorID INT NULL;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_Facturas_VendedorID')
+    ALTER TABLE Facturacion.Facturas ADD CONSTRAINT FK_Facturas_VendedorID
+        FOREIGN KEY (VendedorID) REFERENCES Rrhh.Empleados(EmpleadoID);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='Rrhh' AND TABLE_NAME='ConfigComision')
+CREATE TABLE Rrhh.ConfigComision (
+    ConfigID       INT             NOT NULL IDENTITY(1,1),
+    EmpleadoID     INT             NOT NULL,
+    PorcentajeBase DECIMAL(5,2)    NOT NULL DEFAULT 0,
+    MetaMensual    DECIMAL(18,2)   NOT NULL DEFAULT 0,
+    BonoPorMeta    DECIMAL(18,2)   NOT NULL DEFAULT 0,
+    Activo         BIT             NOT NULL DEFAULT 1,
+    CONSTRAINT PK_RrhhConfigComision PRIMARY KEY (ConfigID),
+    CONSTRAINT UQ_RrhhConfigComision_Empleado UNIQUE (EmpleadoID),
+    CONSTRAINT FK_RrhhConfigComision_Empleado FOREIGN KEY (EmpleadoID) REFERENCES Rrhh.Empleados(EmpleadoID)
+);
 GO
 
 PRINT 'nexosql_compat2016.sql ejecutado correctamente (estructura + seeds).';
-

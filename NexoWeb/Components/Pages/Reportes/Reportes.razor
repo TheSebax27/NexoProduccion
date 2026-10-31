@@ -1,0 +1,346 @@
+@page "/reportes"
+@attribute [Authorize]
+@inject NexoWeb.Common.ApiClient.INexoApiClient ApiClient
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@using System.Text.Json
+@using NexoWeb.Common.Dtos
+
+<PageTitle>Reportes — NEXO</PageTitle>
+
+<div class="inv-header">
+    <div class="inv-header__left">
+        <h1 class="inv-header__title">
+            <MudIcon Icon="@Icons.Material.Outlined.Assessment" Class="inv-header__icon" />
+            Centro de Reportes
+        </h1>
+        <p class="inv-header__sub">Ejecuta reportes predefinidos y exporta los datos a Excel con el rango de fechas que necesites.</p>
+    </div>
+</div>
+
+@* ── Filtros ──────────────────────────────────────────────────────────── *@
+<MudPaper Class="pa-4 mb-4" Elevation="0" Style="border:1px solid var(--mud-palette-lines-default);border-radius:12px">
+    <MudGrid Spacing="2">
+        <MudItem xs="12" sm="4">
+            <AppSelect TValue="string" @bind-Value="_tipo" Label="Tipo de reporte"
+                       Items="@(_lista.Select(r => new AppSelectItem<string>(r.Nombre, r.Tipo)))" />
+        </MudItem>
+        <MudItem xs="6" sm="2">
+            <MudDatePicker @bind-Date="_desde" Label="Desde" DateFormat="dd/MM/yyyy"
+                           PickerVariant="PickerVariant.Dialog" Variant="Variant.Outlined" />
+        </MudItem>
+        <MudItem xs="6" sm="2">
+            <MudDatePicker @bind-Date="_hasta" Label="Hasta" DateFormat="dd/MM/yyyy"
+                           PickerVariant="PickerVariant.Dialog" Variant="Variant.Outlined" />
+        </MudItem>
+        @if (_tipo == "kardex_individual")
+        {
+            <MudItem xs="12" sm="4">
+                <MudTextField @bind-Value="_filtro" Label="Referencia o nombre del artículo"
+                              Variant="Variant.Outlined"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Outlined.Search" />
+            </MudItem>
+        }
+    </MudGrid>
+
+    @if (_tipo is not null)
+    {
+        var desc = _lista.FirstOrDefault(r => r.Tipo == _tipo)?.Descripcion;
+        if (!string.IsNullOrEmpty(desc))
+        {
+            <MudText Typo="Typo.caption" Style="color:var(--mud-palette-text-secondary)" Class="mt-2 d-block">@desc</MudText>
+        }
+    }
+
+    <div class="d-flex mt-3 flex-wrap" style="gap:8px">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Outlined.PlayArrow"
+                   OnClick="EjecutarAsync" Disabled="_cargando">
+            @(_cargando ? "Ejecutando…" : "Ejecutar reporte")
+        </MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Success"
+                   StartIcon="@Icons.Material.Filled.GridOn"
+                   OnClick="ExportarExcelAsync"
+                   Disabled="@(_cargando || _filas.Count == 0)">
+            Exportar Excel
+        </MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Error"
+                   StartIcon="@Icons.Material.Outlined.PictureAsPdf"
+                   OnClick="ExportarPdfAsync"
+                   Disabled="@(_cargando || _filas.Count == 0)">
+            Exportar PDF
+        </MudButton>
+        @if (_filas.Count > 0)
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Default" Style="align-self:center">
+                @_filas.Count filas
+            </MudChip>
+        }
+    </div>
+</MudPaper>
+
+@* ── Resultado ────────────────────────────────────────────────────────── *@
+@if (_cargando)
+{
+    <div class="d-flex justify-center pa-8">
+        <MudProgressCircular Indeterminate="true" />
+    </div>
+}
+else if (_filas.Count > 0)
+{
+    var columnas = _filas[0].Keys.ToList();
+    <MudPaper Class="pa-0" Style="overflow:hidden;border:1px solid var(--mud-palette-lines-default);border-radius:12px">
+        <div class="d-flex align-center pa-4 pb-3" style="border-bottom:1px solid var(--mud-palette-lines-default);gap:10px">
+            <MudIcon Icon="@Icons.Material.Outlined.TableChart" Size="Size.Small" Style="color:var(--mud-palette-primary)" />
+            <div class="flex-grow-1">
+                <div style="font-weight:700;font-size:0.95rem">@(_lista.FirstOrDefault(r => r.Tipo == _tipo)?.Nombre)</div>
+                <div style="font-size:0.78rem;color:var(--mud-palette-text-secondary)">
+                    @_desde?.ToString("dd/MM/yyyy") — @_hasta?.ToString("dd/MM/yyyy")
+                    @if (!string.IsNullOrEmpty(_filtro) && _tipo == "kardex_individual")
+                    {
+                        <span> · Artículo: <strong>@_filtro</strong></span>
+                    }
+                </div>
+            </div>
+        </div>
+        <div style="overflow-x:auto">
+            <MudTable Items="_filas" Dense="true" Hover="true" Elevation="0"
+                      FixedHeader="true" Height="calc(100vh - 380px)"
+                      Style="--mud-table-striped-background:rgba(99,102,241,0.04)">
+                <HeaderContent>
+                    @foreach (var col in columnas)
+                    {
+                        var isNum = EsNumerica(col);
+                        <MudTh Style="@(isNum ? "text-align:right;white-space:nowrap" : "white-space:nowrap")">
+                            @Label(col)
+                        </MudTh>
+                    }
+                </HeaderContent>
+                <RowTemplate>
+                    @foreach (var col in columnas)
+                    {
+                        var val   = context.TryGetValue(col, out var v) ? v : null;
+                        var fmt   = Formatear(val, col);
+                        var isNum = EsNumerica(col);
+                        var esNeg = isNum && fmt.StartsWith("-");
+                        var esPos = col.ToUpperInvariant().Contains("MARGEN") || col.ToUpperInvariant().Contains("UTILIDAD");
+                        <MudTd DataLabel="@Label(col)"
+                               Style="@(isNum ? "text-align:right;font-variant-numeric:tabular-nums" : "")">
+                            @if (esNeg)
+                            {
+                                <span style="color:#EF4444">@fmt</span>
+                            }
+                            else if (esPos && isNum && fmt != "-" && fmt != "0 %")
+                            {
+                                <span style="color:#10B981;font-weight:600">@fmt</span>
+                            }
+                            else
+                            {
+                                @fmt
+                            }
+                        </MudTd>
+                    }
+                </RowTemplate>
+            </MudTable>
+        </div>
+    </MudPaper>
+}
+else if (_ejecutado)
+{
+    <div class="nexo-empty-state">
+        <MudIcon Icon="@Icons.Material.Outlined.SearchOff" Class="nexo-empty-state__icon" />
+        <p class="nexo-empty-state__text">Sin datos para el período y filtros seleccionados.</p>
+    </div>
+}
+else
+{
+    <MudPaper Class="pa-10 d-flex flex-column align-center justify-center"
+              Style="min-height:240px;border:1px dashed var(--mud-palette-lines-default);border-radius:12px;opacity:.75">
+        <MudIcon Icon="@Icons.Material.Outlined.Assessment"
+                 Style="font-size:3.5rem;color:var(--mud-palette-primary);margin-bottom:16px" />
+        <MudText Typo="Typo.h6" Style="font-weight:600;margin-bottom:4px">Centro de Reportes</MudText>
+        <MudText Typo="Typo.body2" Style="color:var(--mud-palette-text-secondary)">
+            Selecciona un reporte y haz clic en <strong>Ejecutar reporte</strong>.
+        </MudText>
+    </MudPaper>
+}
+
+@code {
+    private sealed record RptInfo(string Tipo, string Nombre, string Descripcion);
+
+    // ── Reportes ──────────────────────────────────────────────────────────
+    private List<RptInfo>                     _lista    = new();
+    private string?                           _tipo;
+    private string?                           _filtro;
+    private DateTime? _desde = NexoWeb.Common.ColombiaClock.Today.AddMonths(-1);
+    private DateTime? _hasta = NexoWeb.Common.ColombiaClock.Today;
+    private bool      _cargando;
+    private bool      _ejecutado;
+    private List<Dictionary<string, object?>> _filas    = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var lista = await ApiClient.GetAsync<List<RptInfo>>("api/reportes") ?? new();
+            _lista = lista;
+            if (_lista.Count > 0) _tipo = _lista[0].Tipo;
+        }
+        catch { }
+    }
+
+    private async Task EjecutarAsync()
+    {
+        if (_tipo is null) return;
+        _cargando = true;
+        _filas    = new();
+        StateHasChanged();
+        try
+        {
+            var req = new { Tipo = _tipo, Desde = _desde, Hasta = _hasta, Limite = 1000, Filtro = _filtro };
+            _filas = await ApiClient.PostAsync<object, List<Dictionary<string, object?>>>("api/reportes/ejecutar", req) ?? new();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _cargando = false; _ejecutado = true; }
+    }
+
+    private async Task ExportarExcelAsync()
+    {
+        if (_tipo is null || _filas.Count == 0) return;
+        try
+        {
+            var req    = new { Tipo = _tipo, Desde = _desde, Hasta = _hasta, Limite = 1000, Filtro = _filtro };
+            var bytes  = await ApiClient.PostBytesAsync<object>("api/reportes/exportar", req);
+            var nombre = $"reporte_{_tipo}_{NexoWeb.Common.ColombiaClock.Today:yyyy-MM-dd}.xlsx";
+            await JS.InvokeVoidAsync("nexoDescargarArchivo", nombre,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex) { Snackbar.Add($"Error al exportar: {ex.Message}", Severity.Error); }
+    }
+
+    private async Task ExportarPdfAsync()
+    {
+        if (_tipo is null || _filas.Count == 0) return;
+        try
+        {
+            var req    = new { Tipo = _tipo, Desde = _desde, Hasta = _hasta, Limite = 1000, Filtro = _filtro };
+            var bytes  = await ApiClient.PostBytesAsync<object>("api/reportes/exportar-pdf", req);
+            var nombre = $"reporte_{_tipo}_{NexoWeb.Common.ColombiaClock.Today:yyyy-MM-dd}.pdf";
+            await JS.InvokeVoidAsync("nexoDescargarArchivo", nombre, "application/pdf", Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex) { Snackbar.Add($"Error al exportar PDF: {ex.Message}", Severity.Error); }
+    }
+
+    private static string Formatear(object? val, string col)
+    {
+        if (val is null) return "-";
+        double? num = null;
+        DateTime? dt = null;
+        string? str = null;
+
+        if (val is JsonElement je)
+        {
+            switch (je.ValueKind)
+            {
+                case JsonValueKind.Number: num = je.GetDouble(); break;
+                case JsonValueKind.String:
+                    var s = je.GetString() ?? "";
+                    if (DateTime.TryParse(s, out var d)) dt = d;
+                    else str = s;
+                    break;
+                case JsonValueKind.Null: return "-";
+                default: str = je.ToString(); break;
+            }
+        }
+        else if (val is decimal dec) num = (double)dec;
+        else if (val is double dbl)  num = dbl;
+        else if (val is int i)       num = i;
+        else if (val is long l)      num = l;
+        else if (val is DateTime datetime) dt = datetime;
+        else str = val.ToString();
+
+        if (dt.HasValue) return dt.Value.ToString("dd/MM/yyyy");
+        if (num.HasValue)
+        {
+            var u = col.ToUpperInvariant();
+            if (u.Contains("PCT") || u.Contains("MARGEN") || u.Contains("DESVIACION"))
+                return num.Value.ToString("N1") + " %";
+            if (u.Contains("ROTACION"))
+                return num.Value.ToString("N2");
+            if (u is "DIASPARADO" or "DIASINVENTARIO" or "NUMDOCUMENTOS" or "MES" or "ANIO"
+                  or "TOTAL" or "PROMOTORES" or "DETRACTORES")
+                return num.Value.ToString("N0");
+            if (u.StartsWith("TOTAL") || u.StartsWith("VALOR") || u.StartsWith("COSTO")
+                || u.StartsWith("PRECIO") || u.StartsWith("UTILIDAD") || u.Contains("VENTA"))
+                return "$ " + num.Value.ToString("N0");
+            return num.Value.ToString("N2");
+        }
+        return str ?? "-";
+    }
+
+    private static bool EsNumerica(string col)
+    {
+        var u = col.ToUpperInvariant();
+        return u is "STOCK" or "STOCKMINIMO" or "CANTIDAD" or "CANTIDADNEXO" or "CANTIDADVISIONS"
+                or "CANTIDADTOTAL" or "CANTIDADVENDIDA" or "CANTIDADPROGRAMADA" or "CANTIDADPRODUCIDA"
+                or "CANTIDADTEORICA" or "CANTIDADREAL" or "ENTRADA" or "SALIDA" or "SALDO"
+                or "NUMDOCUMENTOS" or "DIASPARADO" or "DIASINVENTARIO" or "TOTAL" or "PROMOTORES"
+                or "DETRACTORES" or "MES" or "ANIO" or "COSTOUNITARIO"
+            || u.StartsWith("TOTAL") || u.StartsWith("VALOR") || u.StartsWith("COSTO")
+            || u.StartsWith("PRECIO") || u.StartsWith("UTILIDAD") || u.Contains("PCT")
+            || u.Contains("MARGEN") || u.Contains("DESVIACION") || u.Contains("ROTACION")
+            || u.Contains("VENTA") || u.Contains("FACTURA") || u.Contains("CANTIDAD");
+    }
+
+    private static readonly Dictionary<string, string> _labels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["SKU"]               = "Referencia",
+        ["Articulo"]          = "Artículo",
+        ["Stock"]             = "Stock",
+        ["StockMinimo"]       = "Stock Mín.",
+        ["Estado"]            = "Estado",
+        ["Fecha"]             = "Fecha",
+        ["TipoMovimiento"]    = "Movimiento",
+        ["Entrada"]           = "Entrada",
+        ["Salida"]            = "Salida",
+        ["Saldo"]             = "Saldo",
+        ["CostoUnitario"]     = "Costo Unit.",
+        ["Observacion"]       = "Observación",
+        ["TotalNEXO"]         = "Ventas NEXO",
+        ["FacturasNEXO"]      = "# Facturas",
+        ["TotalVisions"]      = "Ventas Visions",
+        ["UnidadesVisions"]   = "Uds. POS",
+        ["CantidadNEXO"]      = "Cant. NEXO",
+        ["CantidadVisions"]   = "Cant. Visions",
+        ["CantidadTotal"]     = "Cant. Total",
+        ["TotalFacturado"]    = "Total Facturado",
+        ["CanalPrincipal"]    = "Canal",
+        ["Cliente"]           = "Cliente",
+        ["NIT"]               = "NIT / CC",
+        ["NumDocumentos"]     = "# Docs",
+        ["UltimaFactura"]     = "Última Factura",
+        ["UltimoMovimiento"]  = "Último Mov.",
+        ["DiasParado"]        = "Días sin Mov.",
+        ["CantidadVendida"]   = "Cant. Vendida",
+        ["Rotacion"]          = "Rotación",
+        ["DiasInventario"]    = "Días Inv.",
+        ["Tipo"]              = "Tipo",
+        ["Ciudad"]            = "Ciudad",
+        ["Responsable"]       = "Responsable",
+        ["FechaRegistro"]     = "Fecha Registro",
+        ["Prioridad"]         = "Prioridad",
+        ["Total"]             = "Total",
+        ["Etapa"]             = "Etapa",
+        ["ValorEstimado"]     = "Valor Estimado",
+        ["Mes"]               = "Mes",
+        ["Anio"]              = "Año",
+        ["Promedio"]          = "NPS Promedio",
+        ["Promotores"]        = "Promotores",
+        ["Detractores"]       = "Detractores",
+    };
+
+    private static string Label(string col) =>
+        _labels.TryGetValue(col, out var label) ? label : col;
+}

@@ -75,7 +75,11 @@ else if (_movimientos.Count > 0)
     @if (Preferencias.VistaListado == "tarjetas")
     {
         <div class="inv-grid">
-            @foreach (var mov in mostrados)
+            @{
+                var cardPagina = mostrados.Skip((_kardexCardPagina - 1) * _porPagina).Take(_porPagina).ToList();
+                var cardTotalPags = (int)Math.Ceiling(mostrados.Count / (double)_porPagina);
+            }
+            @foreach (var mov in cardPagina)
             {
                 <div class="kx-card">
                     <div class="kx-card__head">
@@ -99,9 +103,18 @@ else if (_movimientos.Count > 0)
                             <span>Costo unit.</span>
                             <span>@mov.CostoUnitario.ToString("C2")</span>
                         </div>
+                        @if (mov.PrecioVentaUnitario is > 0)
+                        {
+                            <div class="kx-card__row">
+                                <span>P. Venta unit.</span>
+                                <span style="color:var(--n-green);">@mov.PrecioVentaUnitario.Value.ToString("C2")</span>
+                            </div>
+                        }
                         <div class="kx-card__row">
                             <span>Valor</span>
-                            <strong>@mov.ValorMovimiento.ToString("C0")</strong>
+                            <strong>@((mov.PrecioVentaUnitario is > 0
+                                ? mov.PrecioVentaUnitario!.Value * Math.Abs(mov.Cantidad)
+                                : mov.ValorMovimiento).ToString("C0"))</strong>
                         </div>
                         <div class="kx-card__row">
                             <span>Saldo tras mov.</span>
@@ -115,7 +128,7 @@ else if (_movimientos.Count > 0)
                     @if (ConfiguracionEmpresa.ManejarVencimientos && mov.NumeroLote is not null)
                     {
                         var diasVenc = mov.FechaVencimiento.HasValue
-                            ? (mov.FechaVencimiento.Value.Date - DateTime.Today).Days
+                            ? (mov.FechaVencimiento.Value.Date - NexoWeb.Common.ColombiaClock.Today).Days
                             : (int?)null;
                         var colorLote = diasVenc < 0 ? "color:var(--mud-palette-error)"
                             : diasVenc <= ConfiguracionEmpresa.DiasAlertaVencimiento ? "color:var(--mud-palette-warning-darken)"
@@ -133,6 +146,14 @@ else if (_movimientos.Count > 0)
                 </div>
             }
         </div>
+        @if (cardTotalPags > 1)
+        {
+            <div class="kx-pager">
+                <button class="kx-pager__btn" disabled="@(_kardexCardPagina <= 1)" @onclick="@(() => _kardexCardPagina--)">‹ Ant.</button>
+                <span class="kx-pager__info">Página @_kardexCardPagina de @cardTotalPags</span>
+                <button class="kx-pager__btn" disabled="@(_kardexCardPagina >= cardTotalPags)" @onclick="@(() => _kardexCardPagina++)">Sig. ›</button>
+            </div>
+        }
     }
     else
     {
@@ -146,6 +167,7 @@ else if (_movimientos.Count > 0)
                         <th>Tipo</th>
                         <th class="inv-table__num">Cantidad</th>
                         <th class="inv-table__num">Costo unit.</th>
+                        <th class="inv-table__num">P. Venta</th>
                         <th class="inv-table__num">Valor</th>
                         <th class="inv-table__num">Saldo</th>
                         @if (ConfiguracionEmpresa.ManejarVencimientos)
@@ -176,16 +198,21 @@ else if (_movimientos.Count > 0)
                                 </strong>
                             </td>
                             <td class="inv-table__num inv-muted">@mov.CostoUnitario.ToString("C2")</td>
+                            <td class="inv-table__num" style="color:@(mov.PrecioVentaUnitario is > 0 ? "var(--n-green)" : "var(--n-text-3)")">
+                                @(mov.PrecioVentaUnitario is > 0 ? mov.PrecioVentaUnitario!.Value.ToString("C2") : "—")
+                            </td>
                             <td class="inv-table__num">
                                 <strong class="@(mov.EsEntrada ? "inv-valor--verde" : "inv-valor--rojo")">
-                                    @(mov.EsEntrada ? "+" : "-")@mov.ValorMovimiento.ToString("C0")
+                                    @(mov.EsEntrada ? "+" : "-")@((mov.PrecioVentaUnitario is > 0
+                                        ? mov.PrecioVentaUnitario!.Value * Math.Abs(mov.Cantidad)
+                                        : mov.ValorMovimiento).ToString("C0"))
                                 </strong>
                             </td>
                             <td class="inv-table__num">@FormatearCantidad(mov.CantidadSaldo, mov.Unidad, mov.UnidadesPorEmbalaje)</td>
                             @if (ConfiguracionEmpresa.ManejarVencimientos)
                             {
                                 var diasVencT = mov.FechaVencimiento.HasValue
-                                    ? (mov.FechaVencimiento.Value.Date - DateTime.Today).Days
+                                    ? (mov.FechaVencimiento.Value.Date - NexoWeb.Common.ColombiaClock.Today).Days
                                     : (int?)null;
                                 var colorLoteT = diasVencT < 0 ? "color:var(--mud-palette-error)"
                                     : diasVencT <= ConfiguracionEmpresa.DiasAlertaVencimiento ? "color:var(--mud-palette-warning-darken)"
@@ -246,13 +273,14 @@ else
     private List<BodegaItem>   _bodegas   = new();
     private int? _articuloId => _articuloSeleccionado?.ArticuloID;
     private int? _bodegaId;
-    private DateTime? _desde = DateTime.Today.AddDays(-30);
-    private DateTime? _hasta = DateTime.Today;
+    private DateTime? _desde = NexoWeb.Common.ColombiaClock.Today.AddDays(-30);
+    private DateTime? _hasta = NexoWeb.Common.ColombiaClock.Today;
     private string? _filtroCategoria;
     private bool  _cargando;
     private bool  _consultaEjecutada;
     private string? _errorCarga;
     private int _paginaActual = 1;
+    private int _kardexCardPagina = 1;
     private const int _porPagina = 50;
 
     private IEnumerable<KardexMovimientoItem> MovimientosFiltrados =>
@@ -275,11 +303,17 @@ else
     {
         try
         {
-            _bodegas = await ApiClient.GetAsync<List<BodegaItem>>("api/catalogo/bodegas") ?? new();
             if (ArticuloIdParam.HasValue)
             {
-                var art = await ApiClient.GetAsync<ArticuloItem>($"api/catalogo/articulos/{ArticuloIdParam}");
-                if (art is not null) { _articuloSeleccionado = art; await ConsultarAsync(); }
+                var tBodegas  = ApiClient.GetAsync<List<BodegaItem>>("api/catalogo/bodegas");
+                var tArticulo = ApiClient.GetAsync<ArticuloItem>($"api/catalogo/articulos/{ArticuloIdParam}");
+                await Task.WhenAll(tBodegas, tArticulo);
+                _bodegas = tBodegas.Result ?? new();
+                if (tArticulo.Result is not null) { _articuloSeleccionado = tArticulo.Result; await ConsultarAsync(); }
+            }
+            else
+            {
+                _bodegas = await ApiClient.GetAsync<List<BodegaItem>>("api/catalogo/bodegas") ?? new();
             }
         }
         catch { }
@@ -287,7 +321,7 @@ else
 
     private async Task ConsultarAsync()
     {
-        _cargando = true; _errorCarga = null; _consultaEjecutada = true; _paginaActual = 1;
+        _cargando = true; _errorCarga = null; _consultaEjecutada = true; _paginaActual = 1; _kardexCardPagina = 1;
         try
         {
             var q = new List<string>();

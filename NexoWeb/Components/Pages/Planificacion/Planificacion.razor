@@ -69,7 +69,7 @@
         <div style="display:flex;gap:6px;flex-wrap:wrap">
             @foreach (var h in _historico.OrderByDescending(h => h.Periodo).Take(6))
             {
-                var esMesActH = h.Periodo.Year == DateTime.Today.Year && h.Periodo.Month == DateTime.Today.Month;
+                var esMesActH = h.Periodo.Year == NexoWeb.Common.ColombiaClock.Today.Year && h.Periodo.Month == NexoWeb.Common.ColombiaClock.Today.Month;
                 <div style="flex:1;min-width:90px;border:1px solid var(--mud-palette-lines-default);border-radius:6px;padding:8px;@(esMesActH ? "border-color:var(--mud-palette-info)" : "")">
                     <div style="font-size:0.7rem;font-weight:600;color:var(--mud-palette-text-secondary);text-transform:uppercase;margin-bottom:4px">
                         @h.Periodo.ToString("MMM yy")
@@ -153,13 +153,13 @@
                                 : 0;
                         var pctCap  = Math.Min(pct, 100);
                         var colorPct = pct >= 100 ? Color.Success : pct >= 70 ? Color.Warning : Color.Error;
-                        var esMesActual = meta.Periodo.Year == DateTime.Today.Year && meta.Periodo.Month == DateTime.Today.Month;
+                        var esMesActual = meta.Periodo.Year == NexoWeb.Common.ColombiaClock.Today.Year && meta.Periodo.Month == NexoWeb.Common.ColombiaClock.Today.Month;
                         decimal ritmoProyectado = 0;
                         double pctRitmo = 0;
                         if (esMesActual && meta.VentaReal > 0)
                         {
-                            var diasMes = DateTime.DaysInMonth(DateTime.Today.Year, DateTime.Today.Month);
-                            ritmoProyectado = meta.VentaReal / DateTime.Today.Day * diasMes;
+                            var diasMes = DateTime.DaysInMonth(NexoWeb.Common.ColombiaClock.Today.Year, NexoWeb.Common.ColombiaClock.Today.Month);
+                            ritmoProyectado = meta.VentaReal / NexoWeb.Common.ColombiaClock.Today.Day * diasMes;
                             pctRitmo = meta.MetaValor > 0 ? (double)(ritmoProyectado / meta.MetaValor * 100) : 0;
                         }
                         <div class="mv-card">
@@ -239,10 +239,10 @@
         <div class="d-flex align-center mt-2 mb-3" style="gap:1rem;flex-wrap:wrap">
             <MudText Typo="Typo.body2" Style="color:var(--mud-palette-text-secondary)">
                 Media móvil de los últimos 3 meses completos del Kardex.
-                Próximo mes: <strong>@(new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(1).ToString("MMMM yyyy"))</strong>
+                Próximo mes: <strong>@(new DateTime(NexoWeb.Common.ColombiaClock.Today.Year, NexoWeb.Common.ColombiaClock.Today.Month, 1).AddMonths(1).ToString("MMMM yyyy"))</strong>
             </MudText>
             @{
-                var hoyMes = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+                var hoyMes = new DateTime(NexoWeb.Common.ColombiaClock.Today.Year, NexoWeb.Common.ColombiaClock.Today.Month, 1);
                 var labelM3 = hoyMes.AddMonths(-3).ToString("MMM");
                 var labelM2 = hoyMes.AddMonths(-2).ToString("MMM");
                 var labelM1 = hoyMes.AddMonths(-1).ToString("MMM");
@@ -409,7 +409,7 @@
                             : 0;
                         var pctCap    = Math.Min(pct, 100);
                         var colorPct  = pct >= 100 ? Color.Success : pct >= 70 ? Color.Warning : Color.Error;
-                        var esFuturo  = context.Periodo > DateTime.Today;
+                        var esFuturo  = context.Periodo > NexoWeb.Common.ColombiaClock.Today;
                     }
                     <MudTd DataLabel="Mes">
                         <div style="font-weight:500">@context.Periodo.ToString("MMM yyyy")</div>
@@ -493,25 +493,25 @@
         _demanda.OrderByDescending(d => d.Periodo).ThenBy(d => d.NombreArticulo);
 
     private double _cumplimientoPromedio => _demanda.Count == 0 ? 0 :
-        _demanda.Where(d => d.CantidadProyectada > 0 && d.Periodo <= DateTime.Today)
+        _demanda.Where(d => d.CantidadProyectada > 0 && d.Periodo <= NexoWeb.Common.ColombiaClock.Today)
                 .Select(d => (double)(d.CantidadReal / d.CantidadProyectada * 100))
                 .DefaultIfEmpty(0).Average();
 
     private int _enRiesgo => _demanda.Count(d =>
-        d.CantidadProyectada > 0 && d.Periodo <= DateTime.Today &&
+        d.CantidadProyectada > 0 && d.Periodo <= NexoWeb.Common.ColombiaClock.Today &&
         d.CantidadReal / d.CantidadProyectada * 100 < 70);
 
     private int _cumplidas => _demanda.Count(d =>
-        d.CantidadProyectada > 0 && d.Periodo <= DateTime.Today &&
+        d.CantidadProyectada > 0 && d.Periodo <= NexoWeb.Common.ColombiaClock.Today &&
         d.CantidadReal >= d.CantidadProyectada);
 
     // ── Mejora 3: alertas mes actual ──
     private IEnumerable<MetaVentaItem> _alertasMeta => _metas
-        .Where(m => m.Periodo.Year == DateTime.Today.Year && m.Periodo.Month == DateTime.Today.Month
+        .Where(m => m.Periodo.Year == NexoWeb.Common.ColombiaClock.Today.Year && m.Periodo.Month == NexoWeb.Common.ColombiaClock.Today.Month
                  && m.MetaValor > 0 && m.VentaReal / m.MetaValor < 0.8m);
 
     private IEnumerable<DemandaProyectadaItem> _alertasDemanda => _demanda
-        .Where(d => d.Periodo.Year == DateTime.Today.Year && d.Periodo.Month == DateTime.Today.Month
+        .Where(d => d.Periodo.Year == NexoWeb.Common.ColombiaClock.Today.Year && d.Periodo.Month == NexoWeb.Common.ColombiaClock.Today.Month
                  && d.CantidadProyectada > 0 && d.CantidadReal / d.CantidadProyectada < 0.7m);
 
     // ── Mejora 5: gráfico de tendencia ──

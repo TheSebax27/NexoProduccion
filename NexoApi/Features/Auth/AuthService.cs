@@ -21,8 +21,10 @@ public interface IAuthService
     Task<string> ActualizarPerfilAsync(int usuarioId, ActualizarPerfilRequest request);
     Task ActualizarFotoPerfilAsync(int usuarioId, ActualizarFotoPerfilRequest request);
     Task EliminarFotoPerfilAsync(int usuarioId);
+    Task CambiarPasswordPerfilAsync(int usuarioId, CambiarPasswordPerfilRequest request);
 
     Task<RenovarResponse?> RenovarTokenAsync(int usuarioId);
+    Task<RenovarResponse?> VolverEmpleadoAsync(int usuarioId);
 }
 
 public class AuthService : IAuthService
@@ -235,6 +237,24 @@ public class AuthService : IAuthService
             new { UsuarioId = usuarioId });
     }
 
+    public async Task CambiarPasswordPerfilAsync(int usuarioId, CambiarPasswordPerfilRequest r)
+    {
+        using var connection = _db.CreateConnection();
+        var row = await connection.QueryFirstOrDefaultAsync<(byte[] Hash, byte[] Salt)>(
+            "SELECT PasswordHash AS Hash, Salt FROM Seguridad.Usuarios WHERE UsuarioID = @UsuarioId",
+            new { UsuarioId = usuarioId });
+        if (row == default) throw new KeyNotFoundException("Usuario no encontrado.");
+        if (!PasswordHasher.VerifyPassword(r.PasswordActual, row.Hash, row.Salt))
+            throw new UnauthorizedAccessException("La contraseña actual es incorrecta.");
+        var (hash, salt) = PasswordHasher.HashPassword(r.NuevaPassword);
+        await connection.ExecuteAsync(
+            "UPDATE Seguridad.Usuarios SET PasswordHash=@Hash, Salt=@Salt WHERE UsuarioID=@UsuarioId",
+            new { Hash = hash, Salt = salt, UsuarioId = usuarioId });
+        await connection.ExecuteAsync(
+            "UPDATE Seguridad.SesionesUsuario SET Activa=0 WHERE UsuarioID=@UsuarioId AND Activa=1",
+            new { UsuarioId = usuarioId });
+    }
+
     public async Task<IEnumerable<RolItem>> ListarRolesAsync()
     {
         using var connection = _db.CreateConnection();
@@ -332,5 +352,18 @@ public class AuthService : IAuthService
             """, new { usuarioId, accessToken, refreshToken, refreshExpira });
 
         return new RenovarResponse(accessToken, expiraEn);
+    }
+
+    public async Task<RenovarResponse?> VolverEmpleadoAsync(int usuarioId)
+    {
+        using var conn = _db.CreateConnection();
+        var empleadoRolId = await conn.ExecuteScalarAsync<int?>(
+            "SELECT RolID FROM Seguridad.Roles WHERE Nombre = 'Empleados'");
+        if (empleadoRolId is null)
+            throw new InvalidOperationException("Rol 'Empleados' no encontrado en la base de datos.");
+        await conn.ExecuteAsync(
+            "UPDATE Seguridad.Usuarios SET RolID = @RolID WHERE UsuarioID = @UsuarioID",
+            new { RolID = empleadoRolId, UsuarioID = usuarioId });
+        return await RenovarTokenAsync(usuarioId);
     }
 }

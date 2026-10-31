@@ -15,6 +15,9 @@ public interface IConfiguracionService
     Task<ConfigNroDocResponse> ObtenerConfigNroDocAsync();
     Task ActualizarConfigNroDocAsync(string modoNroDoc, long ultimoSecuencial);
     Task ActualizarVentaDesdeRecetaAsync(bool ventaDesdeReceta);
+    Task ActualizarSistemaMedidasAsync(bool sistemaMedidas);
+    Task ActualizarVenderSinStockAsync(bool venderSinStock);
+    Task ActualizarPreciosPorSedeAsync(bool preciosPorSede);
 }
 
 // Configuracion global de la empresa (nombre + logo del sidebar) -- a
@@ -39,11 +42,11 @@ public class ConfiguracionService : IConfiguracionService
                 INSERT INTO Organizacion.ConfiguracionEmpresa
                     (ConfiguracionID, NombreEmpresa, NombrePropietario, Logo, LogoContentType,
                      UsaVisions, ManejarVencimientos, DiasAlertaVencimiento, ModoLotes,
-                     ModoNroDoc, UltimoNroDocSecuencial)
+                     ModoNroDoc, UltimoNroDocSecuencial, VentaDesdeReceta, SistemaMedidas, VenderSinStock, PreciosPorSede)
                 VALUES
                     (1, 'NEXO ERP', NULL, NULL, NULL,
                      1, 0, 7, 'FIFO',
-                     'Manual', 0)
+                     'Manual', 0, 0, 0, 0, 0)
             """);
     }
 
@@ -56,10 +59,12 @@ public class ConfiguracionService : IConfiguracionService
             string NombreEmpresa, string? NombrePropietario,
             byte[]? Logo, string? LogoContentType, bool UsaVisions,
             bool ManejarVencimientos, int DiasAlertaVencimiento, string ModoLotes,
-            string ModoNroDoc, long UltimoNroDocSecuencial, bool VentaDesdeReceta)>(
+            string ModoNroDoc, long UltimoNroDocSecuencial, bool VentaDesdeReceta, bool SistemaMedidas, bool VenderSinStock, bool PreciosPorSede)>(
             @"SELECT NombreEmpresa, NombrePropietario, Logo, LogoContentType, UsaVisions,
                      ManejarVencimientos, DiasAlertaVencimiento, ModoLotes,
-                     ModoNroDoc, UltimoNroDocSecuencial, VentaDesdeReceta
+                     ModoNroDoc, UltimoNroDocSecuencial, VentaDesdeReceta, ISNULL(SistemaMedidas, 0) AS SistemaMedidas,
+                     ISNULL(VenderSinStock, 0) AS VenderSinStock,
+                     ISNULL(PreciosPorSede, 0) AS PreciosPorSede
               FROM Organizacion.ConfiguracionEmpresa WHERE ConfiguracionID = 1");
 
         return new ConfiguracionEmpresaResponse(
@@ -67,7 +72,7 @@ public class ConfiguracionService : IConfiguracionService
             fila.Logo is null ? null : Convert.ToBase64String(fila.Logo),
             fila.LogoContentType, fila.UsaVisions,
             fila.ManejarVencimientos, fila.DiasAlertaVencimiento, fila.ModoLotes,
-            fila.ModoNroDoc, fila.UltimoNroDocSecuencial, fila.VentaDesdeReceta);
+            fila.ModoNroDoc, fila.UltimoNroDocSecuencial, fila.VentaDesdeReceta, fila.SistemaMedidas, fila.VenderSinStock, fila.PreciosPorSede);
     }
 
     public async Task ActualizarNombreEmpresaAsync(string nombreEmpresa, string? nombrePropietario)
@@ -154,5 +159,32 @@ public class ConfiguracionService : IConfiguracionService
         await connection.ExecuteAsync(
             "UPDATE Organizacion.ConfiguracionEmpresa SET VentaDesdeReceta = @VentaDesdeReceta WHERE ConfiguracionID = 1",
             new { VentaDesdeReceta = ventaDesdeReceta });
+    }
+
+    public async Task ActualizarSistemaMedidasAsync(bool sistemaMedidas)
+    {
+        using var connection = _db.CreateConnection();
+        await EnsureConfigRowAsync(connection);
+        await connection.ExecuteAsync(
+            "UPDATE Organizacion.ConfiguracionEmpresa SET SistemaMedidas = @SistemaMedidas WHERE ConfiguracionID = 1",
+            new { SistemaMedidas = sistemaMedidas });
+    }
+
+    public async Task ActualizarVenderSinStockAsync(bool venderSinStock)
+    {
+        using var connection = _db.CreateConnection();
+        await EnsureConfigRowAsync(connection);
+        await connection.ExecuteAsync(
+            "UPDATE Organizacion.ConfiguracionEmpresa SET VenderSinStock = @VenderSinStock WHERE ConfiguracionID = 1",
+            new { VenderSinStock = venderSinStock });
+    }
+
+    public async Task ActualizarPreciosPorSedeAsync(bool preciosPorSede)
+    {
+        using var connection = _db.CreateConnection();
+        await EnsureConfigRowAsync(connection);
+        await connection.ExecuteAsync(
+            "UPDATE Organizacion.ConfiguracionEmpresa SET PreciosPorSede = @PreciosPorSede WHERE ConfiguracionID = 1",
+            new { PreciosPorSede = preciosPorSede });
     }
 }

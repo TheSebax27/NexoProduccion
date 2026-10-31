@@ -1,4 +1,4 @@
-@using NexoWeb.Common.Dtos
+﻿@using NexoWeb.Common.Dtos
 @inject INexoApiClient ApiClient
 @inject ISnackbar Snackbar
 @inject IJSRuntime JS
@@ -71,7 +71,88 @@
                 }
             </MudTabPanel>
 
+            <MudTabPanel Text="Contratos">
+                <MudForm @ref="_formContrato" Class="mb-3">
+                    <MudGrid>
+                        <MudItem xs="12" sm="4">
+                            <AppSelect TValue="string" @bind-Value="_cTipo" Label="Tipo de contrato"
+                                       Items="@(new AppSelectItem<string>[]{ new("Indefinido","INDEFINIDO"), new("Fijo","FIJO"), new("Obra o Labor","OBRA_LABOR"), new("Temporal","TEMPORAL"), new("Prácticas","PRACTICAS") })" />
+                        </MudItem>
+                        <MudItem xs="12" sm="3">
+                            <MudDatePicker @bind-Date="_cFechaInicio" Label="Fecha inicio" />
+                        </MudItem>
+                        <MudItem xs="12" sm="3">
+                            <MudDatePicker @bind-Date="_cFechaFin" Label="Fecha fin (opcional)" />
+                        </MudItem>
+                        <MudItem xs="12" sm="2">
+                            <MudNumericField T="decimal?" @bind-Value="_cSalarioBase" Label="Salario base" HideSpinButtons="true" Min="0" />
+                        </MudItem>
+                        <MudItem xs="12" sm="10">
+                            <MudTextField @bind-Value="_cNotas" Label="Notas (opcional)" />
+                        </MudItem>
+                        <MudItem xs="12" sm="2" Class="d-flex align-end">
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                                       OnClick="RegistrarContratoAsync" Disabled="_guardandoContrato" FullWidth="true">
+                                Registrar
+                            </MudButton>
+                        </MudItem>
+                    </MudGrid>
+                </MudForm>
+
+                <MudDivider Class="mb-3" />
+
+                @if (_contratos.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Style="color: var(--n-text-3, #9B9BB4);">Sin contratos registrados.</MudText>
+                }
+                else
+                {
+                    <MudTable Items="_contratos" Dense="true" Hover="true" Elevation="0">
+                        <HeaderContent>
+                            <MudTh>Tipo</MudTh>
+                            <MudTh>Inicio</MudTh>
+                            <MudTh>Fin</MudTh>
+                            <MudTh>Salario Base</MudTh>
+                            <MudTh>Estado</MudTh>
+                            <MudTh></MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd>@context.TipoContrato</MudTd>
+                            <MudTd>@context.FechaInicio.ToString("dd/MM/yyyy")</MudTd>
+                            <MudTd>@(context.FechaFin?.ToString("dd/MM/yyyy") ?? "Indefinida")</MudTd>
+                            <MudTd>@(context.SalarioBase.HasValue ? "$" + context.SalarioBase.Value.ToString("N0") : "—")</MudTd>
+                            <MudTd>
+                                <MudChip T="string" Size="Size.Small" Color="@ColorContrato(context.Estado)">@context.Estado</MudChip>
+                            </MudTd>
+                            <MudTd>
+                                <MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline"
+                                               Size="Size.Small" Color="Color.Error"
+                                               OnClick="() => EliminarContratoAsync(context.ContratoID)" />
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                }
+            </MudTabPanel>
+
             <MudTabPanel Text="Ausencias">
+                @if (_saldoVacaciones is not null)
+                {
+                    <div class="d-flex mb-3" style="gap: 1rem; flex-wrap: wrap;">
+                        <div class="nexo-calc-chip" style="min-width:110px;">
+                            <span class="nexo-calc-chip__label">Días ganados</span>
+                            <span class="nexo-calc-chip__value">@_saldoVacaciones.DiasGanados</span>
+                        </div>
+                        <div class="nexo-calc-chip" style="min-width:110px;">
+                            <span class="nexo-calc-chip__label">Días tomados</span>
+                            <span class="nexo-calc-chip__value">@_saldoVacaciones.DiasTomados</span>
+                        </div>
+                        <div class="nexo-calc-chip @(_saldoVacaciones.DiasDisponibles > 0 ? "" : "nexo-calc-chip--muted")" style="min-width:110px;">
+                            <span class="nexo-calc-chip__label">Disponibles</span>
+                            <span class="nexo-calc-chip__value">@_saldoVacaciones.DiasDisponibles</span>
+                        </div>
+                    </div>
+                    <MudDivider Class="mb-3" />
+                }
                 <MudForm @ref="_formAusencia" Class="mb-3">
                     <AppSelect TValue="string" @bind-Value="_tipoAusencia" Label="Tipo" Class="mb-2"
                                Items="@(new AppSelectItem<string>[]{ new("Vacaciones","VACACIONES"), new("Incapacidad","INCAPACIDAD"), new("Permiso","PERMISO"), new("Otro","OTRO") })" />
@@ -181,7 +262,7 @@
                             <MudTd DataLabel="Vencimiento">
                                 @if (context.FechaVencimiento is not null)
                                 {
-                                    <MudChip T="string" Size="Size.Small" Color="@(context.FechaVencimiento < DateTime.Today ? Color.Error : Color.Default)">
+                                    <MudChip T="string" Size="Size.Small" Color="@(context.FechaVencimiento < NexoWeb.Common.ColombiaClock.Today ? Color.Error : Color.Default)">
                                         @context.FechaVencimiento.Value.ToString("dd/MM/yyyy")
                                     </MudChip>
                                 }
@@ -189,6 +270,92 @@
                                 {
                                     @:-
                                 }
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                }
+            </MudTabPanel>
+
+            <MudTabPanel Text="Horas Extras">
+                <div class="mb-3">
+                    <MudGrid>
+                        <MudItem xs="12" sm="6" md="3">
+                            <MudDatePicker @bind-Date="_hesFecha" Label="Fecha" Variant="Variant.Outlined" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6" md="2">
+                            <MudNumericField T="decimal?" @bind-Value="_hesCantidad" Label="Horas" Variant="Variant.Outlined"
+                                             HideSpinButtons="true" Min="0.01m" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6" md="3">
+                            <MudNumericField T="decimal?" @bind-Value="_hesValorHora" Label="Valor / hora ($)" Variant="Variant.Outlined"
+                                             HideSpinButtons="true" Min="0.01m" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6" md="4">
+                            <MudTextField @bind-Value="_hesConcepto" Label="Concepto (opcional)" Variant="Variant.Outlined" />
+                        </MudItem>
+                    </MudGrid>
+
+                    @if (_hesCantidad > 0 && _hesValorHora > 0)
+                    {
+                        <div class="d-flex align-center mt-2" style="gap: 0.5rem;">
+                            <MudIcon Icon="@Icons.Material.Outlined.Calculate" Size="Size.Small" />
+                            <MudText Typo="Typo.body2">
+                                Total calculado: <strong>$@((_hesCantidad!.Value * _hesValorHora!.Value).ToString("N2"))</strong>
+                            </MudText>
+                        </div>
+                    }
+
+                    <div class="d-flex mt-2">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Outlined.AddCircleOutline"
+                                   OnClick="RegistrarHorasExtrasAsync" Size="Size.Small"
+                                   Disabled="_guardandoHe">
+                            Registrar horas extras
+                        </MudButton>
+                    </div>
+                </div>
+
+                <MudDivider Class="mb-3" />
+
+                @if (_hesResumen is not null && _hesResumen.TotalRegistros > 0)
+                {
+                    <div class="d-flex mb-3" style="gap: 1rem; flex-wrap: wrap;">
+                        <div class="nexo-calc-chip" style="min-width:120px;">
+                            <span class="nexo-calc-chip__label">Total horas</span>
+                            <span class="nexo-calc-chip__value">@_hesResumen.TotalHoras.ToString("N1") h</span>
+                        </div>
+                        <div class="nexo-calc-chip" style="min-width:120px;">
+                            <span class="nexo-calc-chip__label">Total a pagar</span>
+                            <span class="nexo-calc-chip__value">$@_hesResumen.TotalPagado.ToString("N2")</span>
+                        </div>
+                    </div>
+                }
+
+                @if (_horasExtras.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Style="color: var(--n-text-3, #9B9BB4);">Sin horas extras registradas.</MudText>
+                }
+                else
+                {
+                    <MudTable Items="_horasExtras" Dense="true" Hover="true" Elevation="0">
+                        <HeaderContent>
+                            <MudTh>Fecha</MudTh>
+                            <MudTh>Horas</MudTh>
+                            <MudTh>Valor/h</MudTh>
+                            <MudTh>Total</MudTh>
+                            <MudTh>Concepto</MudTh>
+                            <MudTh></MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Fecha">@context.Fecha.ToString("dd/MM/yyyy")</MudTd>
+                            <MudTd DataLabel="Horas">@context.CantidadHoras.ToString("N1")</MudTd>
+                            <MudTd DataLabel="Valor/h">$@context.ValorHora.ToString("N2")</MudTd>
+                            <MudTd DataLabel="Total"><strong>$@context.Total.ToString("N2")</strong></MudTd>
+                            <MudTd DataLabel="Concepto">@(context.Concepto ?? "-")</MudTd>
+                            <MudTd>
+                                <MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline"
+                                               Size="Size.Small" Color="Color.Error"
+                                               OnClick="() => EliminarHorasExtrasAsync(context.HorasExtrasID)" />
                             </MudTd>
                         </RowTemplate>
                     </MudTable>
@@ -225,7 +392,7 @@
     private List<EvaluacionItem> _evaluaciones = new();
     private List<EmpleadoItem> _empleadosActivos = new();
     private int? _responsableEvaluacionId;
-    private DateTime? _fechaEvaluacion = DateTime.Today;
+    private DateTime? _fechaEvaluacion = NexoWeb.Common.ColombiaClock.Today;
     private decimal _calificacionEvaluacion = 3m;
     private string? _comentariosEvaluacion;
 
@@ -234,8 +401,30 @@
     private List<CapacitacionItem> _capacitaciones = new();
     private string _nombreCapacitacion = string.Empty;
     private string? _institucionCapacitacion;
-    private DateTime? _fechaRealizacionCapacitacion = DateTime.Today;
+    private DateTime? _fechaRealizacionCapacitacion = NexoWeb.Common.ColombiaClock.Today;
     private DateTime? _fechaVencimientoCapacitacion;
+
+    // Contratos
+    private MudForm _formContrato = default!;
+    private List<ContratoItem> _contratos = new();
+    private string   _cTipo          = "INDEFINIDO";
+    private DateTime? _cFechaInicio  = NexoWeb.Common.ColombiaClock.Today;
+    private DateTime? _cFechaFin;
+    private decimal?  _cSalarioBase;
+    private string?   _cNotas;
+    private bool      _guardandoContrato;
+
+    // Saldo vacaciones
+    private SaldoVacacionesItem? _saldoVacaciones;
+
+    // Horas Extras
+    private List<HorasExtrasItem> _horasExtras = new();
+    private ResumenHorasExtras? _hesResumen;
+    private DateTime? _hesFecha = NexoWeb.Common.ColombiaClock.Today;
+    private decimal? _hesCantidad;
+    private decimal? _hesValorHora;
+    private string? _hesConcepto;
+    private bool _guardandoHe;
 
     private Color ColorEstadoAusencia(string estado) => estado switch
     {
@@ -246,11 +435,20 @@
 
     protected override async Task OnInitializedAsync()
     {
-        await CargarHistorialAsync();
-        await CargarDocumentosAsync();
-        await CargarAusenciasAsync();
-        await CargarEvaluacionesAsync();
-        await CargarCapacitacionesAsync();
+        try
+        {
+            await Task.WhenAll(
+                CargarHistorialAsync(),
+                CargarDocumentosAsync(),
+                CargarAusenciasAsync(),
+                CargarEvaluacionesAsync(),
+                CargarCapacitacionesAsync(),
+                CargarHorasExtrasAsync(),
+                CargarContratosAsync(),
+                CargarSaldoVacacionesAsync()
+            );
+        }
+        catch { /* una tarea falló; cada método interno ya protege su propia lista */ }
         _empleadosActivos = await ApiClient.GetAsync<List<EmpleadoItem>>("api/rrhh/empleados?soloActivos=true") ?? new();
     }
 
@@ -401,6 +599,107 @@
         {
             Snackbar.Add(ex.Message, Severity.Error);
         }
+    }
+
+    private async Task CargarContratosAsync()
+    {
+        try
+        {
+            _contratos = await ApiClient.GetAsync<List<ContratoItem>>(
+                $"api/rrhh/empleados/{Empleado.EmpleadoID}/contratos") ?? new();
+        }
+        catch { _contratos = new(); }
+    }
+
+    private async Task CargarSaldoVacacionesAsync()
+    {
+        try
+        {
+            _saldoVacaciones = await ApiClient.GetAsync<SaldoVacacionesItem>(
+                $"api/rrhh/empleados/{Empleado.EmpleadoID}/saldo-vacaciones");
+        }
+        catch { _saldoVacaciones = null; }
+    }
+
+    private async Task RegistrarContratoAsync()
+    {
+        if (_cFechaInicio is null)
+        {
+            Snackbar.Add("Selecciona la fecha de inicio.", Severity.Warning);
+            return;
+        }
+        _guardandoContrato = true;
+        try
+        {
+            var request = new CrearContratoRequest(_cTipo, _cFechaInicio.Value, _cFechaFin, _cSalarioBase, _cNotas);
+            await ApiClient.PostAsync<CrearContratoRequest, object?>(
+                $"api/rrhh/empleados/{Empleado.EmpleadoID}/contratos", request);
+            _cFechaFin = null; _cSalarioBase = null; _cNotas = null;
+            Snackbar.Add("Contrato registrado.", Severity.Success);
+            await CargarContratosAsync();
+        }
+        catch (HttpRequestException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _guardandoContrato = false; }
+    }
+
+    private async Task EliminarContratoAsync(int contratoId)
+    {
+        try
+        {
+            await ApiClient.DeleteAsync($"api/rrhh/contratos/{contratoId}");
+            Snackbar.Add("Contrato eliminado.", Severity.Success);
+            await CargarContratosAsync();
+        }
+        catch (HttpRequestException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    private static Color ColorContrato(string estado) => estado switch
+    {
+        "ACTIVO"      => Color.Success,
+        "TERMINADO"   => Color.Error,
+        "NO_RENOVADO" => Color.Warning,
+        _             => Color.Default
+    };
+
+    private async Task CargarHorasExtrasAsync()
+    {
+        _horasExtras = await ApiClient.GetAsync<List<HorasExtrasItem>>(
+            $"api/rrhh/empleados/{Empleado.EmpleadoID}/horas-extras") ?? new();
+        _hesResumen = await ApiClient.GetAsync<ResumenHorasExtras>(
+            $"api/rrhh/empleados/{Empleado.EmpleadoID}/horas-extras/resumen");
+    }
+
+    private async Task RegistrarHorasExtrasAsync()
+    {
+        if (_hesFecha is null || _hesCantidad is null or <= 0 || _hesValorHora is null or <= 0)
+        {
+            Snackbar.Add("Completa fecha, horas y valor por hora.", Severity.Warning);
+            return;
+        }
+        _guardandoHe = true;
+        try
+        {
+            var request = new CrearHorasExtrasRequest(_hesFecha.Value, _hesCantidad.Value, _hesValorHora.Value, _hesConcepto);
+            await ApiClient.PostAsync<CrearHorasExtrasRequest, object?>(
+                $"api/rrhh/empleados/{Empleado.EmpleadoID}/horas-extras", request);
+            _hesCantidad = null;
+            _hesConcepto = null;
+            Snackbar.Add("Horas extras registradas.", Severity.Success);
+            await CargarHorasExtrasAsync();
+        }
+        catch (HttpRequestException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _guardandoHe = false; }
+    }
+
+    private async Task EliminarHorasExtrasAsync(int horasExtrasId)
+    {
+        try
+        {
+            await ApiClient.DeleteAsync($"api/rrhh/horas-extras/{horasExtrasId}");
+            Snackbar.Add("Registro eliminado.", Severity.Success);
+            await CargarHorasExtrasAsync();
+        }
+        catch (HttpRequestException ex) { Snackbar.Add(ex.Message, Severity.Error); }
     }
 
     private void Cerrar() => MudDialog.Close();

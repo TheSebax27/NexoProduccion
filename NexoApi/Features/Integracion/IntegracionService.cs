@@ -255,6 +255,67 @@ public class IntegracionService : IIntegracionService
 
         parametros.Add("EventoEntranteID", eventoEntranteId);
 
+        // Cotizaciones llegan a NEXO para visibilidad pero NO reducen stock.
+        // La conversion a FACTURA/TIQUETE/REMISION es quien descuenta inventario.
+        var esCotizacion = string.Equals(r.TipDoc, "COTIZACION", StringComparison.OrdinalIgnoreCase);
+
+        // Ajuste de precio: el agente detectó que Visions editó el precio de una
+        // línea ya exportada. No mueve stock; solo actualiza precios en NEXO.
+        var esAjustePrecio = r.TipoEvento == "AJUSTE_PRECIO";
+
+        // FACTURA con ENTREGA previa del mismo artículo (±3 días): la ENTREGA ya descontó
+        // el stock físicamente. Marcar la FACTURA como procesada sin volver a descontar.
+        var facturaConEntregaPrevia = false;
+        if (string.Equals(r.TipDoc, "FACTURA", StringComparison.OrdinalIgnoreCase))
+        {
+            facturaConEntregaPrevia = await connection.ExecuteScalarAsync<int>(@"
+                SELECT COUNT(1)
+                FROM Integracion.EventosEntrantes
+                WHERE CodigoArticuloVisions = @Ref
+                  AND CentroCostoID         = @CcId
+                  AND TipDoc                = 'ENTREGA'
+                  AND Procesado             = 1
+                  AND ABS(DATEDIFF(day, FechaEventoOrigen, @Fecha)) <= 3",
+                new { Ref = r.CodigoArticuloVisions, CcId = centroCostoId, Fecha = r.FechaEventoOrigen }) > 0;
+        }
+
+        if (esCotizacion || facturaConEntregaPrevia || esAjustePrecio)
+        {
+            await connection.ExecuteAsync(
+                "UPDATE Integracion.EventosEntrantes SET Procesado = 1, FechaProcesado = SYSUTCDATETIME() WHERE EventoEntranteID = @Id",
+                new { Id = eventoEntranteId });
+
+            if (esAjustePrecio)
+            {
+                var nuevoPrecio = r.PrecioArticuloVisions ?? 0m;
+
+                // Actualizar precio en el EventoEntrante original (misma línea, TipoEvento VENTA).
+                await connection.ExecuteAsync(@"
+                    UPDATE Integracion.EventosEntrantes
+                    SET PrecioArticuloVisions = @Precio
+                    WHERE TipDoc = @TipDoc AND NroDoc = @NroDoc
+                      AND CodigoArticuloVisions = @Ref AND CentroCostoID = @CcId
+                      AND Procesado = 1 AND TipoEvento <> 'AJUSTE_PRECIO'",
+                    new { Precio = nuevoPrecio, TipDoc = r.TipDoc, NroDoc = r.NroDoc,
+                          Ref = r.CodigoArticuloVisions, CcId = centroCostoId });
+
+                // Actualizar PrecioUnitario en FacturaLineas para que reportes muestren precio correcto.
+                await connection.ExecuteAsync(@"
+                    UPDATE fl SET fl.PrecioUnitario = @Precio
+                    FROM Facturacion.FacturaLineas fl
+                    JOIN Facturacion.Facturas f ON f.FacturaID = fl.FacturaID
+                    JOIN Catalogo.Tarjetas t ON t.ArticuloID = fl.ArticuloID
+                    WHERE f.TipDoc = @TipDoc AND f.NroDoc = @NroDoc
+                      AND f.CentroCostoID = @CcId AND t.Referencia = @Ref",
+                    new { Precio = nuevoPrecio, TipDoc = r.TipDoc, NroDoc = r.NroDoc,
+                          Ref = r.CodigoArticuloVisions, CcId = centroCostoId });
+
+                return; // no crear cliente ni factura para ajustes de precio
+            }
+        }
+        else
+        {
+
         try
         {
             await connection.ExecuteAsync(spNombre, parametros, commandType: CommandType.StoredProcedure);
@@ -400,6 +461,7 @@ public class IntegracionService : IIntegracionService
             catch { /* ignorar fallo de cleanup */ }
             throw;
         }
+        } // end else (!esCotizacion)
 
         // Si la venta vino con NIT de cliente, crear o completar el registro en CRM.
         // MERGE: si ya existe con datos completos, no los pisa (COALESCE);
@@ -495,10 +557,11 @@ public class IntegracionService : IIntegracionService
                             @"INSERT INTO Facturacion.Facturas
                                   (ClienteID, Fecha, TipDoc, NroDoc, UsuarioID, CentroCostoID, StockDescontado, VisionsConfirmado)
                               OUTPUT INSERTED.FacturaID
-                              VALUES (@ClienteID, @Fecha, @TipDoc, @NroDoc, @UsuarioID, @CentroCostoID, 1, 1)",
+                              VALUES (@ClienteID, @Fecha, @TipDoc, @NroDoc, @UsuarioID, @CentroCostoID, @StockDescontado, 1)",
                             new {
-                                ClienteID     = clienteIdFactura.Value,
-                                Fecha         = r.FechaEventoOrigen,
+                                ClienteID      = clienteIdFactura.Value,
+                                Fecha          = r.FechaEventoOrigen,
+                                StockDescontado = esCotizacion ? 0 : 1,
                                 r.TipDoc, r.NroDoc,
                                 UsuarioID     = usuarioSistemaId.Value,
                                 CentroCostoID = centroCostoId
@@ -1066,6 +1129,17 @@ public class IntegracionService : IIntegracionService
         int exitosos = 0;
         foreach (var (id, tipoEvento, tipDoc) in pendientes)
         {
+            // Cotizaciones y ajustes de precio se marcan procesados sin mover inventario.
+            if (string.Equals(tipDoc, "COTIZACION", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(tipoEvento, "AJUSTE_PRECIO", StringComparison.OrdinalIgnoreCase))
+            {
+                await connection.ExecuteAsync(
+                    "UPDATE Integracion.EventosEntrantes SET Procesado = 1, FechaProcesado = SYSUTCDATETIME() WHERE EventoEntranteID = @Id",
+                    new { Id = id });
+                exitosos++;
+                continue;
+            }
+
             var spNombre = tipoEvento == "ENTRADA_COMPRA"
                 ? "Integracion.sp_ProcesarEntradaCompraVisions"
                 : (tipDoc?.Contains("DEVOLUCION", StringComparison.OrdinalIgnoreCase) == true)
@@ -1414,10 +1488,11 @@ public class IntegracionService : IIntegracionService
         // y la tabla FacturasExportadasVisions impide duplicados entre agentes del mismo CC.
         const string sqlFacturas = @"
             SELECT f.FacturaID, f.TipDoc, f.NroDoc, f.Fecha,
-                   c.NIT AS ClienteNit, c.Nombre AS ClienteNombre
+                   c.NIT AS ClienteNit, LEFT(ISNULL(c.Nombre, ''), 200) AS ClienteNombre
             FROM Facturacion.Facturas f
             JOIN Crm.Clientes c ON c.ClienteID = f.ClienteID
             WHERE f.CentroCostoID = @CentroCostoId
+              AND f.VisionsConfirmado = 0
               AND NOT EXISTS (
                   SELECT 1 FROM Facturacion.FacturasExportadasVisions fev
                   WHERE fev.FacturaID = f.FacturaID AND fev.CentroCostoID = @CentroCostoId)";
@@ -1469,7 +1544,7 @@ public class IntegracionService : IIntegracionService
             {
                 resultado.Add(new FacturaParaVisionsItem(
                     (int)f.FacturaID, (string)f.TipDoc, (string?)f.NroDoc, (DateTime)f.Fecha,
-                    (string?)f.ClienteNit, (string)f.ClienteNombre, lineas));
+                    (string?)f.ClienteNit, (string?)f.ClienteNombre ?? "", lineas));
             }
         }
 
@@ -1512,13 +1587,21 @@ public class IntegracionService : IIntegracionService
                 : null;
             tipoId ??= await connection.ExecuteScalarAsync<int?>(
                 "SELECT TOP 1 TipoArticuloID FROM Catalogo.TiposArticulo WHERE Nombre = 'Producto Terminado'");
-            if (tipoId is null) return;
+            if (tipoId is null)
+            {
+                _logger.LogError("SyncArticuloDesdeVisions: Catalogo.TiposArticulo esta vacio — ejecutar seed de TiposArticulo en esta BD. Articulo {Ref} NO creado.", r.ReferenciaVisions);
+                throw new InvalidOperationException("Catalogo.TiposArticulo vacio. Ejecutar seed SQL en la BD del tenant.");
+            }
 
             var ccId = await connection.ExecuteScalarAsync<int?>(
                 @"SELECT CentroCostoID FROM Organizacion.CentrosCosto
                   WHERE TieneVisions = 1 AND IdentificadorClienteVisions = @CentroCostoVisions",
                 new { r.CentroCostoVisions });
-            if (ccId is null) return;
+            if (ccId is null)
+            {
+                _logger.LogError("SyncArticuloDesdeVisions: no existe CentroCosto con TieneVisions=1 e IdentificadorClienteVisions='{CC}'. Articulo {Ref} NO creado.", r.CentroCostoVisions, r.ReferenciaVisions);
+                throw new InvalidOperationException($"CentroCosto con IdentificadorClienteVisions='{r.CentroCostoVisions}' no encontrado.");
+            }
 
             // Auto-crear Marca y Presentacion si Visions trae codigos huerfanos
             // (codigos en TARJETA que no existen en dbo.MARCA / dbo.PRESENTACION).
@@ -1663,53 +1746,126 @@ public class IntegracionService : IIntegracionService
                 "IF NOT EXISTS (SELECT 1 FROM Catalogo.Presentacion WHERE Codigo = @Codigo) INSERT INTO Catalogo.Presentacion (Codigo, Presentacion) VALUES (@Codigo, @Codigo)",
                 new { Codigo = r.PresentacionCodigo });
 
-        var filas = await connection.ExecuteAsync(
-            @"UPDATE Catalogo.Tarjetas
-              SET Nombre             = COALESCE(@Nombre,  Nombre),
-                  Costo              = COALESCE(@Costo,   Costo),
-                  PPublico           = COALESCE(@PPublico, PPublico),
-                  PBodega            = CASE WHEN @PBodega IS NOT NULL THEN @PBodega ELSE PBodega END,
-                  PCredito           = CASE WHEN @PCredito IS NOT NULL THEN @PCredito ELSE PCredito END,
-                  UPublico           = CASE WHEN @UPublico IS NOT NULL THEN @UPublico ELSE UPublico END,
-                  UBodega            = CASE WHEN @UBodega IS NOT NULL THEN @UBodega ELSE UBodega END,
-                  UCredito           = CASE WHEN @UCredito IS NOT NULL THEN @UCredito ELSE UCredito END,
-                  MarcaCodigo        = COALESCE(NULLIF(@MarcaCodigo, ''),        MarcaCodigo),
-                  GrupoMenorCodigo   = CASE WHEN NULLIF(@GrupoMenorCodigo, '') IS NULL THEN GrupoMenorCodigo
-                                            WHEN EXISTS (SELECT 1 FROM Catalogo.GrupoMenor WHERE Codigo = @GrupoMenorCodigo) THEN @GrupoMenorCodigo
-                                            ELSE GrupoMenorCodigo END,
-                  PresentacionCodigo = COALESCE(NULLIF(@PresentacionCodigo, ''), PresentacionCodigo),
-                  IvaSiNo            = COALESCE(@IvaSiNo,            IvaSiNo),
-                  IvaValor           = COALESCE(@IvaValor,           IvaValor),
-                  IvaDescripcion     = COALESCE(@IvaDescripcion,     IvaDescripcion),
-                  Iva2               = COALESCE(@Iva2,               Iva2),
-                  IvaDescripcion2    = COALESCE(@IvaDescripcion2,    IvaDescripcion2),
-                  TipoArticuloID     = CASE WHEN @TipoProductoCodigo IS NOT NULL
-                                            THEN COALESCE(
-                                                (SELECT TOP 1 TipoArticuloID FROM Catalogo.TiposArticulo WHERE Codigo = @TipoProductoCodigo),
-                                                TipoArticuloID)
-                                            ELSE TipoArticuloID END,
-                  StockMinimo        = COALESCE(@ExistenciasMinimas, StockMinimo),
-                  Fracciona          = CASE WHEN @Fracciones IS NOT NULL AND @Fracciones > 1 THEN 'SI' ELSE Fracciona END,
-                  FechaModificacion  = @FechaCambio
-              WHERE ArticuloID = @ArticuloId",
-            new {
-                r.Nombre, r.Costo, r.PPublico,
-                PBodega  = r.PBodega  > 0 ? r.PBodega  : (decimal?)null,
-                PCredito = r.PCredito > 0 ? r.PCredito : (decimal?)null,
-                UPublico = r.UPublico > 0 ? r.UPublico : (decimal?)null,
-                UBodega  = r.UBodega  > 0 ? r.UBodega  : (decimal?)null,
-                UCredito = r.UCredito > 0 ? r.UCredito : (decimal?)null,
-                r.MarcaCodigo, r.GrupoMenorCodigo, r.PresentacionCodigo,
-                r.IvaSiNo,
-                IvaValor = r.IvaValor.HasValue ? (short?)Math.Clamp((long)r.IvaValor.Value, short.MinValue, short.MaxValue) : null,
-                r.IvaDescripcion,
-                Iva2 = r.Iva2.HasValue ? (short?)Math.Clamp((long)r.Iva2.Value, short.MinValue, short.MaxValue) : null,
-                r.IvaDescripcion2,
-                r.TipoProductoCodigo,
-                ExistenciasMinimas = r.ExistenciasMinimas,
-                Fracciones         = r.Fracciones,
-                r.FechaCambio, ArticuloId = articuloId
-            });
+        // Resolver CC origen y flag de precios por sede antes del UPDATE.
+        var preciosPorSede = await connection.ExecuteScalarAsync<bool>(
+            "SELECT ISNULL(PreciosPorSede, 0) FROM Organizacion.ConfiguracionEmpresa WHERE ConfiguracionID = 1");
+        var originCcId = await connection.ExecuteScalarAsync<int?>(
+            @"SELECT CentroCostoID FROM Organizacion.CentrosCosto
+              WHERE TieneVisions = 1 AND IdentificadorClienteVisions = @CentroCostoVisions",
+            new { r.CentroCostoVisions });
+
+        int filas;
+        if (preciosPorSede && originCcId.HasValue)
+        {
+            // Modo precios por sede: actualiza campos no-precio en Tarjetas (globales)
+            // y escribe el precio exclusivamente en PreciosPorCentro para este CC.
+            filas = await connection.ExecuteAsync(
+                @"UPDATE Catalogo.Tarjetas
+                  SET Nombre             = COALESCE(@Nombre,  Nombre),
+                      Costo              = COALESCE(@Costo,   Costo),
+                      MarcaCodigo        = COALESCE(NULLIF(@MarcaCodigo, ''),        MarcaCodigo),
+                      GrupoMenorCodigo   = CASE WHEN NULLIF(@GrupoMenorCodigo, '') IS NULL THEN GrupoMenorCodigo
+                                                WHEN EXISTS (SELECT 1 FROM Catalogo.GrupoMenor WHERE Codigo = @GrupoMenorCodigo) THEN @GrupoMenorCodigo
+                                                ELSE GrupoMenorCodigo END,
+                      PresentacionCodigo = COALESCE(NULLIF(@PresentacionCodigo, ''), PresentacionCodigo),
+                      IvaSiNo            = COALESCE(@IvaSiNo,            IvaSiNo),
+                      IvaValor           = COALESCE(@IvaValor,           IvaValor),
+                      IvaDescripcion     = COALESCE(@IvaDescripcion,     IvaDescripcion),
+                      Iva2               = COALESCE(@Iva2,               Iva2),
+                      IvaDescripcion2    = COALESCE(@IvaDescripcion2,    IvaDescripcion2),
+                      TipoArticuloID     = CASE WHEN @TipoProductoCodigo IS NOT NULL
+                                                THEN COALESCE(
+                                                    (SELECT TOP 1 TipoArticuloID FROM Catalogo.TiposArticulo WHERE Codigo = @TipoProductoCodigo),
+                                                    TipoArticuloID)
+                                                ELSE TipoArticuloID END,
+                      StockMinimo        = COALESCE(@ExistenciasMinimas, StockMinimo),
+                      Fracciona          = CASE WHEN @Fracciones IS NOT NULL AND @Fracciones > 1 THEN 'SI' ELSE Fracciona END,
+                      FechaModificacion  = @FechaCambio
+                  WHERE ArticuloID = @ArticuloId",
+                new {
+                    r.Nombre, r.Costo,
+                    r.MarcaCodigo, r.GrupoMenorCodigo, r.PresentacionCodigo,
+                    r.IvaSiNo,
+                    IvaValor = r.IvaValor.HasValue ? (short?)Math.Clamp((long)r.IvaValor.Value, short.MinValue, short.MaxValue) : null,
+                    r.IvaDescripcion,
+                    Iva2 = r.Iva2.HasValue ? (short?)Math.Clamp((long)r.Iva2.Value, short.MinValue, short.MaxValue) : null,
+                    r.IvaDescripcion2,
+                    r.TipoProductoCodigo,
+                    ExistenciasMinimas = r.ExistenciasMinimas,
+                    Fracciones         = r.Fracciones,
+                    r.FechaCambio, ArticuloId = articuloId
+                });
+
+            // Upsert precio solo para el CC que originó el sync.
+            await connection.ExecuteAsync(
+                @"IF EXISTS (SELECT 1 FROM Catalogo.PreciosPorCentro WHERE ArticuloID = @ArticuloID AND CentroCostoID = @CentroCostoID)
+                      UPDATE Catalogo.PreciosPorCentro
+                      SET PPublico = @PPublico,
+                          PBodega  = CASE WHEN @PBodega  IS NOT NULL THEN @PBodega  ELSE PBodega  END,
+                          PCredito = CASE WHEN @PCredito IS NOT NULL THEN @PCredito ELSE PCredito END
+                      WHERE ArticuloID = @ArticuloID AND CentroCostoID = @CentroCostoID
+                  ELSE
+                      INSERT INTO Catalogo.PreciosPorCentro (ArticuloID, CentroCostoID, PPublico, PBodega, PCredito)
+                      VALUES (@ArticuloID, @CentroCostoID, @PPublico, @PBodega, @PCredito)",
+                new {
+                    ArticuloID    = articuloId,
+                    CentroCostoID = originCcId.Value,
+                    PPublico      = r.PPublico ?? 0m,
+                    PBodega       = r.PBodega  > 0 ? r.PBodega  : (decimal?)null,
+                    PCredito      = r.PCredito > 0 ? r.PCredito : (decimal?)null
+                });
+        }
+        else
+        {
+            // Modo precio global (PreciosPorSede=0): comportamiento original sin cambios.
+            filas = await connection.ExecuteAsync(
+                @"UPDATE Catalogo.Tarjetas
+                  SET Nombre             = COALESCE(@Nombre,  Nombre),
+                      Costo              = COALESCE(@Costo,   Costo),
+                      PPublico           = COALESCE(@PPublico, PPublico),
+                      PBodega            = CASE WHEN @PBodega IS NOT NULL THEN @PBodega ELSE PBodega END,
+                      PCredito           = CASE WHEN @PCredito IS NOT NULL THEN @PCredito ELSE PCredito END,
+                      UPublico           = CASE WHEN @UPublico IS NOT NULL THEN @UPublico ELSE UPublico END,
+                      UBodega            = CASE WHEN @UBodega IS NOT NULL THEN @UBodega ELSE UBodega END,
+                      UCredito           = CASE WHEN @UCredito IS NOT NULL THEN @UCredito ELSE UCredito END,
+                      MarcaCodigo        = COALESCE(NULLIF(@MarcaCodigo, ''),        MarcaCodigo),
+                      GrupoMenorCodigo   = CASE WHEN NULLIF(@GrupoMenorCodigo, '') IS NULL THEN GrupoMenorCodigo
+                                                WHEN EXISTS (SELECT 1 FROM Catalogo.GrupoMenor WHERE Codigo = @GrupoMenorCodigo) THEN @GrupoMenorCodigo
+                                                ELSE GrupoMenorCodigo END,
+                      PresentacionCodigo = COALESCE(NULLIF(@PresentacionCodigo, ''), PresentacionCodigo),
+                      IvaSiNo            = COALESCE(@IvaSiNo,            IvaSiNo),
+                      IvaValor           = COALESCE(@IvaValor,           IvaValor),
+                      IvaDescripcion     = COALESCE(@IvaDescripcion,     IvaDescripcion),
+                      Iva2               = COALESCE(@Iva2,               Iva2),
+                      IvaDescripcion2    = COALESCE(@IvaDescripcion2,    IvaDescripcion2),
+                      TipoArticuloID     = CASE WHEN @TipoProductoCodigo IS NOT NULL
+                                                THEN COALESCE(
+                                                    (SELECT TOP 1 TipoArticuloID FROM Catalogo.TiposArticulo WHERE Codigo = @TipoProductoCodigo),
+                                                    TipoArticuloID)
+                                                ELSE TipoArticuloID END,
+                      StockMinimo        = COALESCE(@ExistenciasMinimas, StockMinimo),
+                      Fracciona          = CASE WHEN @Fracciones IS NOT NULL AND @Fracciones > 1 THEN 'SI' ELSE Fracciona END,
+                      FechaModificacion  = @FechaCambio
+                  WHERE ArticuloID = @ArticuloId",
+                new {
+                    r.Nombre, r.Costo, r.PPublico,
+                    PBodega  = r.PBodega  > 0 ? r.PBodega  : (decimal?)null,
+                    PCredito = r.PCredito > 0 ? r.PCredito : (decimal?)null,
+                    UPublico = r.UPublico > 0 ? r.UPublico : (decimal?)null,
+                    UBodega  = r.UBodega  > 0 ? r.UBodega  : (decimal?)null,
+                    UCredito = r.UCredito > 0 ? r.UCredito : (decimal?)null,
+                    r.MarcaCodigo, r.GrupoMenorCodigo, r.PresentacionCodigo,
+                    r.IvaSiNo,
+                    IvaValor = r.IvaValor.HasValue ? (short?)Math.Clamp((long)r.IvaValor.Value, short.MinValue, short.MaxValue) : null,
+                    r.IvaDescripcion,
+                    Iva2 = r.Iva2.HasValue ? (short?)Math.Clamp((long)r.Iva2.Value, short.MinValue, short.MaxValue) : null,
+                    r.IvaDescripcion2,
+                    r.TipoProductoCodigo,
+                    ExistenciasMinimas = r.ExistenciasMinimas,
+                    Fracciones         = r.Fracciones,
+                    r.FechaCambio, ArticuloId = articuloId
+                });
+        }
 
         if (filas > 0)
         {
@@ -1720,11 +1876,6 @@ public class IntegracionService : IIntegracionService
             // SINCRONIZAR_ARTICULO para todos los demas CentroCostos con TieneVisions=1.
             // Esto propaga gradualmente articulos existentes a puntos que aun no los tienen,
             // sin necesidad de un script de migracion masivo.
-            var originCcId = await connection.ExecuteScalarAsync<int?>(
-                @"SELECT CentroCostoID FROM Organizacion.CentrosCosto
-                  WHERE TieneVisions = 1 AND IdentificadorClienteVisions = @CentroCostoVisions",
-                new { r.CentroCostoVisions });
-
             if (originCcId.HasValue)
                 await connection.ExecuteAsync(@"
                     INSERT INTO Integracion.MapeoArticulos (ArticuloID, CentroCostoID, CodigoArticuloVisions, Estado, FechaCreacion)
@@ -2176,14 +2327,28 @@ public class IntegracionService : IIntegracionService
             throw new KeyNotFoundException($"No existe el agente {agenteSyncId}.");
 
         // Marcar para que el agente limpie las tablas de dedup en Visions en el próximo ciclo.
+        // FechaInicioSyncVentas = NULL para que re-exporte TODO el historial, no solo desde esa fecha.
         await connection.ExecuteAsync(
-            "UPDATE Integracion.AgentesSync SET PurgaVisionsRequerida = 1 WHERE AgenteSyncID = @AgenteSyncId",
+            @"UPDATE Integracion.AgentesSync
+              SET PurgaVisionsRequerida  = 1,
+                  FechaInicioSyncVentas  = NULL,
+                  ReprocesarArticulos    = 1,
+                  ReprocesarClientes     = 1,
+                  ReprocesarProveedores  = 1
+              WHERE AgenteSyncID = @AgenteSyncId",
             new { AgenteSyncId = agenteSyncId });
 
         // Purgar en NEXO: EventosEntrantes + resetear stock a 0.
         var result = await connection.QuerySingleAsync<int>(
             "EXEC Integracion.sp_PurgarVentasTestVisions @CentroCostoID",
             new { CentroCostoID = centroCostoId.Value });
+
+        // Limpiar mapeos: sp_PurgarVentasTestVisions borra Catalogo.Tarjetas (tabla global, sin filtro CC).
+        // Eso invalida MapeoArticulos de TODOS los CCs en esta BD, no solo el CC del agente.
+        // DELETE sin filtro CC para evitar FK 547 en todos los CCs tras la purga.
+        await connection.ExecuteAsync(
+            @"DELETE FROM Integracion.MapeoArticulos;
+              DELETE FROM Integracion.ArticulosPendientesMapeo;");
 
         return result;
     }

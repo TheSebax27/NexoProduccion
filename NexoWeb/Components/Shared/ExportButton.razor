@@ -1,4 +1,4 @@
-@using NexoWeb.Common.ApiClient
+﻿@using NexoWeb.Common.ApiClient
 @inject INexoApiClient ApiClient
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
@@ -37,7 +37,7 @@
                 var bytes = await ApiClient.GetBytesAsync(EndpointPdf);
                 var base64 = Convert.ToBase64String(bytes);
                 await JS.InvokeVoidAsync("nexoDescargarArchivo",
-                    $"{NombreArchivo}_{DateTime.Now:yyyyMMdd}.pdf",
+                    $"{NombreArchivo}_{NexoWeb.Common.ColombiaClock.Now:yyyyMMdd}.pdf",
                     "application/pdf",
                     base64);
             }
@@ -46,7 +46,7 @@
                 var bytes = await ApiClient.GetBytesAsync(Endpoint);
                 var base64 = Convert.ToBase64String(bytes);
                 await JS.InvokeVoidAsync("nexoDescargarArchivo",
-                    $"{NombreArchivo}_{DateTime.Now:yyyyMMdd}.xlsx",
+                    $"{NombreArchivo}_{NexoWeb.Common.ColombiaClock.Now:yyyyMMdd}.xlsx",
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     base64);
             }

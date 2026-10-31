@@ -92,6 +92,21 @@
                     <MudNumericField T="decimal" Value="_descuento" Label="Descuento %" Min="0" Max="100" Disabled="SoloVer"
                                      ValueChanged="@(async (decimal v) => { _descuento = v; await RecalcularPrecioAsync(v); })" />
                 </MudItem>
+                @{
+                    var precioBaseDialog = _modoPrecio == "MANUAL" ? (_precioManual ?? 0) : (_precioCalculado ?? 0);
+                    var precioEfectivoDialog = _descuento > 0 && precioBaseDialog > 0
+                        ? precioBaseDialog * (1m - _descuento / 100m) : precioBaseDialog;
+                }
+                @if (_descuento > 0 && precioBaseDialog > 0)
+                {
+                    <MudItem xs="12">
+                        <MudAlert Severity="Severity.Info" Dense="true" Class="py-1">
+                            Precio efectivo con @_descuento.ToString("G29")% de descuento:
+                            <strong>@precioEfectivoDialog.ToString("C0")</strong>
+                            &nbsp;(ahorro @((precioBaseDialog - precioEfectivoDialog).ToString("C0")))
+                        </MudAlert>
+                    </MudItem>
+                }
 
                 <!-- Artículos del combo -->
                 <MudItem xs="12">
@@ -244,6 +259,11 @@
                 }
             }
         }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar combo: {ex.Message}", Severity.Error);
+            MudDialog.Cancel();
+        }
         finally { _cargando = false; }
     }
 
@@ -260,7 +280,7 @@
     {
         _descuento = descuento;
         var subtotal = _filas.Sum(f => f.PrecioVenta * f.Cantidad);
-        _precioCalculado = subtotal > 0 ? subtotal * (1m - descuento / 100m) : null;
+        _precioCalculado = subtotal > 0 ? subtotal : null;
         return Task.CompletedTask;
     }
 

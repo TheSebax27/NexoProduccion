@@ -84,13 +84,13 @@ else
                         : 0;
                     var pctCap  = Math.Min(pct, 100);
                     var colorPct = pct >= 100 ? Color.Success : pct >= 70 ? Color.Warning : Color.Error;
-                    var esMesActual = meta.Periodo.Year == DateTime.Today.Year && meta.Periodo.Month == DateTime.Today.Month;
+                    var esMesActual = meta.Periodo.Year == NexoWeb.Common.ColombiaClock.Today.Year && meta.Periodo.Month == NexoWeb.Common.ColombiaClock.Today.Month;
                     decimal ritmoProyectado = 0;
                     double pctRitmo = 0;
-                    if (esMesActual && meta.VentaReal > 0 && DateTime.Today.Day > 0)
+                    if (esMesActual && meta.VentaReal > 0 && NexoWeb.Common.ColombiaClock.Today.Day > 0)
                     {
-                        var diasMes   = DateTime.DaysInMonth(DateTime.Today.Year, DateTime.Today.Month);
-                        ritmoProyectado = meta.VentaReal / DateTime.Today.Day * diasMes;
+                        var diasMes   = DateTime.DaysInMonth(NexoWeb.Common.ColombiaClock.Today.Year, NexoWeb.Common.ColombiaClock.Today.Month);
+                        ritmoProyectado = meta.VentaReal / NexoWeb.Common.ColombiaClock.Today.Day * diasMes;
                         pctRitmo = meta.MetaValor > 0 ? (double)(ritmoProyectado / meta.MetaValor * 100) : 0;
                     }
                 <div class="mv-card">

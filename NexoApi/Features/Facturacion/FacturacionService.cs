@@ -1,4 +1,4 @@
-using Dapper;
+﻿using Dapper;
 using NexoApi.Common.Data;
 using NexoApi.Features.Facturacion.Dtos;
 using NexoApi.Features.Produccion;
@@ -31,11 +31,13 @@ public class FacturacionService : IFacturacionService
 {
     private readonly IDbConnectionFactory _db;
     private readonly IOrdenesProduccionService _produccion;
+    private readonly ILogger<FacturacionService> _logger;
 
-    public FacturacionService(IDbConnectionFactory db, IOrdenesProduccionService produccion)
+    public FacturacionService(IDbConnectionFactory db, IOrdenesProduccionService produccion, ILogger<FacturacionService> logger)
     {
         _db = db;
         _produccion = produccion;
+        _logger = logger;
     }
 
     private record FacturaCruda(
@@ -333,6 +335,9 @@ public class FacturacionService : IFacturacionService
         var ventaDesdeReceta = await connection.ExecuteScalarAsync<bool>(
             "SELECT ISNULL(VentaDesdeReceta, 0) FROM Organizacion.ConfiguracionEmpresa WHERE ConfiguracionID = 1");
 
+        var venderSinStock = await connection.ExecuteScalarAsync<bool>(
+            "SELECT ISNULL(VenderSinStock, 0) FROM Organizacion.ConfiguracionEmpresa WHERE ConfiguracionID = 1");
+
         var spName = ventaDesdeReceta
             ? "Facturacion.sp_DescontarStockFactura_Receta"
             : "Facturacion.sp_DescontarStockFactura";
@@ -342,6 +347,7 @@ public class FacturacionService : IFacturacionService
             var p = new DynamicParameters();
             p.Add("FacturaID", facturaId);
             p.Add("UsuarioID", usuarioId);
+            p.Add("IgnorarStock", venderSinStock);
             await connection.ExecuteAsync(spName, p, commandType: System.Data.CommandType.StoredProcedure);
         }
         catch (Exception ex) when (ex.Message.Contains("ya fue descontado", StringComparison.OrdinalIgnoreCase))
@@ -569,7 +575,7 @@ public class FacturacionService : IFacturacionService
                     BodegaOrigenMPID: defaultBodega,
                     BodegaDestinoPTID: defaultBodega,
                     CentroTrabajoID: null,
-                    FechaPlanificada: DateTime.Today,
+                    FechaPlanificada: NexoApi.Common.ColombiaClock.Today,
                     Observaciones: $"Auto-generada desde factura #{facturaId}"
                 ), usuarioId);
 
@@ -599,17 +605,44 @@ public class FacturacionService : IFacturacionService
             // aquí solo hay que descontar el PT de la factura.
             // Llamar a DescontarStockAsync aquí provocaría doble descuento de
             // insumos cuando VentaDesdeReceta = ON.
-            try
-            {
-                await conn2.ExecuteAsync(
-                    "EXEC Facturacion.sp_DescontarStockFactura @FacturaID, @UsuarioID",
-                    new { FacturaID = facturaId, UsuarioID = usuarioId });
-            }
-            catch { /* best-effort */ }
+            var ignorarStockAuto = await conn2.ExecuteScalarAsync<bool>(
+                "SELECT ISNULL(VenderSinStock, 0) FROM Organizacion.ConfiguracionEmpresa WHERE ConfiguracionID = 1");
+            var pAuto = new Dapper.DynamicParameters();
+            pAuto.Add("FacturaID", facturaId);
+            pAuto.Add("UsuarioID", usuarioId);
+            pAuto.Add("IgnorarStock", ignorarStockAuto);
+            await conn2.ExecuteAsync(
+                "Facturacion.sp_DescontarStockFactura", pAuto,
+                commandType: System.Data.CommandType.StoredProcedure);
 
             await conn2.ExecuteAsync(
                 "UPDATE Facturacion.Facturas SET ProduccionAutoEjecutada=1 WHERE FacturaID=@facturaId",
                 new { facturaId });
+
+            // Descuento del PT en Visions: sp_DescontarStockFactura ya lo sacó del Kardex NEXO,
+            // pero Visions sumó el PT por ENTRADA_PRODUCTO_TERMINADO al cerrar la OP.
+            // Generar BAJA_INVENTARIO para cada línea de la factura que tenga artículo mapeado a Visions.
+            try
+            {
+                await conn2.ExecuteAsync(@"
+                    INSERT INTO Integracion.EventosSalientes (TipoEvento, CentroCostoID, ArticuloID, Cantidad, CostoUnitario)
+                    SELECT 'BAJA_INVENTARIO', ma.CentroCostoID, fl.ArticuloID,
+                           -fl.Cantidad,
+                           ISNULL(a.CostoPromedio, 0)
+                    FROM Facturacion.FacturaLineas fl
+                    JOIN Facturacion.Facturas f ON f.FacturaID = fl.FacturaID
+                    JOIN Organizacion.CentrosCosto fcc ON fcc.CentroCostoID = f.CentroCostoID
+                    JOIN Catalogo.Tarjetas a ON a.ArticuloID = fl.ArticuloID
+                    JOIN Integracion.MapeoArticulos ma ON ma.ArticuloID = fl.ArticuloID AND ma.Estado = 1
+                    JOIN Organizacion.CentrosCosto cc ON cc.CentroCostoID = ma.CentroCostoID AND cc.TieneVisions = 1
+                    WHERE fl.FacturaID = @FacturaID AND fl.Cantidad > 0
+                      AND ISNULL(fcc.TieneVisions, 0) = 0",
+                    new { FacturaID = facturaId });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "SYNC_DRIFT: EventosSalientes BAJA_INVENTARIO AutoProducir falló para FacturaID={FacturaID}. Kardex NEXO ya descontado.", facturaId);
+            }
         }
 
         return resultado;

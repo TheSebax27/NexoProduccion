@@ -45,10 +45,16 @@ else
         @if (!EsNuevaVersion)
         {
             <ArticuloAutocomplete Value="_productoTerminado"
-                                  ValueChanged="@((ArticuloItem? a) => _productoTerminado = a)"
+                                  ValueChanged="OnProductoTerminadoCambiadoAsync"
                                   Label="Producto Terminado*"
                                   SoloTerminados="true"
                                   Class="mb-4" />
+            @if (_ptTieneRecetaActiva)
+            {
+                <MudAlert Severity="Severity.Warning" Class="mb-3">
+                    Este producto ya tiene una receta activa. Usa <strong>Nueva Versión</strong> desde la lista de recetas si querés actualizarla.
+                </MudAlert>
+            }
         }
         else
         {
@@ -167,6 +173,7 @@ else
     private List<CentroTrabajoItem> _centrosTrabajo = new();
 
     private ArticuloItem? _productoTerminado;
+    private bool _ptTieneRecetaActiva;
     private string _nombreReceta = string.Empty;
     private decimal _cantidadRendimientoBase = 1;
 
@@ -187,25 +194,28 @@ else
 
     private bool FormularioValido =>
         !string.IsNullOrWhiteSpace(_nombreReceta) && _cantidadRendimientoBase > 0 &&
-        (EsNuevaVersion || _productoTerminado?.ArticuloID > 0) &&
+        (EsNuevaVersion || (_productoTerminado?.ArticuloID > 0 && !_ptTieneRecetaActiva)) &&
         _lineas.Count > 0 && _lineas.All(l => l.InsumoID > 0 && l.CantidadRequerida > 0);
 
     protected override async Task OnInitializedAsync()
     {
-        _centrosTrabajo = await ApiClient.GetAsync<List<CentroTrabajoItem>>("api/catalogo/centros-trabajo") ?? new();
+        var tCentros = ApiClient.GetAsync<List<CentroTrabajoItem>>("api/catalogo/centros-trabajo");
 
         if (EsNuevaVersion)
         {
-            var detalleActual = await ApiClient.GetAsync<List<RecetaDetalleItem>>($"api/produccion/recetas/{RecetaBaseId}/detalle") ?? new();
+            var tDetalle = ApiClient.GetAsync<List<RecetaDetalleItem>>($"api/produccion/recetas/{RecetaBaseId}/detalle");
+            await Task.WhenAll(tCentros, tDetalle);
+            _centrosTrabajo = tCentros.Result ?? new();
+            var detalleActual = tDetalle.Result ?? new();
 
-            // Para cada insumo de la receta existente, cargar el artículo desde la API
             var idsInsumos = detalleActual.Select(d => d.InsumoID).Distinct().ToList();
-            var articulos = new Dictionary<int, ArticuloItem>();
-            foreach (var id in idsInsumos)
-            {
-                var art = await ApiClient.GetAsync<ArticuloItem>($"api/catalogo/articulos/{id}");
-                if (art is not null) articulos[id] = art;
-            }
+            var tareas = idsInsumos.Select(id =>
+                ApiClient.GetAsync<ArticuloItem>($"api/catalogo/articulos/{id}")
+                         .ContinueWith(t => (id, art: t.IsCompletedSuccessfully ? t.Result : null)));
+            var resultados = await Task.WhenAll(tareas);
+            var articulos  = resultados
+                .Where(r => r.art is not null)
+                .ToDictionary(r => r.id, r => r.art!);
 
             _lineas = detalleActual
                 .OrderBy(d => d.Orden)
@@ -225,7 +235,14 @@ else
             AgregarLinea();
             if (ArticuloId.HasValue)
             {
-                _productoTerminado = await ApiClient.GetAsync<ArticuloItem>($"api/catalogo/articulos/{ArticuloId.Value}");
+                var tArticulo = ApiClient.GetAsync<ArticuloItem>($"api/catalogo/articulos/{ArticuloId.Value}");
+                await Task.WhenAll(tCentros, tArticulo);
+                _centrosTrabajo = tCentros.Result ?? new();
+                await OnProductoTerminadoCambiadoAsync(tArticulo.Result);
+            }
+            else
+            {
+                _centrosTrabajo = await tCentros ?? new();
             }
         }
 
@@ -254,6 +271,18 @@ else
         if (a.TipoArticulo == "Producto Terminado")
             return $"{base_} [PT]";
         return base_;
+    }
+
+    private async Task OnProductoTerminadoCambiadoAsync(ArticuloItem? a)
+    {
+        _productoTerminado = a;
+        _ptTieneRecetaActiva = false;
+        if (a?.ArticuloID > 0)
+        {
+            var resp = await ApiClient.GetAsync<RecetasPageResponse>(
+                $"api/produccion/recetas?soloActivas=true&productoTerminadoId={a.ArticuloID}&pageSize=1");
+            _ptTieneRecetaActiva = (resp?.Total ?? 0) > 0;
+        }
     }
 
     private void AgregarLinea() => _lineas.Add(new LineaRecetaEditable());

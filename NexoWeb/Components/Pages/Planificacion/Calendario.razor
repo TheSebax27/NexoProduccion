@@ -70,7 +70,7 @@
         {
             var fecha       = celda.Fecha;
             var esMes       = celda.EsEsteMes;
-            var esHoy       = fecha.Date == DateTime.Today;
+            var esHoy       = fecha.Date == NexoWeb.Common.ColombiaClock.Today;
             var seleccionada = _diaSeleccionado?.Date == fecha.Date;
             var evsDia      = EventosDelDia(fecha);
 
@@ -141,7 +141,7 @@
                         </div>
                         @if (_esAdminOJefe)
                         {
-                            var yaOcurrio = ev.FechaFin.ToLocalTime() < DateTime.Now;
+                            var yaOcurrio = ev.FechaFin.ToLocalTime() < NexoWeb.Common.ColombiaClock.Now;
                             <div class="d-flex align-center" style="gap:4px">
                                 @if (yaOcurrio)
                                 {
@@ -221,9 +221,9 @@
 @code {
     [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
 
-    private int _mes  = DateTime.Today.Month;
-    private int _anio = DateTime.Today.Year;
-    private DateTime? _diaSeleccionado = DateTime.Today;
+    private int _mes  = NexoWeb.Common.ColombiaClock.Today.Month;
+    private int _anio = NexoWeb.Common.ColombiaClock.Today.Year;
+    private DateTime? _diaSeleccionado = NexoWeb.Common.ColombiaClock.Today;
 
     private List<EventoCalendarioItem> _eventos     = new();
     private List<UsuarioDisponibleItem> _usuarios   = new();
@@ -280,8 +280,11 @@
 
         Broadcast.OnCambio += OnEventosActualizados;
 
-        try { _usuarios     = await ApiClient.GetAsync<List<UsuarioDisponibleItem>>("api/calendario/usuarios") ?? new(); } catch { }
-        try { _centrosCosto = await ApiClient.GetAsync<List<CentroCostoItem>>("api/catalogo/centros-costo") ?? new(); } catch { }
+        var tUsuarios     = ApiClient.GetAsync<List<UsuarioDisponibleItem>>("api/calendario/usuarios");
+        var tCentrosCosto = ApiClient.GetAsync<List<CentroCostoItem>>("api/catalogo/centros-costo");
+        try { await Task.WhenAll(tUsuarios, tCentrosCosto); } catch { }
+        _usuarios     = tUsuarios.IsCompletedSuccessfully     ? tUsuarios.Result     ?? new() : new();
+        _centrosCosto = tCentrosCosto.IsCompletedSuccessfully ? tCentrosCosto.Result ?? new() : new();
         await CargarEventosAsync();
     }
 
@@ -336,9 +339,9 @@
 
     private void IrAHoy()
     {
-        _mes             = DateTime.Today.Month;
-        _anio            = DateTime.Today.Year;
-        _diaSeleccionado = DateTime.Today;
+        _mes             = NexoWeb.Common.ColombiaClock.Today.Month;
+        _anio            = NexoWeb.Common.ColombiaClock.Today.Year;
+        _diaSeleccionado = NexoWeb.Common.ColombiaClock.Today;
         _ = CargarEventosAsync();
     }
 

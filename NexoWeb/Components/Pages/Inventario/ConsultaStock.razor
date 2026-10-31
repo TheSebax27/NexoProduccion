@@ -1,4 +1,4 @@
-@page "/inventario/stock"
+﻿@page "/inventario/stock"
 @attribute [Authorize]
 @implements IDisposable
 @inject NexoWeb.Common.ApiClient.INexoApiClient ApiClient
@@ -29,7 +29,7 @@
 <div class="inv-filtros">
     <MudTextField @bind-Value="_filtroSku" Label="Buscar SKU o artículo" Variant="Variant.Outlined"
                   Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
-                  Immediate="true" DebounceInterval="400" OnDebounceIntervalElapsed="CargarAsync"
+                  Immediate="true" DebounceInterval="300" OnDebounceIntervalElapsed="FiltrarLocal"
                   Style="flex:2; min-width:200px;" />
     <AppSelect TValue="int?" Value="_filtroCentroCostoId" ValueChanged="OnCentroCostoCambiadoAsync"
                Label="Centro de Costo" Style="flex:1; min-width:160px;"
@@ -104,7 +104,7 @@ else if (_grupos.Count == 0)
 else if (Preferencias.VistaListado == "tarjetas")
 {
     <div class="inv-grid">
-        @foreach (var g in _grupos)
+        @foreach (var g in GruposMostrados)
         {
             <div class="inv-card @(g.CantidadTotal <= 0 ? "inv-card--agotado" : g.RequierePedido ? "inv-card--warn" : "")"
                  style="cursor:pointer;"
@@ -214,6 +214,14 @@ else if (Preferencias.VistaListado == "tarjetas")
             </div>
         }
     </div>
+    @if (_totalPaginasStock > 1)
+    {
+        <div class="kx-pager">
+            <button class="kx-pager__btn" disabled="@(_paginaStock <= 1)" @onclick="@(() => _paginaStock--)">‹ Ant.</button>
+            <span class="kx-pager__info">Página @_paginaStock de @_totalPaginasStock</span>
+            <button class="kx-pager__btn" disabled="@(_paginaStock >= _totalPaginasStock)" @onclick="@(() => _paginaStock++)">Sig. ›</button>
+        </div>
+    }
 }
 else
 {
@@ -237,7 +245,7 @@ else
                 </tr>
             </thead>
             <tbody>
-                @foreach (var g in _grupos)
+                @foreach (var g in GruposMostrados)
                 {
                     <tr class="inv-table__row @(g.CantidadTotal <= 0 ? "inv-table__row--agotado" : g.RequierePedido ? "inv-table__row--warn" : "")">
                         <td class="inv-table__td-img">
@@ -368,6 +376,14 @@ else
             </tbody>
         </table>
     </div>
+    @if (_totalPaginasStock > 1)
+    {
+        <div class="kx-pager">
+            <button class="kx-pager__btn" disabled="@(_paginaStock <= 1)" @onclick="@(() => _paginaStock--)">‹ Ant.</button>
+            <span class="kx-pager__info">Página @_paginaStock de @_totalPaginasStock</span>
+            <button class="kx-pager__btn" disabled="@(_paginaStock >= _totalPaginasStock)" @onclick="@(() => _paginaStock++)">Sig. ›</button>
+        </div>
+    }
 }
 
 @code {
@@ -383,9 +399,14 @@ else
         string? PresentacionNombre = null
     );
 
+    private List<StockConsolidadoItem> _stockBase = new();
     private List<StockConsolidadoItem> _stock = new();
     private List<GrupoStock>           _grupos = new();
     private readonly HashSet<(int, int, int)> _expandidos = new();
+    private int _paginaStock = 1;
+    private const int _stockPorPagina = 50;
+    private int _totalPaginasStock => (int)Math.Ceiling(_grupos.Count / (double)_stockPorPagina);
+    private IEnumerable<GrupoStock> GruposMostrados => _grupos.Skip((_paginaStock - 1) * _stockPorPagina).Take(_stockPorPagina);
 
     private string _filtroSku = "";
     private int?   _filtroCentroCostoId;
@@ -432,36 +453,49 @@ else
         try
         {
             var p = new List<string>();
-            if (!string.IsNullOrWhiteSpace(_filtroSku)) p.Add($"filtro={Uri.EscapeDataString(_filtroSku)}");
             if (_filtroCentroCostoId is not null) p.Add($"centroCostoId={_filtroCentroCostoId}");
             if (_filtroBodegaId is not null) p.Add($"bodegaId={_filtroBodegaId}");
 
             var ruta = "api/inventario/stock" + (p.Count > 0 ? "?" + string.Join("&", p) : "");
-            _stock = await ApiClient.GetAsync<List<StockConsolidadoItem>>(ruta) ?? new();
-
-            _grupos = _stock
-                .GroupBy(s => (s.ArticuloID, s.BodegaID, s.CentroCostoID))
-                .Select(g =>
-                {
-                    var first = g.First();
-                    var key = (first.ArticuloID, first.BodegaID, first.CentroCostoID);
-                    var total = g.Sum(s => s.CantidadActual);
-                    var dias = first.ConsumoDiarioProm is > 0
-                        ? (int?)(total / first.ConsumoDiarioProm.Value)
-                        : null;
-                    return new GrupoStock(key,
-                        first.ArticuloID, first.SKU, first.Articulo, first.TipoArticulo,
-                        first.Unidad, first.UnidadesPorEmbalaje,
-                        first.BodegaID, first.Bodega, first.CentroCostoID, first.CentroCosto,
-                        total, g.Sum(s => s.ValorTotal),
-                        first.StockMinimo > 0 && total <= first.StockMinimo,
-                        first.TieneImagen, g.ToList(), first.CostoPromedio, first.PrecioVenta, dias,
-                        first.PresentacionNombre);
-                })
-                .ToList();
+            _stockBase = await ApiClient.GetAsync<List<StockConsolidadoItem>>(ruta) ?? new();
+            AgruparStock();
         }
-        catch (Exception ex) { _error = $"No se pudo cargar el stock: {ex.Message}"; }
+        catch (Exception ex) { _error = $"No se pudo cargar el stock: {ex.Message}"; _stockBase = new(); AgruparStock(); }
         finally { _cargando = false; }
+    }
+
+    private void FiltrarLocal() => AgruparStock();
+
+    private void AgruparStock()
+    {
+        _stock = string.IsNullOrWhiteSpace(_filtroSku)
+            ? _stockBase
+            : _stockBase.Where(s =>
+                s.SKU.Contains(_filtroSku, StringComparison.OrdinalIgnoreCase) ||
+                s.Articulo.Contains(_filtroSku, StringComparison.OrdinalIgnoreCase))
+              .ToList();
+
+        _grupos = _stock
+            .GroupBy(s => (s.ArticuloID, s.BodegaID, s.CentroCostoID))
+            .Select(g =>
+            {
+                var first = g.First();
+                var key = (first.ArticuloID, first.BodegaID, first.CentroCostoID);
+                var total = g.Sum(s => s.CantidadActual);
+                var dias = first.ConsumoDiarioProm is > 0
+                    ? (int?)(total / first.ConsumoDiarioProm.Value)
+                    : null;
+                return new GrupoStock(key,
+                    first.ArticuloID, first.SKU, first.Articulo, first.TipoArticulo,
+                    first.Unidad, first.UnidadesPorEmbalaje,
+                    first.BodegaID, first.Bodega, first.CentroCostoID, first.CentroCosto,
+                    total, g.Sum(s => s.ValorTotal),
+                    first.StockMinimo > 0 && total <= first.StockMinimo,
+                    first.TieneImagen, g.ToList(), first.CostoPromedio, first.PrecioVenta, dias,
+                    first.PresentacionNombre);
+            })
+            .ToList();
+        _paginaStock = 1;
     }
 
     private void IrAlertaAsync(int articuloId, string tipoArticulo)
@@ -492,7 +526,7 @@ else
     {
         if (!ConfiguracionEmpresa.ManejarVencimientos || !fechaVencimiento.HasValue)
             return EstadoLote.Ok;
-        var diasRestantes = (fechaVencimiento.Value.Date - DateTime.Today).Days;
+        var diasRestantes = (fechaVencimiento.Value.Date - NexoWeb.Common.ColombiaClock.Today).Days;
         if (diasRestantes < 0) return EstadoLote.Vencido;
         if (diasRestantes <= ConfiguracionEmpresa.DiasAlertaVencimiento) return EstadoLote.Proximo;
         return EstadoLote.Ok;

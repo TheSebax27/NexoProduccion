@@ -4,6 +4,7 @@
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject IConfiguration Config
 
 <PageTitle>Formularios | NEXO ERP</PageTitle>
 
@@ -97,6 +98,9 @@
                     <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small"
                                    OnClick="@(() => CopiarEnlace(f.Token))"
                                    Title="Copiar enlace público" />
+                    <MudIconButton Icon="@Icons.Material.Filled.QrCode" Size="Size.Small"
+                                   OnClick="@(() => MostrarQr(f))"
+                                   Title="Ver QR del formulario" />
                 </div>
 
                 <div class="d-flex gap-2 mt-2">
@@ -116,6 +120,33 @@
             </div>
         }
     </div>
+
+    @if (_qrFormulario is not null)
+    {
+        <div style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;"
+             @onclick="@(() => _qrFormulario = null)">
+            <div style="background:var(--mud-palette-background);border-radius:16px;padding:28px 32px;
+                        display:flex;flex-direction:column;align-items:center;gap:14px;max-width:320px;width:90%;"
+                 @onclick:stopPropagation="true">
+                <div style="font-weight:700;font-size:1rem;text-align:center;">@_qrFormulario.Titulo</div>
+                <img src="@($"{Config["NexoApi:BaseUrl"]!.TrimEnd('/')}/api/formularios/{_qrFormulario.FormularioID}/qr-png?frontendUrl={Uri.EscapeDataString(Nav.BaseUri.TrimEnd('/'))}")"
+                     alt="QR" style="width:200px;height:200px;border-radius:8px;" />
+                <div style="font-size:.75rem;color:var(--mud-palette-text-secondary);text-align:center;word-break:break-all;">
+                    @Nav.BaseUri.TrimEnd('/')/f/@_qrFormulario.Token
+                </div>
+                <div style="display:flex;gap:8px;">
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined"
+                               OnClick="@(() => CopiarEnlace(_qrFormulario!.Token))">
+                        Copiar enlace
+                    </MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined"
+                               OnClick="@(() => _qrFormulario = null)">
+                        Cerrar
+                    </MudButton>
+                </div>
+            </div>
+        </div>
+    }
 
 </MudContainer>
 
@@ -173,6 +204,10 @@
             Snackbar.Add($"Copia el enlace manualmente: {url}", Severity.Info);
         }
     }
+
+    private FormularioItem? _qrFormulario;
+
+    private void MostrarQr(FormularioItem f) => _qrFormulario = f;
 
     private async Task Eliminar(FormularioItem f)
     {

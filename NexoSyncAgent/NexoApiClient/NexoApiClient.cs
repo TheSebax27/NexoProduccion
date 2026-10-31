@@ -262,6 +262,37 @@ public class NexoApiClient : INexoApiClient
         r.EnsureSuccessStatusCode();
     }
 
+    // ──────────── Combos bidireccional ────────────
+
+    public async Task<List<ComboParaVisionsDto>> ListarCombosParaVisionsAsync(DateTime? desde, CancellationToken ct)
+    {
+        var url = desde.HasValue
+            ? $"api/integracion/sync/combos?desde={Uri.EscapeDataString(desde.Value.ToString("o"))}"
+            : "api/integracion/sync/combos";
+        var r = await _http.GetAsync(url, ct);
+        r.EnsureSuccessStatusCode();
+        return await r.Content.ReadFromJsonAsync<List<ComboParaVisionsDto>>(cancellationToken: ct) ?? [];
+    }
+
+    public async Task MarcarComboExportadoVisionsAsync(int comboId, MarcarComboExportadoRequest request, CancellationToken ct)
+    {
+        var r = await _http.PutAsJsonAsync($"api/integracion/sync/combos/{comboId}/exportado", request, ct);
+        r.EnsureSuccessStatusCode();
+    }
+
+    public async Task SyncComboDesdeVisionsAsync(SyncComboDesdeVisionsRequest request, CancellationToken ct)
+    {
+        var r = await _http.PostAsJsonAsync("api/integracion/sync/combo-desde-visions", request, ct);
+        r.EnsureSuccessStatusCode();
+    }
+
+    public async Task EliminarComboVisionsAsync(int codigoVisions, CancellationToken ct)
+    {
+        var r = await _http.PostAsync($"api/integracion/sync/combo-eliminar-visions?codigoVisions={codigoVisions}", null, ct);
+        if (r.StatusCode == System.Net.HttpStatusCode.NotFound) return;
+        r.EnsureSuccessStatusCode();
+    }
+
     // ──────────── Adicionales NEXO → Visions ────────────
 
     public async Task<AdicionalesSyncResponse> ListarAdicionalesSyncAsync(CancellationToken ct)

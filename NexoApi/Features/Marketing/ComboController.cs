@@ -59,4 +59,12 @@ public class ComboController(IComboService service) : ControllerBase
     [HttpGet("{id:int}/precio-calculado")]
     public async Task<IActionResult> PrecioCalculado(int id)
         => Ok(new { Precio = await service.CalcularPrecioAsync(id) });
+
+    [HttpDelete("{id:int}")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<IActionResult> Eliminar(int id)
+    {
+        try { await service.EliminarComboAsync(id); return NoContent(); }
+        catch (KeyNotFoundException ex) { return NotFound(new { error = ex.Message }); }
+    }
 }

@@ -1,4 +1,4 @@
-using NexoApi.Features.Crm;
+﻿using NexoApi.Features.Crm;
 
 namespace NexoApi.Infrastructure;
 
@@ -42,7 +42,7 @@ public class AutomationBackgroundService : BackgroundService
                 using var scope = _services.CreateScope();
                 var automation = scope.ServiceProvider.GetRequiredService<IAutomacionService>();
                 await automation.EvaluarReglasPeriodicasAsync();
-                _logger.LogInformation("Automatización CRM: evaluación periódica completada ({Hora})", DateTime.Now);
+                _logger.LogInformation("Automatización CRM: evaluación periódica completada ({Hora})", NexoApi.Common.ColombiaClock.Now);
             }
             catch (Exception ex)
             {

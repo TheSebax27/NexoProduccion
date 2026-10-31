@@ -1,0 +1,135 @@
+@page "/reportes/inventario"
+@attribute [Authorize]
+@inject INexoApiClient ApiClient
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Reportes de Inventario — NEXO</PageTitle>
+
+<div class="inv-header">
+    <div class="inv-header__left">
+        <h1 class="inv-header__title">
+            <MudIcon Icon="@Icons.Material.Filled.Inventory" Class="inv-header__icon" />
+            Reportes de Inventario
+        </h1>
+        <p class="inv-header__sub">Stock actual, rotación, artículos sin movimiento y kardex por artículo.</p>
+    </div>
+</div>
+
+<div class="kx-filtros" style="margin-bottom:28px">
+    <MudDatePicker @bind-Date="_desde" Label="Desde" DateFormat="dd/MM/yyyy"
+                   PickerVariant="PickerVariant.Dialog" Variant="Variant.Outlined"
+                   Style="flex:1; min-width:140px;" />
+    <MudDatePicker @bind-Date="_hasta" Label="Hasta" DateFormat="dd/MM/yyyy"
+                   PickerVariant="PickerVariant.Dialog" Variant="Variant.Outlined"
+                   Style="flex:1; min-width:140px;" />
+</div>
+
+<MudGrid Spacing="3">
+    @foreach (var rpt in _reportes)
+    {
+        var r = rpt;
+        <MudItem xs="12" sm="6" md="4">
+            <MudPaper Elevation="0" Style="border:1px solid var(--mud-palette-lines-default);border-radius:14px;padding:20px;height:100%;display:flex;flex-direction:column;gap:12px">
+                <div style="display:flex;align-items:flex-start;gap:12px">
+                    <div style="width:40px;height:40px;border-radius:10px;background:rgba(16,185,129,.1);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+                        <MudIcon Icon="@r.Icono" Style="color:#10b981;font-size:1.2rem" />
+                    </div>
+                    <div>
+                        <div style="font-weight:700;font-size:0.95rem;line-height:1.3">@r.Nombre</div>
+                        <div style="font-size:0.78rem;color:var(--n-text-3);margin-top:2px;line-height:1.4">@r.Descripcion</div>
+                    </div>
+                </div>
+                @if (r.Tipo == "kardex_individual")
+                {
+                    <MudTextField @bind-Value="_articuloId" Label="ID de Artículo" Variant="Variant.Outlined"
+                                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search"
+                                  Margin="Margin.Dense" />
+                }
+                <div style="flex:1"></div>
+                <div style="display:flex;gap:6px">
+                    <MudButton Variant="Variant.Filled" Style="flex:1;background:#10b981;color:#fff"
+                               StartIcon="@Icons.Material.Outlined.FileDownload"
+                               Size="Size.Small"
+                               OnClick="() => ExportarAsync(r.Tipo)"
+                               Disabled="@_exportando.Contains(r.Tipo)">
+                        @(_exportando.Contains(r.Tipo) ? "..." : "Excel")
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Style="flex:1"
+                               StartIcon="@Icons.Material.Outlined.PictureAsPdf"
+                               Size="Size.Small"
+                               OnClick="() => ExportarPdfAsync(r.Tipo)"
+                               Disabled="@_exportandoPdf.Contains(r.Tipo)">
+                        @(_exportandoPdf.Contains(r.Tipo) ? "..." : "PDF")
+                    </MudButton>
+                </div>
+            </MudPaper>
+        </MudItem>
+    }
+</MudGrid>
+
+@code {
+    private record RptCard(string Tipo, string Nombre, string Descripcion, string Icono);
+
+    private static readonly RptCard[] _reportes =
+    [
+        new("stock_actual",             "Stock Actual",
+            "Existencias vigentes por artículo y bodega con costo promedio.",
+            Icons.Material.Outlined.Warehouse),
+        new("articulos_sin_movimiento", "Artículos sin Movimiento",
+            "Artículos sin entradas ni salidas en el período seleccionado.",
+            Icons.Material.Outlined.RemoveShoppingCart),
+        new("rotacion_inventario",      "Rotación de Inventario",
+            "Días de cobertura y tasa de rotación por artículo en el período.",
+            Icons.Material.Outlined.Autorenew),
+        new("kardex_individual",        "Kardex Individual",
+            "Historial de movimientos de un artículo específico.",
+            Icons.Material.Outlined.History),
+    ];
+
+    private DateTime? _desde = NexoWeb.Common.ColombiaClock.Today.AddMonths(-1);
+    private DateTime? _hasta = NexoWeb.Common.ColombiaClock.Today;
+    private int? _articuloId;
+    private readonly HashSet<string> _exportando    = new();
+    private readonly HashSet<string> _exportandoPdf = new();
+
+    private async Task ExportarAsync(string tipo)
+    {
+        if (tipo == "kardex_individual" && (_articuloId == null || _articuloId <= 0))
+        {
+            Snackbar.Add("Ingresa un ID de artículo para el kardex.", Severity.Warning);
+            return;
+        }
+        if (!_exportando.Add(tipo)) return;
+        try
+        {
+            var req   = new { Tipo = tipo, Desde = _desde, Hasta = _hasta, Limite = 10000, ArticuloID = _articuloId };
+            var bytes = await ApiClient.PostBytesAsync<object>("api/reportes/exportar", req);
+            var nombre = $"inventario_{tipo}_{NexoWeb.Common.ColombiaClock.Today:yyyy-MM-dd}.xlsx";
+            await JS.InvokeVoidAsync("nexoDescargarArchivo", nombre,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex) { Snackbar.Add($"Error: {ex.Message}", Severity.Error); }
+        finally { _exportando.Remove(tipo); }
+    }
+
+    private async Task ExportarPdfAsync(string tipo)
+    {
+        if (tipo == "kardex_individual" && (_articuloId == null || _articuloId <= 0))
+        {
+            Snackbar.Add("Ingresa un ID de artículo para el kardex.", Severity.Warning);
+            return;
+        }
+        if (!_exportandoPdf.Add(tipo)) return;
+        try
+        {
+            var req   = new { Tipo = tipo, Desde = _desde, Hasta = _hasta, Limite = 10000, ArticuloID = _articuloId };
+            var bytes = await ApiClient.PostBytesAsync<object>("api/reportes/exportar-pdf", req);
+            var nombre = $"inventario_{tipo}_{NexoWeb.Common.ColombiaClock.Today:yyyy-MM-dd}.pdf";
+            await JS.InvokeVoidAsync("nexoDescargarArchivo", nombre, "application/pdf", Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex) { Snackbar.Add($"Error PDF: {ex.Message}", Severity.Error); }
+        finally { _exportandoPdf.Remove(tipo); }
+    }
+}

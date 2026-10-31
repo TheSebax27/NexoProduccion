@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using NexoApi.Common;
 using NexoApi.Features.Formularios.Dtos;
 using System.Security.Claims;
 
@@ -77,6 +78,19 @@ public class FormulariosController : ControllerBase
     [HttpGet("{id:int}/respuestas")]
     public async Task<IActionResult> ListarRespuestas(int id)
         => Ok(await _svc.ListarRespuestasAsync(id));
+
+    // QR del enlace público del formulario
+    [AllowAnonymous]
+    [HttpGet("{id:int}/qr-png")]
+    public async Task<IActionResult> QrPng(int id, [FromQuery] string frontendUrl = "")
+    {
+        var f = await _svc.ObtenerAsync(id);
+        if (f is null) return NotFound();
+        var url = string.IsNullOrWhiteSpace(frontendUrl)
+            ? $"/f/{f.Token}"
+            : $"{frontendUrl.TrimEnd('/')}/f/{f.Token}";
+        return File(QrHelper.GenerarPng(url), "image/png");
+    }
 
     // Envío de respuesta — público (cualquiera con el link puede responder)
     [AllowAnonymous]

@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text;
 using Dapper;
 using NexoApi.Common.Data;
@@ -28,6 +28,7 @@ public interface IAsistenciaService
     Task ToggleActivoHorarioAsync(int horarioId);
     Task<IEnumerable<EmpleadoSimpleItem>> ListarEmpleadosSinHorarioAsync();
     Task<IEnumerable<EmpleadoSimpleItem>> ObtenerEmpleadosAsignadosAsync(int horarioId);
+    Task<int?> ObtenerEmpleadoIdAsync(int usuarioId);
 }
 
 public class AsistenciaService(IDbConnectionFactory db) : IAsistenciaService
@@ -152,11 +153,14 @@ public class AsistenciaService(IDbConnectionFactory db) : IAsistenciaService
     public async Task<int> CrearHorarioAsync(CrearHorarioRequest r)
     {
         using var conn = db.CreateConnection();
+        conn.Open();
+        using var tx = conn.BeginTransaction();
+
         var horarioId = await conn.ExecuteScalarAsync<int>("""
             INSERT INTO Rrhh.Horarios (Nombre, ToleranciaTardanzaMin, TipoCiclo, RegistraSalida, Activo)
             OUTPUT INSERTED.HorarioID
             VALUES (@Nombre, @ToleranciaTardanzaMin, @TipoCiclo, @RegistraSalida, 1)
-            """, new { r.Nombre, r.ToleranciaTardanzaMin, r.TipoCiclo, r.RegistraSalida });
+            """, new { r.Nombre, r.ToleranciaTardanzaMin, r.TipoCiclo, r.RegistraSalida }, transaction: tx);
 
         foreach (var dia in r.Dias)
         {
@@ -168,9 +172,10 @@ public class AsistenciaService(IDbConnectionFactory db) : IAsistenciaService
                         @TieneAlmuerzo, @HoraInicioAlmuerzo, @HoraFinAlmuerzo)
                 """, new { horarioId, dia.DiaSemana, dia.Semana,
                     dia.HoraEntrada, dia.HoraSalida, dia.TieneAlmuerzo,
-                    dia.HoraInicioAlmuerzo, dia.HoraFinAlmuerzo });
+                    dia.HoraInicioAlmuerzo, dia.HoraFinAlmuerzo }, transaction: tx);
         }
 
+        tx.Commit();
         return horarioId;
     }
 
@@ -223,7 +228,7 @@ public class AsistenciaService(IDbConnectionFactory db) : IAsistenciaService
             WHERE e.EmpleadoID=@empleadoId
             """, new { empleadoId }) ?? throw new InvalidOperationException("Empleado no encontrado.");
 
-        var hoy = DateOnly.FromDateTime(DateTime.Today);
+        var hoy = DateOnly.FromDateTime(NexoApi.Common.ColombiaClock.Today);
         var tieneAlmuerzo = await TieneAlmuerzoDiaAsync(conn, empleadoId, hoy);
 
         return new EstadoAsistenciaHoy(
@@ -259,7 +264,7 @@ public class AsistenciaService(IDbConnectionFactory db) : IAsistenciaService
         var empleadoId = await EmpleadoDeUsuarioAsync(usuarioId)
             ?? throw new InvalidOperationException("Tu usuario no esta vinculado a ningun empleado.");
 
-        await MarcarInternoAsync(empleadoId, request.Tipo, DateTime.UtcNow, "QR", adminId: null, nota: null);
+        await MarcarInternoAsync(empleadoId, request.Tipo, NexoApi.Common.ColombiaClock.Now, "QR", adminId: null, nota: null);
     }
 
     public async Task MarcarManualAsync(int registradorId, MarcarManualRequest request)
@@ -317,6 +322,8 @@ public class AsistenciaService(IDbConnectionFactory db) : IAsistenciaService
         {
             if (estado.HoraEntrada is not null && estado.HoraSalida is null)
             {
+                if (hora <= estado.HoraEntrada)
+                    throw new InvalidOperationException("La hora de salida no puede ser anterior o igual a la hora de entrada.");
                 // 1ra salida
                 await conn.ExecuteAsync("""
                     UPDATE Rrhh.RegistroAsistencia
@@ -327,6 +334,8 @@ public class AsistenciaService(IDbConnectionFactory db) : IAsistenciaService
             }
             else if (estado.HoraEntrada2 is not null && estado.HoraSalida2 is null)
             {
+                if (hora <= estado.HoraEntrada2)
+                    throw new InvalidOperationException("La hora de salida no puede ser anterior o igual a la hora de la segunda entrada.");
                 // 2da salida (salida final tras almuerzo)
                 await conn.ExecuteAsync("""
                     UPDATE Rrhh.RegistroAsistencia
@@ -342,26 +351,32 @@ public class AsistenciaService(IDbConnectionFactory db) : IAsistenciaService
         }
     }
 
+    private static string ComputarSemana(int isoWeek, string? tipoCiclo) => tipoCiclo switch {
+        "SEMANA_AB" => isoWeek % 2 == 1 ? "A" : "B",
+        "SEMANA_4"  => (isoWeek % 4) switch { 0 => "A", 1 => "B", 2 => "C", _ => "D" },
+        _           => "A"  // FIJO: días tienen Semana=NULL en BD; valor no afecta el match IS NULL
+    };
+
     private static async Task<bool> TieneAlmuerzoDiaAsync(System.Data.IDbConnection conn, int empleadoId, DateOnly fecha)
     {
         var dow = fecha.DayOfWeek;
         var diaSemana = dow == DayOfWeek.Sunday ? 7 : (int)dow;
         var isoWeek = System.Globalization.ISOWeek.GetWeekOfYear(fecha.ToDateTime(TimeOnly.MinValue));
-        var semana = (isoWeek % 4) switch { 0 => "A", 1 => "B", 2 => "C", _ => "D" };
 
-        var result = await conn.QueryFirstOrDefaultAsync<bool?>("""
-            SELECT TOP 1 hd.TieneAlmuerzo
+        var rows = (await conn.QueryAsync<DiaHorarioRow>("""
+            SELECT hd.TieneAlmuerzo, hd.Semana, h.TipoCiclo
             FROM Rrhh.EmpleadoHorario eh
             JOIN Rrhh.Horarios h ON h.HorarioID=eh.HorarioID
             JOIN Rrhh.HorarioDias hd ON hd.HorarioID=h.HorarioID
                 AND hd.DiaSemana=@diaSemana
-                AND (hd.Semana IS NULL OR hd.Semana=@semana)
             WHERE eh.EmpleadoID=@empleadoId
               AND eh.Desde <= @fecha AND (eh.Hasta IS NULL OR eh.Hasta >= @fecha)
               AND h.Activo=1
-            """, new { empleadoId, fecha = fecha.ToDateTime(TimeOnly.MinValue), diaSemana, semana });
+            """, new { empleadoId, fecha = fecha.ToDateTime(TimeOnly.MinValue), diaSemana })).ToList();
 
-        return result ?? false;
+        if (rows.Count == 0) return false;
+        var semana = ComputarSemana(isoWeek, rows[0].TipoCiclo);
+        return rows.FirstOrDefault(r => r.Semana == null || r.Semana == semana)?.TieneAlmuerzo ?? false;
     }
 
     private static async Task<int?> CalcularTardanzaAsync(
@@ -370,21 +385,21 @@ public class AsistenciaService(IDbConnectionFactory db) : IAsistenciaService
         var dow = fecha.DayOfWeek;
         var diaSemana = dow == DayOfWeek.Sunday ? 7 : (int)dow;
         var isoWeek = System.Globalization.ISOWeek.GetWeekOfYear(fecha.ToDateTime(TimeOnly.MinValue));
-        // FIJO usa Semana=NULL (match por IS NULL en la query). AB: par=A,impar=B. 4: mod4→A/B/C/D
-        var semana = (isoWeek % 4) switch { 0 => "A", 1 => "B", 2 => "C", _ => "D" };
 
-        var horario = await conn.QueryFirstOrDefaultAsync<HorarioSchedule>("""
-            SELECT hd.HoraEntrada, h.ToleranciaTardanzaMin
+        var rows = (await conn.QueryAsync<DiaScheduleRow>("""
+            SELECT hd.HoraEntrada, h.ToleranciaTardanzaMin, hd.Semana, h.TipoCiclo
             FROM Rrhh.EmpleadoHorario eh
             JOIN Rrhh.Horarios h ON h.HorarioID=eh.HorarioID
             JOIN Rrhh.HorarioDias hd ON hd.HorarioID=h.HorarioID
                 AND hd.DiaSemana=@diaSemana
-                AND (hd.Semana IS NULL OR hd.Semana=@semana)
             WHERE eh.EmpleadoID=@empleadoId
               AND eh.Desde <= @fecha AND (eh.Hasta IS NULL OR eh.Hasta >= @fecha)
               AND h.Activo=1
-            """, new { empleadoId, fecha = fecha.ToDateTime(TimeOnly.MinValue), diaSemana, semana });
+            """, new { empleadoId, fecha = fecha.ToDateTime(TimeOnly.MinValue), diaSemana })).ToList();
 
+        if (rows.Count == 0) return null;
+        var semana = ComputarSemana(isoWeek, rows[0].TipoCiclo);
+        var horario = rows.FirstOrDefault(r => r.Semana == null || r.Semana == semana);
         if (horario is null) return null;
 
         var entradaHorario = TimeOnly.FromTimeSpan(horario.HoraEntrada);
@@ -407,9 +422,14 @@ public class AsistenciaService(IDbConnectionFactory db) : IAsistenciaService
                    r.EntradaNota, r.HoraSalida, r.MetodoSalida,
                    COALESCE(us.Nombres+' '+us.Apellidos, NULL) AS SalidaRegistradaPor,
                    r.SalidaNota, r.MinutosTardanza,
-                   CASE WHEN r.HoraEntrada IS NOT NULL AND r.HoraSalida IS NOT NULL
-                        THEN CAST(DATEDIFF(MINUTE,r.HoraEntrada,r.HoraSalida) AS FLOAT)/60.0
-                        ELSE NULL END AS HorasEfectivas
+                   CASE
+                     WHEN r.HoraEntrada IS NOT NULL AND r.HoraSalida2 IS NOT NULL
+                          THEN CAST(DATEDIFF(MINUTE,r.HoraEntrada,r.HoraSalida) + DATEDIFF(MINUTE,r.HoraEntrada2,r.HoraSalida2) AS FLOAT)/60.0
+                     WHEN r.HoraEntrada IS NOT NULL AND r.HoraSalida IS NOT NULL
+                          THEN CAST(DATEDIFF(MINUTE,r.HoraEntrada,r.HoraSalida) AS FLOAT)/60.0
+                     ELSE NULL
+                   END AS HorasEfectivas,
+                   r.HoraEntrada2, r.HoraSalida2
             FROM Rrhh.RegistroAsistencia r
             JOIN Rrhh.Empleados e ON e.EmpleadoID=r.EmpleadoID
             LEFT JOIN Seguridad.Usuarios ur ON ur.UsuarioID=r.EntradaRegistradaPor
@@ -424,13 +444,20 @@ public class AsistenciaService(IDbConnectionFactory db) : IAsistenciaService
     public async Task ActualizarHorarioAsync(int horarioId, CrearHorarioRequest r)
     {
         using var conn = db.CreateConnection();
+        conn.Open();
+        using var tx = conn.BeginTransaction();
 
         var rows = await conn.ExecuteAsync(
             "UPDATE Rrhh.Horarios SET Nombre=@Nombre, ToleranciaTardanzaMin=@ToleranciaTardanzaMin, TipoCiclo=@TipoCiclo, RegistraSalida=@RegistraSalida WHERE HorarioID=@horarioId",
-            new { r.Nombre, r.ToleranciaTardanzaMin, r.TipoCiclo, r.RegistraSalida, horarioId });
-        if (rows == 0) throw new KeyNotFoundException($"Horario {horarioId} no encontrado.");
+            new { r.Nombre, r.ToleranciaTardanzaMin, r.TipoCiclo, r.RegistraSalida, horarioId }, transaction: tx);
+        if (rows == 0)
+        {
+            tx.Rollback();
+            throw new KeyNotFoundException($"Horario {horarioId} no encontrado.");
+        }
 
-        await conn.ExecuteAsync("DELETE FROM Rrhh.HorarioDias WHERE HorarioID=@horarioId", new { horarioId });
+        await conn.ExecuteAsync("DELETE FROM Rrhh.HorarioDias WHERE HorarioID=@horarioId",
+            new { horarioId }, transaction: tx);
 
         foreach (var dia in r.Dias)
         {
@@ -442,8 +469,10 @@ public class AsistenciaService(IDbConnectionFactory db) : IAsistenciaService
                         @TieneAlmuerzo, @HoraInicioAlmuerzo, @HoraFinAlmuerzo)
                 """, new { horarioId, dia.DiaSemana, dia.Semana,
                     dia.HoraEntrada, dia.HoraSalida, dia.TieneAlmuerzo,
-                    dia.HoraInicioAlmuerzo, dia.HoraFinAlmuerzo });
+                    dia.HoraInicioAlmuerzo, dia.HoraFinAlmuerzo }, transaction: tx);
         }
+
+        tx.Commit();
     }
 
     public async Task EliminarHorarioAsync(int horarioId)
@@ -511,5 +540,8 @@ public class AsistenciaService(IDbConnectionFactory db) : IAsistenciaService
         public bool RegistraSalida { get; set; }
     }
 
-    private record HorarioSchedule(TimeSpan HoraEntrada, int ToleranciaTardanzaMin);
+    private record DiaHorarioRow(bool TieneAlmuerzo, string? Semana, string TipoCiclo);
+    private record DiaScheduleRow(TimeSpan HoraEntrada, int ToleranciaTardanzaMin, string? Semana, string TipoCiclo);
+
+    public async Task<int?> ObtenerEmpleadoIdAsync(int usuarioId) => await EmpleadoDeUsuarioAsync(usuarioId);
 }

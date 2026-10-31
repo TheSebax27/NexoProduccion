@@ -416,3 +416,20 @@ public record SincAntsaResponse(bool Activo);
 public record SetSincAntsaRequest(bool Activo);
 
 public record ArticuloImagenParaSyncDto(string Referencia, string ImagenBase64, string ContentType);
+
+// ──────────────────────── Sync bidireccional Combos ────────────────────────
+
+public record MarcarComboExportadoRequest(int CodigoVisions, string ReferenciaVisions);
+
+public record SyncComboDesdeVisionsRequest(
+    int CodigoVisions,
+    string ReferenciaVisions,
+    string Nombre,
+    string? Descripcion,
+    decimal? PrecioManual,
+    string Estado,
+    DateTime FechaCambio,
+    List<SyncComboItemVisions> Items
+);
+
+public record SyncComboItemVisions(string ReferenciaVisions, decimal Cantidad);

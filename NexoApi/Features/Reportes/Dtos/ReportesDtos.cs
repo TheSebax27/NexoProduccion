@@ -11,3 +11,13 @@ public record ReporteRequest(
 );
 
 public record ReporteInfo(string Tipo, string Nombre, string Descripcion, string[] Columnas);
+
+public record ComparativoSedeItem(
+    int     CentroCostoID,
+    string  CentroCosto,
+    decimal TotalVentasNeto,
+    int     CantidadFacturas,
+    decimal TotalEntradas,
+    decimal CantidadEntradas,
+    decimal StockValorActual
+);

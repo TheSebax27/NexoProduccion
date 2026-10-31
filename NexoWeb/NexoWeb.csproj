@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <NoWarn>$(NoWarn);CS8669;MUD0001;MUD0002</NoWarn>
     <!-- Fuerza rebuild del bundle CSS (*.razor.css → NexoWeb.styles.css) cuando
          cualquier archivo de estilos cambia, incluso durante hot reload.
          Sin esto, los cambios en *.razor.css no se ven hasta un reinicio completo. -->

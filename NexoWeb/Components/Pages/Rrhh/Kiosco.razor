@@ -1,4 +1,4 @@
-@page "/rrhh/kiosco"
+﻿@page "/rrhh/kiosco"
 @attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
 @inject NavigationManager Nav
 @inject IConfiguration Config
@@ -104,7 +104,7 @@
 
     void RefrescarReloj()
     {
-        var now = DateTime.Now;
+        var now = NexoWeb.Common.ColombiaClock.Now;
         _hora = now.ToString("HH:mm:ss");
         _fecha = now.ToString("dddd, dd 'de' MMMM 'de' yyyy",
             new System.Globalization.CultureInfo("es-CO"));

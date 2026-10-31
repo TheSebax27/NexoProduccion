@@ -1,6 +1,8 @@
-using ClosedXML.Excel;
+﻿using ClosedXML.Excel;
 using NexoApi.Features.Catalogo.Dtos;
 using NexoApi.Features.Crm.Dtos;
+using NexoApi.Features.Recetas.Dtos;
+using NexoApi.Features.Rrhh.Dtos;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
@@ -58,6 +60,47 @@ public static class ExportService
         return ms.ToArray();
     }
 
+    public static byte[] GenerarExcelEmpleados(IEnumerable<EmpleadoExportRow> empleados)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("Empleados");
+
+        string[] headers =
+        {
+            "ID", "Nombres", "Apellidos", "Cargo", "Departamento", "Centro de Costo",
+            "Fecha Ingreso", "Teléfono", "Email", "Estado", "Tarifa/Hora", "Tipo Sangre"
+        };
+        EstilizarEncabezados(ws, headers);
+
+        int row = 2;
+        foreach (var e in empleados)
+        {
+            ws.Cell(row, 1).Value  = e.EmpleadoID;
+            ws.Cell(row, 2).Value  = e.Nombres;
+            ws.Cell(row, 3).Value  = e.Apellidos;
+            ws.Cell(row, 4).Value  = e.Cargo ?? "";
+            ws.Cell(row, 5).Value  = e.Departamento ?? "";
+            ws.Cell(row, 6).Value  = e.CentroCosto ?? "";
+            ws.Cell(row, 7).Value  = e.FechaIngreso ?? "";
+            ws.Cell(row, 8).Value  = e.Telefono ?? "";
+            ws.Cell(row, 9).Value  = e.Email ?? "";
+            ws.Cell(row, 10).Value = e.Estado ? "Activo" : "Inactivo";
+            ws.Cell(row, 11).Value = e.TarifaHora.HasValue ? (double)e.TarifaHora.Value : 0d;
+            ws.Cell(row, 12).Value = e.TipoSangre ?? "";
+            if (row % 2 == 0)
+                ws.Row(row).Style.Fill.BackgroundColor = XLColor.FromHtml("#F5F7FA");
+            row++;
+        }
+
+        ws.Column(11).Style.NumberFormat.Format = "#,##0.00";
+        ws.Columns().AdjustToContents();
+        ws.SheetView.FreezeRows(1);
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
     public static byte[] GenerarPdfCotizacion(CotizacionPdfData d)
     {
         var total = d.Lineas.Sum(l => l.Subtotal);
@@ -86,7 +129,7 @@ public static class ExportService
                         c.Item().AlignRight().Text($"Fecha: {d.Fecha:dd/MM/yyyy}").FontColor(Colors.Grey.Darken2);
                         if (d.ValidoHasta.HasValue)
                         {
-                            var color = d.ValidoHasta.Value < DateTime.Today ? Colors.Red.Darken1 : Colors.Grey.Darken2;
+                            var color = d.ValidoHasta.Value < NexoApi.Common.ColombiaClock.Today ? Colors.Red.Darken1 : Colors.Grey.Darken2;
                             c.Item().AlignRight().Text($"Válida hasta: {d.ValidoHasta.Value:dd/MM/yyyy}").FontColor(color);
                         }
                         else
@@ -158,7 +201,7 @@ public static class ExportService
             page.Footer().AlignCenter().Text(t =>
             {
                 t.DefaultTextStyle(s => s.FontSize(8).FontColor(Colors.Grey.Medium));
-                t.Span($"Generado por NEXO ERP — {DateTime.Now:dd/MM/yyyy HH:mm}");
+                t.Span($"Generado por NEXO ERP — {NexoApi.Common.ColombiaClock.Now:dd/MM/yyyy HH:mm}");
             });
         })).GeneratePdf();
     }
@@ -285,7 +328,7 @@ public static class ExportService
             page.Footer().AlignCenter().Text(t =>
             {
                 t.DefaultTextStyle(s => s.FontSize(8).FontColor(Colors.Grey.Medium));
-                t.Span($"Generado por NEXO ERP — {DateTime.Now:dd/MM/yyyy HH:mm}");
+                t.Span($"Generado por NEXO ERP — {NexoApi.Common.ColombiaClock.Now:dd/MM/yyyy HH:mm}");
             });
         })).GeneratePdf();
     }
@@ -350,7 +393,7 @@ public static class ExportService
                 });
                 row.AutoItem().AlignRight().Column(c =>
                 {
-                    c.Item().AlignRight().Text($"Fecha: {DateTime.Now:dd/MM/yyyy}").FontColor(Colors.Grey.Darken2);
+                    c.Item().AlignRight().Text($"Fecha: {NexoApi.Common.ColombiaClock.Now:dd/MM/yyyy}").FontColor(Colors.Grey.Darken2);
                     c.Item().AlignRight().Text($"Total: {lista.Count} clientes").FontColor(Colors.Grey.Darken2);
                 });
             });
@@ -391,7 +434,7 @@ public static class ExportService
             page.Footer().AlignCenter().Text(t =>
             {
                 t.DefaultTextStyle(s => s.FontSize(7).FontColor(Colors.Grey.Medium));
-                t.Span($"Generado por NEXO ERP — {DateTime.Now:dd/MM/yyyy HH:mm}");
+                t.Span($"Generado por NEXO ERP — {NexoApi.Common.ColombiaClock.Now:dd/MM/yyyy HH:mm}");
             });
         })).GeneratePdf();
     }
@@ -452,7 +495,7 @@ public static class ExportService
                 });
                 row.AutoItem().AlignRight().Column(c =>
                 {
-                    c.Item().AlignRight().Text($"Fecha: {DateTime.Now:dd/MM/yyyy}").FontColor(Colors.Grey.Darken2);
+                    c.Item().AlignRight().Text($"Fecha: {NexoApi.Common.ColombiaClock.Now:dd/MM/yyyy}").FontColor(Colors.Grey.Darken2);
                     c.Item().AlignRight().Text($"Total: {lista.Count} proveedores").FontColor(Colors.Grey.Darken2);
                 });
             });
@@ -491,9 +534,66 @@ public static class ExportService
             page.Footer().AlignCenter().Text(t =>
             {
                 t.DefaultTextStyle(s => s.FontSize(7).FontColor(Colors.Grey.Medium));
-                t.Span($"Generado por NEXO ERP — {DateTime.Now:dd/MM/yyyy HH:mm}");
+                t.Span($"Generado por NEXO ERP — {NexoApi.Common.ColombiaClock.Now:dd/MM/yyyy HH:mm}");
             });
         })).GeneratePdf();
+    }
+
+    public static byte[] GenerarExcelHorario(NexoApi.Features.Rrhh.Dtos.HorarioGeneradoDetalle detalle)
+    {
+        using var wb = new XLWorkbook();
+
+        // Sheet 1: Resumen
+        var wsRes = wb.Worksheets.Add("Resumen");
+        wsRes.Cell(1, 1).Value = "Horario"; wsRes.Cell(1, 2).Value = detalle.Cabecera.Nombre;
+        wsRes.Cell(2, 1).Value = "Empleado"; wsRes.Cell(2, 2).Value = detalle.Cabecera.EmpleadoNombre ?? "—";
+        wsRes.Cell(3, 1).Value = "Modo"; wsRes.Cell(3, 2).Value = detalle.Cabecera.Modo;
+        wsRes.Cell(4, 1).Value = "Desde"; wsRes.Cell(4, 2).Value = detalle.Cabecera.FechaDesde.ToString("dd/MM/yyyy");
+        wsRes.Cell(5, 1).Value = "Hasta"; wsRes.Cell(5, 2).Value = detalle.Cabecera.FechaHasta?.ToString("dd/MM/yyyy") ?? "—";
+        wsRes.Cell(6, 1).Value = "Estado"; wsRes.Cell(6, 2).Value = detalle.Cabecera.Estado;
+        wsRes.Cell(7, 1).Value = "Total días"; wsRes.Cell(7, 2).Value = detalle.Cabecera.TotalDias;
+        wsRes.Cell(8, 1).Value = "Días libres"; wsRes.Cell(8, 2).Value = detalle.Cabecera.DiasLibres;
+        wsRes.Cell(9, 1).Value = "Días trabajo"; wsRes.Cell(9, 2).Value = detalle.Cabecera.TotalDias - detalle.Cabecera.DiasLibres;
+        wsRes.Cell(10, 1).Value = "Horas totales"; wsRes.Cell(10, 2).Value = (double)detalle.Cabecera.HorasTotales;
+        wsRes.Column(1).Style.Font.Bold = true;
+        wsRes.Column(1).Style.Fill.BackgroundColor = XLColor.FromHtml("#F4F1FF");
+        wsRes.Columns().AdjustToContents();
+
+        // Sheet 2: Días detallados
+        var ws = wb.Worksheets.Add("Horario");
+        string[] headers = { "Fecha", "Día", "Entrada", "Salida", "Horas", "Libre", "Extra", "Nota" };
+        EstilizarEncabezados(ws, headers);
+        ws.Cell(1, 1).Style.Fill.BackgroundColor = XLColor.FromHtml("#7C5CFF");
+
+        int row = 2;
+        foreach (var d in detalle.Dias.OrderBy(x => x.Fecha))
+        {
+            ws.Cell(row, 1).Value = d.Fecha.ToString("dd/MM/yyyy");
+            ws.Cell(row, 2).Value = d.NombreDia;
+            ws.Cell(row, 3).Value = d.HoraEntrada ?? "";
+            ws.Cell(row, 4).Value = d.HoraSalida ?? "";
+            ws.Cell(row, 5).Value = (double)d.HorasTrabajadas;
+            ws.Cell(row, 6).Value = d.EsLibre ? "Sí" : "No";
+            ws.Cell(row, 7).Value = d.EsExtra ? "Sí" : "No";
+            ws.Cell(row, 8).Value = d.Nota;
+
+            if (d.EsLibre)
+                ws.Row(row).Style.Fill.BackgroundColor = XLColor.FromHtml("#F1F5F9");
+            else if (d.EsExtra)
+                ws.Row(row).Style.Fill.BackgroundColor = XLColor.FromHtml("#FFFBEB");
+            else if (row % 2 == 0)
+                ws.Row(row).Style.Fill.BackgroundColor = XLColor.FromHtml("#F8F6FF");
+
+            row++;
+        }
+
+        ws.Column(5).Style.NumberFormat.Format = "#,##0.0";
+        ws.Columns().AdjustToContents();
+        ws.SheetView.FreezeRows(1);
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
     }
 
     private static void EstilizarEncabezados(IXLWorksheet ws, string[] headers)
@@ -534,13 +634,21 @@ public static class ExportService
     private static string RptLabel(string col) =>
         _rptColLabels.TryGetValue(col, out var lbl) ? lbl : col;
 
+    private static readonly HashSet<string> _currencyCols = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Total", "Promedio", "TotalVentas", "TotalVentasNeto", "TotalFacturas",
+        "TotalEntradas", "StockValorActual"
+    };
+
     private static bool RptEsCurrency(string col) =>
-        col.Contains("Valor", StringComparison.OrdinalIgnoreCase) ||
-        col.Contains("Precio", StringComparison.OrdinalIgnoreCase) ||
-        col.Contains("Costo", StringComparison.OrdinalIgnoreCase) ||
-        col.Contains("Venta", StringComparison.OrdinalIgnoreCase) ||
-        col.Contains("Subtotal", StringComparison.OrdinalIgnoreCase) ||
-        col == "Total" || col == "Promedio";
+        _currencyCols.Contains(col) ||
+        col.StartsWith("Valor",   StringComparison.OrdinalIgnoreCase) ||
+        col.StartsWith("Precio",  StringComparison.OrdinalIgnoreCase) ||
+        col.StartsWith("Costo",   StringComparison.OrdinalIgnoreCase) ||
+        col.StartsWith("Subtotal",StringComparison.OrdinalIgnoreCase) ||
+        col.EndsWith("Valor",     StringComparison.OrdinalIgnoreCase) ||
+        col.EndsWith("Precio",    StringComparison.OrdinalIgnoreCase) ||
+        col.EndsWith("Costo",     StringComparison.OrdinalIgnoreCase);
 
     private static bool RptEsPct(string col) =>
         col.EndsWith("Pct", StringComparison.OrdinalIgnoreCase) ||
@@ -557,7 +665,9 @@ public static class ExportService
         const string navyBg  = "#E8EDF5";
 
         using var wb = new XLWorkbook();
-        var sheetName = nombre.Length > 31 ? nombre[..31] : nombre;
+        var sheetName = new string(nombre.Where(c => !":/\\*?[]".Contains(c)).ToArray());
+        sheetName = sheetName.Length > 31 ? sheetName[..31] : sheetName;
+        if (string.IsNullOrWhiteSpace(sheetName)) sheetName = "Reporte";
         var ws = wb.Worksheets.Add(sheetName);
 
         if (filas.Count == 0)
@@ -583,8 +693,8 @@ public static class ExportService
 
         // Fila 2 — metadatos
         var rango = desde.HasValue || hasta.HasValue
-            ? $"Período: {desde?.ToString("dd/MM/yyyy") ?? "inicio"} — {hasta?.ToString("dd/MM/yyyy") ?? "hoy"}   |   {filas.Count:N0} registros   |   Generado: {DateTime.Now:dd/MM/yyyy HH:mm}"
-            : $"{filas.Count:N0} registros   |   Generado: {DateTime.Now:dd/MM/yyyy HH:mm}";
+            ? $"Período: {desde?.ToString("dd/MM/yyyy") ?? "inicio"} — {hasta?.ToString("dd/MM/yyyy") ?? "hoy"}   |   {filas.Count:N0} registros   |   Generado: {NexoApi.Common.ColombiaClock.Now:dd/MM/yyyy HH:mm}"
+            : $"{filas.Count:N0} registros   |   Generado: {NexoApi.Common.ColombiaClock.Now:dd/MM/yyyy HH:mm}";
         ws.Cell(2, 1).Value = rango;
         ws.Cell(2, 1).Style.Font.FontSize          = 9;
         ws.Cell(2, 1).Style.Font.FontColor         = XLColor.FromHtml("#374151");
@@ -782,7 +892,161 @@ public static class ExportService
             page.Footer().AlignCenter().Text(t =>
             {
                 t.DefaultTextStyle(s => s.FontSize(7.5f).FontColor(Colors.Grey.Medium));
-                t.Span($"Generado por NEXO ERP — {DateTime.Now:dd/MM/yyyy HH:mm}   ·   Pág. ");
+                t.Span($"Generado por NEXO ERP — {NexoApi.Common.ColombiaClock.Now:dd/MM/yyyy HH:mm}   ·   Pág. ");
+                t.CurrentPageNumber();
+                t.Span(" de ");
+                t.TotalPages();
+            });
+        })).GeneratePdf();
+    }
+
+    // ── Recetas (BOM) ───────────────────────────────────────────────────────
+
+    public static byte[] GenerarExcelRecetas(IEnumerable<RecetaExportItem> recetas)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("Recetas");
+
+        string[] headers = { "Producto Terminado", "Receta", "Versión", "Rendimiento Base",
+                              "Unidad", "Estado", "Insumo", "Cantidad", "% Merma", "Costo Est./Und." };
+        EstilizarEncabezados(ws, headers);
+
+        int row = 2;
+        bool altReceta = false;
+        foreach (var r in recetas)
+        {
+            var fill = altReceta ? "#F5F7FA" : "#FFFFFF";
+
+            if (r.Insumos.Count == 0)
+            {
+                ws.Cell(row, 1).Value = r.ProductoTerminado;
+                ws.Cell(row, 2).Value = r.NombreReceta;
+                ws.Cell(row, 3).Value = r.Version;
+                ws.Cell(row, 4).Value = (double)r.CantidadRendimientoBase;
+                ws.Cell(row, 5).Value = r.UnidadRendimiento;
+                ws.Cell(row, 6).Value = r.Estado ? "Activa" : "Inactiva";
+                ws.Row(row).Style.Fill.BackgroundColor = XLColor.FromHtml(fill);
+                row++;
+                altReceta = !altReceta;
+                continue;
+            }
+
+            bool first = true;
+            foreach (var ins in r.Insumos)
+            {
+                ws.Cell(row, 1).Value = first ? r.ProductoTerminado : "";
+                ws.Cell(row, 2).Value = first ? r.NombreReceta : "";
+                ws.Cell(row, 3).Value = first ? (XLCellValue)r.Version : "";
+                ws.Cell(row, 4).Value = first ? (XLCellValue)(double)r.CantidadRendimientoBase : "";
+                ws.Cell(row, 5).Value = first ? r.UnidadRendimiento : "";
+                ws.Cell(row, 6).Value = first ? (r.Estado ? "Activa" : "Inactiva") : "";
+                ws.Cell(row, 7).Value = ins.Insumo;
+                ws.Cell(row, 8).Value = (double)ins.CantidadRequerida;
+                ws.Cell(row, 9).Value = (double)ins.PorcentajeMermaEstandar;
+                ws.Cell(row, 10).Value = first ? (XLCellValue)(double)r.CostoEstimado : "";
+                ws.Row(row).Style.Fill.BackgroundColor = XLColor.FromHtml(fill);
+                first = false;
+                row++;
+            }
+            altReceta = !altReceta;
+        }
+
+        ws.Column(8).Style.NumberFormat.Format = "#,##0.0000";
+        ws.Column(9).Style.NumberFormat.Format = "#,##0.00";
+        ws.Column(10).Style.NumberFormat.Format = "#,##0.00";
+        ws.Columns().AdjustToContents();
+        ws.SheetView.FreezeRows(1);
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public static byte[] GenerarPdfRecetas(IEnumerable<RecetaExportItem> recetas, string empresa)
+    {
+        const string azul = "#1E3A5F";
+        var lista = recetas.ToList();
+
+        return Document.Create(container => container.Page(page =>
+        {
+            page.Size(PageSizes.A4);
+            page.MarginHorizontal(1.5f, Unit.Centimetre);
+            page.MarginVertical(1.5f, Unit.Centimetre);
+            page.DefaultTextStyle(x => x.FontSize(9f));
+
+            page.Header().BorderBottom(1).BorderColor(azul).PaddingBottom(6).Row(r =>
+            {
+                r.RelativeItem().Column(c =>
+                {
+                    c.Item().Text(empresa).Bold().FontSize(14).FontColor(azul);
+                    c.Item().Text("Recetas de Producción (BOM)").FontSize(10).FontColor(Colors.Grey.Darken1);
+                });
+                r.ConstantItem(120).AlignRight().Column(c =>
+                {
+                    c.Item().Text($"{NexoApi.Common.ColombiaClock.Now:dd/MM/yyyy HH:mm}").FontSize(8).FontColor(Colors.Grey.Medium);
+                    c.Item().Text($"{lista.Count} receta(s)").FontSize(8).FontColor(Colors.Grey.Medium);
+                });
+            });
+
+            page.Content().PaddingTop(8).Column(col =>
+            {
+                foreach (var r in lista)
+                {
+                    col.Item().PaddingBottom(10).Column(rc =>
+                    {
+                        // Encabezado de receta
+                        rc.Item().Background(azul).Padding(5).Row(hr =>
+                        {
+                            hr.RelativeItem().Text($"{r.ProductoTerminado}  ·  {r.NombreReceta}  v{r.Version}")
+                                .Bold().FontColor(Colors.White).FontSize(9);
+                            hr.ConstantItem(160).AlignRight().Text(
+                                $"Rinde: {r.CantidadRendimientoBase:N2} {r.UnidadRendimiento}  |  Costo: {r.CostoEstimado:C0}")
+                                .FontColor(Colors.White).FontSize(8);
+                        });
+
+                        if (r.Insumos.Count == 0)
+                        {
+                            rc.Item().Padding(4).Text("Sin insumos registrados.").Italic().FontColor(Colors.Grey.Medium);
+                        }
+                        else
+                        {
+                            rc.Item().Table(t =>
+                            {
+                                t.ColumnsDefinition(cd =>
+                                {
+                                    cd.RelativeColumn(4); // insumo
+                                    cd.RelativeColumn(2); // cantidad + unidad
+                                    cd.RelativeColumn(2); // % merma
+                                });
+
+                                t.Header(th =>
+                                {
+                                    th.Cell().Background(Colors.Grey.Lighten2).Padding(3).Text("Insumo").Bold().FontSize(8);
+                                    th.Cell().Background(Colors.Grey.Lighten2).Padding(3).AlignRight().Text("Cantidad").Bold().FontSize(8);
+                                    th.Cell().Background(Colors.Grey.Lighten2).Padding(3).AlignRight().Text("% Merma").Bold().FontSize(8);
+                                });
+
+                                bool alt = false;
+                                foreach (var ins in r.Insumos.OrderBy(i => i.Orden))
+                                {
+                                    var bg = alt ? Colors.Grey.Lighten4 : Colors.White;
+                                    t.Cell().Background(bg).Padding(3).Text(ins.Insumo).FontSize(8);
+                                    t.Cell().Background(bg).Padding(3).AlignRight()
+                                        .Text($"{ins.CantidadRequerida:N4} {ins.Unidad}").FontSize(8);
+                                    t.Cell().Background(bg).Padding(3).AlignRight()
+                                        .Text($"{ins.PorcentajeMermaEstandar:N2}%").FontSize(8);
+                                    alt = !alt;
+                                }
+                            });
+                        }
+                    });
+                }
+            });
+
+            page.Footer().AlignCenter().Text(t =>
+            {
+                t.DefaultTextStyle(s => s.FontSize(7.5f).FontColor(Colors.Grey.Medium));
+                t.Span($"NEXO ERP — {NexoApi.Common.ColombiaClock.Now:dd/MM/yyyy HH:mm}   ·   Pág. ");
                 t.CurrentPageNumber();
                 t.Span(" de ");
                 t.TotalPages();

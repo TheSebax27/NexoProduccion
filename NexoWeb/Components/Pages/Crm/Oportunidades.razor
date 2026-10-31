@@ -89,7 +89,7 @@ else
                         </div>
                         @if (op.FechaCierreEsperada.HasValue)
                         {
-                            var dias = (op.FechaCierreEsperada.Value.Date - DateTime.Today).Days;
+                            var dias = (op.FechaCierreEsperada.Value.Date - NexoWeb.Common.ColombiaClock.Today).Days;
                             var colorCierre = dias < 0 ? "var(--mud-palette-error)" : dias <= 7 ? "var(--mud-palette-warning)" : "var(--n-text-3)";
                             <div class="nexo-embudo__tarjeta-meta" style="color:@colorCierre;">
                                 @(dias < 0 ? "⚠ Venció " : "📅 ") @op.FechaCierreEsperada.Value.ToString("dd/MM/yyyy")

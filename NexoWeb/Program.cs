@@ -149,6 +149,14 @@ app.UseAntiforgery();
         async (HttpContext ctx, IHttpClientFactory hf) =>
             await ProxyImagen($"{apiBase}/api/rrhh/asistencia/qr-imagen{ctx.Request.QueryString}", hf, ctx.Request.Host.Host));
 
+    app.MapGet("api/conocimiento/imagenes/{nombre}",
+        (string nombre, HttpContext ctx, IHttpClientFactory hf) =>
+            ProxyImagen($"{apiBase}/api/conocimiento/imagenes/{nombre}", hf, ctx.Request.Host.Host));
+
+    app.MapGet("api/soporte/imagenes/{nombre}",
+        (string nombre, HttpContext ctx, IHttpClientFactory hf) =>
+            ProxyImagen($"{apiBase}/api/soporte/imagenes/{nombre}", hf, ctx.Request.Host.Host));
+
     // ── Proxy de tracking de marketing (los links van en emails → deben pasar por el Web del tenant)
     app.MapGet("api/marketing/track/open/{token}",
         async (string token, HttpContext ctx, IHttpClientFactory hf) =>

@@ -1,0 +1,166 @@
+@using NexoWeb.Common.Dtos
+@using NexoWeb.Common.ApiClient
+@inject INexoApiClient Api
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>Generar horario — @Plantilla.Nombre</TitleContent>
+    <DialogContent>
+        <MudTextField @bind-Value="_nombre" Label="Nombre del horario generado" Required FullWidth Class="mb-3" />
+        @if (Plantilla.EmpleadoID is null)
+        {
+            <AppSelect TValue="int?" @bind-Value="_empleadoID" Label="Empleado (opcional)"
+                       Placeholder="Sin empleado asignado" Class="mb-3"
+                       Items="@(Empleados.Select(e => new AppSelectItem<int?>($"{e.Nombres} {e.Apellidos}", (int?)e.EmpleadoID)))" />
+        }
+        <MudSelect T="string" @bind-Value="_modo" Label="Modo de generación" FullWidth Class="mb-3">
+            <MudSelectItem Value="@("MES")">Este mes (1 mes desde la fecha inicio)</MudSelectItem>
+            <MudSelectItem Value="@("ANO")">Este año (12 meses desde la fecha inicio)</MudSelectItem>
+            <MudSelectItem Value="@("PERMANENTE")">Permanente (2 años hacia adelante)</MudSelectItem>
+            <MudSelectItem Value="@("TEMPORAL")">Temporal (rango personalizado)</MudSelectItem>
+        </MudSelect>
+        <MudDatePicker @bind-Date="_desde" Label="Fecha inicio" DateFormat="dd/MM/yyyy" Class="mb-2" />
+        @if (_modo == "TEMPORAL")
+        {
+            <MudDatePicker @bind-Date="_hasta" Label="Fecha fin" DateFormat="dd/MM/yyyy" />
+        }
+
+        @if (_advertencias.Count > 0)
+        {
+            <div class="mt-3">
+                @foreach (var a in _advertencias)
+                {
+                    <MudAlert Severity="@(a.Tipo == "CONFLICTO" ? Severity.Error : a.Tipo == "ADVERTENCIA" ? Severity.Warning : Severity.Info)"
+                              Dense Class="mb-1" Style="font-size:.8rem">
+                        @a.Mensaje
+                    </MudAlert>
+                }
+            </div>
+        }
+
+        @if (_previewDias.Count > 0)
+        {
+            <MudDivider Class="mt-3 mb-2" />
+            <div style="font-size:.8rem;font-weight:600;color:#7C5CFF;margin-bottom:4px">Vista previa — primeras 2 semanas</div>
+            <MudSimpleTable Dense Style="font-size:.78rem">
+                <thead><tr><th>Fecha</th><th>Día</th><th>Jornada</th><th>Entrada</th><th>Salida</th></tr></thead>
+                <tbody>
+                    @foreach (var d in _previewDias)
+                    {
+                        <tr style="background:@(d.EsLibre ? "#F1F5F9" : d.EsExtra ? "#FFFBEB" : "transparent")">
+                            <td>@d.Fecha.ToString("dd/MM")</td>
+                            <td>@d.NombreDia</td>
+                            <td>
+                                @if (d.EsLibre) { <span style="color:#94A3B8">Libre</span> }
+                                else if (d.EsExtra) { <span style="color:#F59E0B;font-weight:700">Extra</span> }
+                                else { <span style="color:#10B981">Trabajo</span> }
+                            </td>
+                            <td>@(d.HoraEntrada ?? "—")</td>
+                            <td>@(d.HoraSalida ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+
+        @if (_validando || _generando)
+        {
+            <div class="mt-3">
+                <MudProgressLinear Indeterminate Color="Color.Primary" />
+                <div style="text-align:center;font-size:.85rem;margin-top:4px">
+                    @(_validando ? "Validando restricciones…" : "Calculando el mejor horario posible…")
+                </div>
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancelar" Disabled="@(_generando || _validando)">Cancelar</MudButton>
+        @if (!_previewListo)
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Secondary"
+                       StartIcon="@Icons.Material.Filled.Preview"
+                       Disabled="@(string.IsNullOrWhiteSpace(_nombre) || _desde is null || _validando || _generando)"
+                       OnClick="PreviewAsync">
+                Vista previa
+            </MudButton>
+        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.AutoAwesome"
+                   Disabled="@(string.IsNullOrWhiteSpace(_nombre) || _desde is null || _generando || _validando || _hayConflictos)"
+                   OnClick="GenerarAsync">
+            @(_generando ? "Generando..." : (_previewListo ? "Confirmar y guardar" : "Generar horario"))
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private MudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public PlantillaHorarioItem Plantilla { get; set; } = default!;
+    [Parameter] public List<EmpleadoSimpleItem> Empleados { get; set; } = [];
+
+    string _nombre = "";
+    string _modo = "MES";
+    DateTime? _desde;
+    DateTime? _hasta;
+    int? _empleadoID;
+    bool _generando;
+    bool _validando;
+    bool _previewListo;
+    bool _hayConflictos;
+    List<AdvertenciaHorario> _advertencias = [];
+    List<HorarioGeneradoDiaItem> _previewDias = [];
+
+    protected override void OnParametersSet()
+    {
+        _nombre = $"Horario {Plantilla.Nombre} — {NexoWeb.Common.ColombiaClock.Today:MMM yyyy}";
+        _desde  = NexoWeb.Common.ColombiaClock.Today;
+    }
+
+    void Cancelar()
+    {
+        _advertencias = [];
+        _previewDias  = [];
+        _previewListo = false;
+        _hayConflictos = false;
+        MudDialog.Cancel();
+    }
+
+    async Task PreviewAsync()
+    {
+        if (_desde is null) return;
+        _validando = true;
+        _advertencias = [];
+        _previewDias  = [];
+        try
+        {
+            var req = new GenerarHorarioRequest(_nombre, _modo, _desde.Value, _hasta, Plantilla.EmpleadoID ?? _empleadoID);
+            var resultado = await Api.PostAsync<GenerarHorarioRequest, PreviewHorarioResult>(
+                $"api/rrhh/cuadre/plantillas/{Plantilla.PlantillaID}/preview", req);
+            _advertencias  = resultado?.Advertencias ?? [];
+            _hayConflictos = _advertencias.Any(a => a.Tipo == "CONFLICTO");
+            _previewDias   = resultado?.Detalle.Dias.Take(14).ToList() ?? [];
+            _previewListo  = true;
+            if (_hayConflictos)
+                Snackbar.Add("Hay conflictos en las restricciones. Revisa las advertencias antes de generar.", Severity.Warning);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _validando = false; }
+    }
+
+    async Task GenerarAsync()
+    {
+        if (_desde is null) return;
+        _generando = true;
+        try
+        {
+            var req = new GenerarHorarioRequest(_nombre, _modo, _desde.Value, _hasta, Plantilla.EmpleadoID ?? _empleadoID);
+            var resultado = await Api.PostAsync<GenerarHorarioRequest, HorarioGeneradoDetalle>(
+                $"api/rrhh/cuadre/plantillas/{Plantilla.PlantillaID}/generar", req);
+            Snackbar.Add($"Horario generado: {resultado?.Cabecera.TotalDias} días.", Severity.Success);
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _generando = false; }
+    }
+}

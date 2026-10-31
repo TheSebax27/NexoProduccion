@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Mail;
 using Dapper;
 using NexoApi.Common.Data;
@@ -72,8 +72,8 @@ public class GmailEmailService(IDbConnectionFactory db) : IEmailService
         using var conn = _db.CreateConnection();
         var row = await conn.QueryFirstOrDefaultAsync<ContadorRow>(
             "SELECT EmailsHoy, FechaContador FROM Organizacion.ConfiguracionEmail WHERE ConfiguracionID = 1");
-        if (row is null) return new EmailContadorItem(0, 500, DateOnly.FromDateTime(DateTime.Now));
-        var hoy = DateOnly.FromDateTime(DateTime.Now);
+        if (row is null) return new EmailContadorItem(0, 500, DateOnly.FromDateTime(NexoApi.Common.ColombiaClock.Now));
+        var hoy = DateOnly.FromDateTime(NexoApi.Common.ColombiaClock.Now);
         var fechaContador = row.FechaContador.HasValue ? DateOnly.FromDateTime(row.FechaContador.Value) : (DateOnly?)null;
         var emailsHoy = fechaContador == hoy ? row.EmailsHoy : 0;
         return new EmailContadorItem(emailsHoy, 500, hoy);

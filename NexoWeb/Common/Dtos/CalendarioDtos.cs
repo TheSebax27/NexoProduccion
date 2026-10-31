@@ -1,4 +1,4 @@
-namespace NexoWeb.Common.Dtos;
+﻿namespace NexoWeb.Common.Dtos;
 
 public record AsistenteEventoItem(int UsuarioID, string Nombre, string Estado);
 
@@ -11,9 +11,9 @@ public record EventoCalendarioItem(
     List<AsistenteEventoItem> Asistentes
 )
 {
-    public bool EsHoy => FechaInicio.ToLocalTime().Date == DateTime.Today;
-    public bool EsProximo => FechaInicio.ToLocalTime() > DateTime.Now;
-    public TimeSpan TiempoHasta => FechaInicio.ToLocalTime() - DateTime.Now;
+    public bool EsHoy => FechaInicio.ToLocalTime().Date == NexoWeb.Common.ColombiaClock.Today;
+    public bool EsProximo => FechaInicio.ToLocalTime() > NexoWeb.Common.ColombiaClock.Now;
+    public TimeSpan TiempoHasta => FechaInicio.ToLocalTime() - NexoWeb.Common.ColombiaClock.Now;
 
     public string ColorTipo => TipoEvento switch
     {

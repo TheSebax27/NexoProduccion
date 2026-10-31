@@ -55,7 +55,7 @@ public class TareaExportarEntradasVisions
             LEFT JOIN dbo.TARJETA t ON t.CENTROCOSTO = m.CENTROCOSTO AND t.REFERENCIA = m.REFERENCIA
             WHERE cfg.Activo = 1
               AND m.CENTROCOSTO = @CentroCostoVisions
-              AND m.TIPDOC IN ('FACTURA', 'REMISION', 'DOCUMENTO SOPORTE')
+              AND m.TIPDOC IN ('FACTURA', 'REMISION', 'DOCUMENTO SOPORTE', 'PEDIDO', 'NOTA DEVOLUCION')
               AND (@FechaInicio IS NULL OR m.FECDOC >= @FechaInicio)
               AND NOT EXISTS (
                   SELECT 1 FROM dbo.NEXO_EntradasExportadas e

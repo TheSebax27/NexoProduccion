@@ -4,6 +4,7 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject NexoWeb.Common.Auth.PreferenciasState Preferencias
+@inject NavigationManager Navigation
 @using NexoWeb.Common.Dtos
 
 <PageTitle>Proveedores - NEXO</PageTitle>
@@ -59,7 +60,7 @@ else if (Preferencias.VistaListado == "tarjetas")
                 <div class="nexo-item-card__row"><span>Teléfono</span><strong>@(proveedor.Telefono ?? "-")</strong></div>
                 <div class="nexo-item-card__row"><span>Email</span><strong>@(proveedor.Email ?? "-")</strong></div>
                 <div class="nexo-item-card__actions">
-                    <MudButton Size="Size.Small" OnClick="@(() => AbrirEdicionAsync(proveedor))">Editar</MudButton>
+                    <MudButton Size="Size.Small" OnClick="@(() => Navigation.NavigateTo($"/catalogo/proveedores/{proveedor.ProveedorID}"))">Ver</MudButton>
                 </div>
             </div>
         }
@@ -89,7 +90,7 @@ else
                 </MudChip>
             </MudTd>
             <MudTd DataLabel="Accion">
-                <MudButton Size="Size.Small" OnClick="@(() => AbrirEdicionAsync(context))">Editar</MudButton>
+                <MudButton Size="Size.Small" OnClick="@(() => Navigation.NavigateTo($"/catalogo/proveedores/{context.ProveedorID}"))">Ver</MudButton>
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>

@@ -104,7 +104,7 @@ else
                     : 0;
                 var pctCap = Math.Min(pct, 100);
                 var colorPct = pct >= 100 ? Color.Success : pct >= 70 ? Color.Warning : Color.Error;
-                var esFuturo = context.Periodo > DateTime.Today;
+                var esFuturo = context.Periodo > NexoWeb.Common.ColombiaClock.Today;
             }
             <MudTd DataLabel="Mes">
                 <div style="font-weight:500">@context.Periodo.ToString("MMM yyyy")</div>
@@ -167,16 +167,16 @@ else
         _demanda.OrderByDescending(d => d.Periodo).ThenBy(d => d.NombreArticulo);
 
     private double _cumplimientoPromedio => _demanda.Count == 0 ? 0 :
-        _demanda.Where(d => d.CantidadProyectada > 0 && d.Periodo <= DateTime.Today)
+        _demanda.Where(d => d.CantidadProyectada > 0 && d.Periodo <= NexoWeb.Common.ColombiaClock.Today)
                 .Select(d => (double)(d.CantidadReal / d.CantidadProyectada * 100))
                 .DefaultIfEmpty(0).Average();
 
     private int _enRiesgo => _demanda.Count(d =>
-        d.CantidadProyectada > 0 && d.Periodo <= DateTime.Today &&
+        d.CantidadProyectada > 0 && d.Periodo <= NexoWeb.Common.ColombiaClock.Today &&
         d.CantidadReal / d.CantidadProyectada * 100 < 70);
 
     private int _cumplidas => _demanda.Count(d =>
-        d.CantidadProyectada > 0 && d.Periodo <= DateTime.Today &&
+        d.CantidadProyectada > 0 && d.Periodo <= NexoWeb.Common.ColombiaClock.Today &&
         d.CantidadReal >= d.CantidadProyectada);
 
     private string ColorPct(decimal pct) =>

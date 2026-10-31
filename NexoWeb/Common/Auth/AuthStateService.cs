@@ -100,6 +100,15 @@ public class AuthStateService
         await GuardarSesionAsync();
     }
 
+    public async Task ActualizarTokenYRolAsync(string nuevoToken, DateTime expiraEn, string nuevoRol)
+    {
+        Token = nuevoToken;
+        ExpiraEn = expiraEn;
+        Rol = nuevoRol;
+        await GuardarSesionAsync();
+        OnChange?.Invoke();
+    }
+
     public async Task CerrarSesionAsync()
     {
         Token = null;

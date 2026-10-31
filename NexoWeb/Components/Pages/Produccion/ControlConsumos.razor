@@ -1,4 +1,4 @@
-@page "/produccion/control-consumos"
+﻿@page "/produccion/control-consumos"
 @attribute [Authorize]
 @inject INexoApiClient ApiClient
 @using NexoWeb.Common.Dtos
@@ -211,8 +211,8 @@
     private bool _cargandoDesviaciones;
     private string? _errorDesviaciones;
     private List<DesviacionConsumoItem>? _desviaciones;
-    private DateTime? _desde = DateTime.Today.AddDays(-30);
-    private DateTime? _hasta = DateTime.Today;
+    private DateTime? _desde = NexoWeb.Common.ColombiaClock.Today.AddDays(-30);
+    private DateTime? _hasta = NexoWeb.Common.ColombiaClock.Today;
 
     protected override async Task OnInitializedAsync()
     {

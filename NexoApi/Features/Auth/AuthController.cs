@@ -168,4 +168,33 @@ public class AuthController : ControllerBase
             return NotFound(new { error = ex.Message });
         }
     }
+
+    [HttpPost("volver-empleado")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult<RenovarResponse>> VolverEmpleado()
+    {
+        try
+        {
+            var resultado = await _authService.VolverEmpleadoAsync(UsuarioActualId);
+            if (resultado is null) return Unauthorized(new { error = "Usuario no encontrado." });
+            return Ok(resultado);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    [HttpPut("perfil/password")]
+    [Authorize]
+    public async Task<ActionResult> CambiarPasswordPerfil([FromBody] CambiarPasswordPerfilRequest request)
+    {
+        try
+        {
+            await _authService.CambiarPasswordPerfilAsync(UsuarioActualId, request);
+            return NoContent();
+        }
+        catch (UnauthorizedAccessException ex) { return BadRequest(new { error = ex.Message }); }
+        catch (KeyNotFoundException ex) { return NotFound(new { error = ex.Message }); }
+    }
 }

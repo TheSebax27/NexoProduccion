@@ -33,8 +33,11 @@ public record RecetaResumen(
     int Version,
     decimal CantidadRendimientoBase,
     string UnidadRendimiento,
-    bool Estado
+    bool Estado,
+    decimal CostoEstimado       // costo por unidad de PT basado en CostoPromedio de insumos × merma
 );
+
+public record RecetasPageResponse(List<RecetaResumen> Items, int Total);
 
 public record RecetaDetalleItem(
     int RecetaDetalleID,
@@ -45,4 +48,16 @@ public record RecetaDetalleItem(
     decimal PorcentajeMermaEstandar,
     int? CentroTrabajoID,
     int Orden
+);
+
+public record RecetaExportItem(
+    int RecetaID,
+    string ProductoTerminado,
+    string NombreReceta,
+    int Version,
+    decimal CantidadRendimientoBase,
+    string UnidadRendimiento,
+    bool Estado,
+    decimal CostoEstimado,
+    List<RecetaDetalleItem> Insumos
 );

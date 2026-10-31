@@ -5,6 +5,7 @@ using NexoApi.Common.Security;
 using NexoApi.Features.Compras;
 using NexoApi.Features.Compras.Dtos;
 using NexoApi.Features.Integracion.Dtos;
+using NexoApi.Features.Marketing;
 
 namespace NexoApi.Features.Integracion;
 
@@ -14,13 +15,18 @@ public class IntegracionController : ControllerBase
 {
     private readonly IIntegracionService _service;
     private readonly IOrdenesCompraService _compras;
+    private readonly IComboService _combos;
     private readonly ILogger<IntegracionController> _logger;
 
-    public IntegracionController(IIntegracionService service, IOrdenesCompraService compras, ILogger<IntegracionController> logger)
+    private readonly VentaVisionsPdfService _ventaPdf;
+
+    public IntegracionController(IIntegracionService service, IOrdenesCompraService compras, IComboService combos, ILogger<IntegracionController> logger, VentaVisionsPdfService ventaPdf)
     {
-        _service = service;
-        _compras = compras;
-        _logger  = logger;
+        _service  = service;
+        _compras  = compras;
+        _combos   = combos;
+        _logger   = logger;
+        _ventaPdf = ventaPdf;
     }
 
     private int CentroCostoDelAgente =>
@@ -454,6 +460,27 @@ public class IntegracionController : ControllerBase
         [FromQuery] int tamano = 50)
         => Ok(await _service.ListarVentasVisionsAsync(centroCostoId, tipDoc, desde, hasta, pagina, tamano));
 
+    /// <summary>PDF de un documento de Visions.</summary>
+    [Authorize(Roles = "Administracion")]
+    [HttpGet("ventas-visions/pdf")]
+    public async Task<ActionResult> DescargarPdfVentaVisions(
+        [FromQuery] int centroCostoId,
+        [FromQuery] string tipDoc,
+        [FromQuery] string nroDoc)
+    {
+        try
+        {
+            var bytes = await _ventaPdf.GenerarAsync(centroCostoId, tipDoc, nroDoc);
+            return File(bytes, "application/pdf", $"visions-{nroDoc}.pdf");
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { error = ex.Message }); }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error generando PDF Visions para {TipDoc} {NroDoc}", tipDoc, nroDoc);
+            return StatusCode(500, new { error = $"Error al generar PDF: {ex.Message}" });
+        }
+    }
+
     /// <summary>Líneas de un documento de Visions (EventosEntrantes).</summary>
     [Authorize(Roles = "Administracion")]
     [HttpGet("ventas-visions/lineas")]
@@ -611,5 +638,40 @@ public class IntegracionController : ControllerBase
     {
         await _service.ResetBanderasReprocesoAsync(CentroCostoDelAgente);
         return NoContent();
+    }
+
+    // ──────────────── Sync bidireccional Combos ────────────────
+
+    /// <summary>Agente obtiene combos NEXO activos para crear/actualizar COMBO en Visions.</summary>
+    [HttpGet("sync/combos")]
+    [Authorize(AuthenticationSchemes = ApiKeyAuthenticationHandler.SchemeName)]
+    public async Task<ActionResult> ListarCombosParaVisions([FromQuery] DateTime? desde)
+        => Ok(await _combos.ListarParaVisionsAsync(desde));
+
+    /// <summary>Agente confirma que creó el COMBO en Visions con el CODIGO y REFERENCIA asignados.</summary>
+    [HttpPut("sync/combos/{id:int}/exportado")]
+    [Authorize(AuthenticationSchemes = ApiKeyAuthenticationHandler.SchemeName)]
+    public async Task<ActionResult> MarcarComboExportado(int id, [FromBody] MarcarComboExportadoRequest r)
+    {
+        await _combos.MarcarExportadoVisionsAsync(id, r.CodigoVisions, r.ReferenciaVisions);
+        return Ok(new { mensaje = "Combo marcado como exportado a Visions." });
+    }
+
+    /// <summary>Agente sincroniza un combo creado/modificado en Visions hacia NEXO.</summary>
+    [HttpPost("sync/combo-desde-visions")]
+    [Authorize(AuthenticationSchemes = ApiKeyAuthenticationHandler.SchemeName)]
+    public async Task<ActionResult> SyncComboDesdeVisions([FromBody] SyncComboDesdeVisionsRequest request)
+    {
+        var comboId = await _combos.SyncDesdeVisionsAsync(request);
+        return Ok(new { ComboID = comboId, mensaje = "Combo sincronizado desde Visions." });
+    }
+
+    /// <summary>Agente informa que un COMBO fue eliminado en Visions; NEXO lo marca Inactivo.</summary>
+    [HttpPost("sync/combo-eliminar-visions")]
+    [Authorize(AuthenticationSchemes = ApiKeyAuthenticationHandler.SchemeName)]
+    public async Task<ActionResult> EliminarComboVisions([FromQuery] int codigoVisions)
+    {
+        await _combos.EliminarComboVisionsAsync(codigoVisions);
+        return Ok(new { mensaje = "Combo inactivado." });
     }
 }

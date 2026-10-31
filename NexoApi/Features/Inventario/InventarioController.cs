@@ -28,9 +28,10 @@ public class InventarioController : ControllerBase
     /// <summary>Consulta el stock consolidado, con filtros opcionales.</summary>
     [HttpGet("stock")]
     public async Task<ActionResult<IEnumerable<StockConsolidadoItem>>> ConsultarStock(
-        [FromQuery] int? centroCostoId, [FromQuery] int? bodegaId, [FromQuery] string? filtro)
+        [FromQuery] int? centroCostoId, [FromQuery] int? bodegaId,
+        [FromQuery] string? filtro, [FromQuery] int? articuloId)
     {
-        var stock = await _service.ConsultarStockAsync(centroCostoId, bodegaId, filtro);
+        var stock = await _service.ConsultarStockAsync(centroCostoId, bodegaId, filtro, articuloId);
         return Ok(stock);
     }
 

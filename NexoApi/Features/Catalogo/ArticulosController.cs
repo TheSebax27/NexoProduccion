@@ -376,4 +376,51 @@ public class ArticulosController : ControllerBase
             return NotFound(new { error = ex.Message });
         }
     }
+
+    // ── Precios por sede/centro de costo ──────────────────────────────────────
+
+    [HttpGet("{id:int}/precios-por-centro")]
+    public async Task<ActionResult<IEnumerable<PrecioPorCentroItem>>> ListarPreciosPorCentro(int id)
+        => Ok(await _service.ListarPreciosPorCentroAsync(id));
+
+    [HttpGet("{id:int}/precio-por-centro/{centroId:int}")]
+    public async Task<ActionResult<PrecioPorCentroItem>> ObtenerPrecioPorCentro(int id, int centroId)
+    {
+        var item = await _service.ObtenerPrecioPorCentroAsync(id, centroId);
+        return item is null ? NotFound() : Ok(item);
+    }
+
+    [HttpPut("{id:int}/precios-por-centro")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult> UpsertPrecioPorCentro(int id, UpsertPrecioPorCentroRequest request)
+    {
+        var r = request with { ArticuloID = id };
+        await _service.UpsertPrecioPorCentroAsync(r);
+        return NoContent();
+    }
+
+    [HttpDelete("{id:int}/precios-por-centro/{centroId:int}")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult> EliminarPrecioPorCentro(int id, int centroId)
+    {
+        await _service.EliminarPrecioPorCentroAsync(id, centroId);
+        return NoContent();
+    }
+
+    [HttpPatch("{id:int}/costo")]
+    public async Task<ActionResult> ActualizarCosto(int id, [FromBody] ActualizarCostoRequest request)
+    {
+        await _service.ActualizarCostoAsync(id, request.Costo);
+        return NoContent();
+    }
+
+    [HttpPatch("{id:int}/barras")]
+    public async Task<ActionResult> ActualizarBarras(int id, [FromBody] ActualizarBarrasRequest request)
+    {
+        await _service.ActualizarBarrasAsync(id, request.Barras);
+        return NoContent();
+    }
 }
+
+public record ActualizarCostoRequest(decimal Costo);
+public record ActualizarBarrasRequest(string Barras);

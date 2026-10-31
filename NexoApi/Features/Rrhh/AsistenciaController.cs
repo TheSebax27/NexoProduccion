@@ -21,7 +21,7 @@ public class AsistenciaController(IAsistenciaService service) : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(wb)) return BadRequest();
         var resp = await service.ObtenerTokenActualAsync();
-        var url = $"{wb.TrimEnd('/')}rrhh/marcar?t={resp.Token}";
+        var url = $"{wb.TrimEnd('/')}/rrhh/marcar?t={resp.Token}";
         return File(GenerarPng(url), "image/png");
     }
 
@@ -37,7 +37,7 @@ public class AsistenciaController(IAsistenciaService service) : ControllerBase
         => Ok(await service.ObtenerModoQrAsync());
 
     [HttpPut("config-qr")]
-    [Authorize]
+    [Authorize(Roles = "Administracion")]
     public async Task<ActionResult> ActualizarConfigQr(ActualizarModoQrRequest request)
     {
         try { await service.ActualizarModoQrAsync(request.Modo); return NoContent(); }
@@ -76,7 +76,15 @@ public class AsistenciaController(IAsistenciaService service) : ControllerBase
     [Authorize]
     public async Task<ActionResult<IEnumerable<RegistroAsistenciaItem>>> Lista(
         [FromQuery] int? empleadoId, [FromQuery] DateOnly? desde, [FromQuery] DateOnly? hasta)
-        => Ok(await service.ListarAsync(empleadoId, desde, hasta));
+    {
+        if (!User.IsInRole("Administracion"))
+        {
+            var empId = await service.ObtenerEmpleadoIdAsync(UsuarioActualId);
+            if (empId is null) return Forbid();
+            empleadoId = empId;
+        }
+        return Ok(await service.ListarAsync(empleadoId, desde, hasta));
+    }
 
     // ---- Horarios ----
 
@@ -86,12 +94,12 @@ public class AsistenciaController(IAsistenciaService service) : ControllerBase
         => Ok(await service.ListarHorariosAsync());
 
     [HttpPost("horarios")]
-    [Authorize]
+    [Authorize(Roles = "Administracion")]
     public async Task<ActionResult> CrearHorario(CrearHorarioRequest request)
         => Ok(new { horarioId = await service.CrearHorarioAsync(request) });
 
     [HttpPost("empleados/{empleadoId:int}/horario")]
-    [Authorize]
+    [Authorize(Roles = "Administracion")]
     public async Task<ActionResult> AsignarHorario(int empleadoId, AsignarHorarioRequest request)
     {
         try { await service.AsignarHorarioEmpleadoAsync(empleadoId, request); return NoContent(); }
@@ -99,7 +107,7 @@ public class AsistenciaController(IAsistenciaService service) : ControllerBase
     }
 
     [HttpPut("horarios/{id:int}")]
-    [Authorize]
+    [Authorize(Roles = "Administracion")]
     public async Task<ActionResult> ActualizarHorario(int id, CrearHorarioRequest request)
     {
         try { await service.ActualizarHorarioAsync(id, request); return NoContent(); }
@@ -117,7 +125,7 @@ public class AsistenciaController(IAsistenciaService service) : ControllerBase
         => Ok(await service.ListarEmpleadosSinHorarioAsync());
 
     [HttpDelete("horarios/{id:int}")]
-    [Authorize]
+    [Authorize(Roles = "Administracion")]
     public async Task<ActionResult> EliminarHorario(int id)
     {
         try { await service.EliminarHorarioAsync(id); return NoContent(); }
@@ -125,7 +133,7 @@ public class AsistenciaController(IAsistenciaService service) : ControllerBase
     }
 
     [HttpPatch("horarios/{id:int}/toggle-activo")]
-    [Authorize]
+    [Authorize(Roles = "Administracion")]
     public async Task<ActionResult> ToggleActivo(int id)
     {
         await service.ToggleActivoHorarioAsync(id);

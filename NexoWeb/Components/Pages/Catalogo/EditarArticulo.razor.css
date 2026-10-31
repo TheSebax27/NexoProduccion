@@ -267,3 +267,28 @@
     .na-precios-grid { grid-template-columns: 1fr; }
     .na-field-row--2 { grid-template-columns: 1fr; }
 }
+
+/* ── Calculadora de materiales ──────────────────────────────────── */
+.nexo-calc-chip {
+    background: var(--n-bg-3);
+    border: 1px solid var(--n-border-1);
+    border-radius: 8px;
+    padding: 0.6rem 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.nexo-calc-chip--muted { opacity: 0.75; }
+.nexo-calc-chip__label {
+    font-size: 0.7rem;
+    color: var(--n-text-3);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.nexo-calc-chip__value {
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--n-text-1);
+    font-variant-numeric: tabular-nums;
+}

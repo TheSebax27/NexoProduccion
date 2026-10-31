@@ -35,9 +35,9 @@
 else if (Preferencias.VistaListado == "lista")
 {
     var visibles = ActividadesVisibles.ToList();
-    var vencidas    = visibles.Where(a => !a.Completada && a.FechaVencimiento.HasValue && a.FechaVencimiento.Value.ToLocalTime().Date < DateTime.Today).ToList();
-    var hoy         = visibles.Where(a => !a.Completada && a.FechaVencimiento.HasValue && a.FechaVencimiento.Value.ToLocalTime().Date == DateTime.Today).ToList();
-    var proximas    = visibles.Where(a => !a.Completada && (!a.FechaVencimiento.HasValue || a.FechaVencimiento.Value.ToLocalTime().Date > DateTime.Today)).ToList();
+    var vencidas    = visibles.Where(a => !a.Completada && a.FechaVencimiento.HasValue && a.FechaVencimiento.Value.ToLocalTime().Date < NexoWeb.Common.ColombiaClock.Today).ToList();
+    var hoy         = visibles.Where(a => !a.Completada && a.FechaVencimiento.HasValue && a.FechaVencimiento.Value.ToLocalTime().Date == NexoWeb.Common.ColombiaClock.Today).ToList();
+    var proximas    = visibles.Where(a => !a.Completada && (!a.FechaVencimiento.HasValue || a.FechaVencimiento.Value.ToLocalTime().Date > NexoWeb.Common.ColombiaClock.Today)).ToList();
     var completadas = visibles.Where(a => a.Completada).ToList();
 
     @if (vencidas.Any())
@@ -183,8 +183,8 @@ else
     {
         if (!fecha.HasValue) return Color.Default;
         var local = fecha.Value.ToLocalTime().Date;
-        if (local < DateTime.Today) return Color.Error;
-        if (local == DateTime.Today) return Color.Warning;
+        if (local < NexoWeb.Common.ColombiaClock.Today) return Color.Error;
+        if (local == NexoWeb.Common.ColombiaClock.Today) return Color.Warning;
         return Color.Default;
     }
 }

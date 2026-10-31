@@ -1,4 +1,4 @@
-using NexoApi.Features.Crm;
+﻿using NexoApi.Features.Crm;
 using NexoApi.Features.Produccion;
 
 namespace NexoApi.BackgroundServices;
@@ -18,14 +18,14 @@ public class NexoScheduler : BackgroundService
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            var ahora = DateTime.Now;
-            var proxima = DateTime.Today.AddDays(ahora.Hour >= 6 ? 1 : 0).AddHours(6);
+            var ahora = NexoApi.Common.ColombiaClock.Now;
+            var proxima = NexoApi.Common.ColombiaClock.Today.AddDays(ahora.Hour >= 6 ? 1 : 0).AddHours(6);
             var espera = proxima - ahora;
             await Task.Delay(espera, stoppingToken);
 
             if (stoppingToken.IsCancellationRequested) break;
 
-            _logger.LogInformation("NexoScheduler: iniciando tareas diarias {Fecha}", DateTime.Now);
+            _logger.LogInformation("NexoScheduler: iniciando tareas diarias {Fecha}", NexoApi.Common.ColombiaClock.Now);
             await EjecutarTareasAsync();
         }
     }

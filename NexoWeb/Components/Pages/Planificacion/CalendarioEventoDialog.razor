@@ -1,4 +1,4 @@
-@using NexoWeb.Common.Dtos
+﻿@using NexoWeb.Common.Dtos
 @inject ISnackbar Snackbar
 
 <MudDialog>
@@ -29,7 +29,7 @@
                 <MudItem xs="12" sm="6">
                     <MudDatePicker @bind-Date="_fechaInicioDate" Label="Fecha inicio"
                                    DateFormat="dd/MM/yyyy" PickerVariant="PickerVariant.Dialog" Required="true"
-                                   MinDate="@(_esEdicion ? (DateTime?)null : DateTime.Today)" />
+                                   MinDate="@(_esEdicion ? (DateTime?)null : NexoWeb.Common.ColombiaClock.Today)" />
                 </MudItem>
                 <MudItem xs="12" sm="6">
                     <MudTimePicker @bind-Time="_horaInicio" Label="Hora inicio" AmPm="false" />
@@ -181,8 +181,8 @@
         }
         else
         {
-            _fechaInicioDate = DateTime.Today;
-            _fechaFinDate    = DateTime.Today;
+            _fechaInicioDate = NexoWeb.Common.ColombiaClock.Today;
+            _fechaFinDate    = NexoWeb.Common.ColombiaClock.Today;
         }
     }
 

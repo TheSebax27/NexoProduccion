@@ -1,0 +1,121 @@
+@page "/reportes/clientes"
+@attribute [Authorize]
+@inject INexoApiClient ApiClient
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Reportes de Clientes — NEXO</PageTitle>
+
+<div class="inv-header">
+    <div class="inv-header__left">
+        <h1 class="inv-header__title">
+            <MudIcon Icon="@Icons.Material.Filled.People" Class="inv-header__icon" />
+            Reportes de Clientes
+        </h1>
+        <p class="inv-header__sub">Base de clientes, nuevos registros, tickets, oportunidades y NPS.</p>
+    </div>
+</div>
+
+<div class="kx-filtros" style="margin-bottom:28px">
+    <MudDatePicker @bind-Date="_desde" Label="Desde" DateFormat="dd/MM/yyyy"
+                   PickerVariant="PickerVariant.Dialog" Variant="Variant.Outlined"
+                   Style="flex:1; min-width:140px;" />
+    <MudDatePicker @bind-Date="_hasta" Label="Hasta" DateFormat="dd/MM/yyyy"
+                   PickerVariant="PickerVariant.Dialog" Variant="Variant.Outlined"
+                   Style="flex:1; min-width:140px;" />
+</div>
+
+<MudGrid Spacing="3">
+    @foreach (var rpt in _reportes)
+    {
+        var r = rpt;
+        <MudItem xs="12" sm="6" md="4">
+            <MudPaper Elevation="0" Style="border:1px solid var(--mud-palette-lines-default);border-radius:14px;padding:20px;height:100%;display:flex;flex-direction:column;gap:12px">
+                <div style="display:flex;align-items:flex-start;gap:12px">
+                    <div style="width:40px;height:40px;border-radius:10px;background:rgba(245,158,11,.1);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+                        <MudIcon Icon="@r.Icono" Style="color:#f59e0b;font-size:1.2rem" />
+                    </div>
+                    <div>
+                        <div style="font-weight:700;font-size:0.95rem;line-height:1.3">@r.Nombre</div>
+                        <div style="font-size:0.78rem;color:var(--n-text-3);margin-top:2px;line-height:1.4">@r.Descripcion</div>
+                    </div>
+                </div>
+                <div style="flex:1"></div>
+                <div style="display:flex;gap:6px">
+                    <MudButton Variant="Variant.Filled" Style="flex:1;background:#f59e0b;color:#fff"
+                               StartIcon="@Icons.Material.Outlined.FileDownload"
+                               Size="Size.Small"
+                               OnClick="() => ExportarAsync(r.Tipo)"
+                               Disabled="@_exportando.Contains(r.Tipo)">
+                        @(_exportando.Contains(r.Tipo) ? "..." : "Excel")
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Style="flex:1"
+                               StartIcon="@Icons.Material.Outlined.PictureAsPdf"
+                               Size="Size.Small"
+                               OnClick="() => ExportarPdfAsync(r.Tipo)"
+                               Disabled="@_exportandoPdf.Contains(r.Tipo)">
+                        @(_exportandoPdf.Contains(r.Tipo) ? "..." : "PDF")
+                    </MudButton>
+                </div>
+            </MudPaper>
+        </MudItem>
+    }
+</MudGrid>
+
+@code {
+    private record RptCard(string Tipo, string Nombre, string Descripcion, string Icono);
+
+    private static readonly RptCard[] _reportes =
+    [
+        new("clientes_todos",       "Base de Clientes",
+            "Listado completo de clientes con datos de contacto y clasificación.",
+            Icons.Material.Outlined.ContactPage),
+        new("clientes_nuevos",      "Clientes Nuevos",
+            "Clientes registrados por primera vez en el período seleccionado.",
+            Icons.Material.Outlined.PersonAdd),
+        new("tickets_por_estado",   "Tickets por Estado",
+            "Tickets de soporte agrupados por estado y responsable.",
+            Icons.Material.Outlined.ConfirmationNumber),
+        new("oportunidades_embudo", "Embudo de Oportunidades",
+            "Oportunidades CRM por etapa con valor estimado y probabilidad.",
+            Icons.Material.Outlined.FilterList),
+        new("nps_resumen",          "Resumen NPS",
+            "Promotores, pasivos y detractores con NPS neto del período.",
+            Icons.Material.Outlined.StarRate),
+    ];
+
+    private DateTime? _desde = NexoWeb.Common.ColombiaClock.Today.AddMonths(-1);
+    private DateTime? _hasta = NexoWeb.Common.ColombiaClock.Today;
+    private readonly HashSet<string> _exportando    = new();
+    private readonly HashSet<string> _exportandoPdf = new();
+
+    private async Task ExportarAsync(string tipo)
+    {
+        if (!_exportando.Add(tipo)) return;
+        try
+        {
+            var req   = new { Tipo = tipo, Desde = _desde, Hasta = _hasta, Limite = 10000 };
+            var bytes = await ApiClient.PostBytesAsync<object>("api/reportes/exportar", req);
+            var nombre = $"clientes_{tipo}_{NexoWeb.Common.ColombiaClock.Today:yyyy-MM-dd}.xlsx";
+            await JS.InvokeVoidAsync("nexoDescargarArchivo", nombre,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex) { Snackbar.Add($"Error: {ex.Message}", Severity.Error); }
+        finally { _exportando.Remove(tipo); }
+    }
+
+    private async Task ExportarPdfAsync(string tipo)
+    {
+        if (!_exportandoPdf.Add(tipo)) return;
+        try
+        {
+            var req   = new { Tipo = tipo, Desde = _desde, Hasta = _hasta, Limite = 10000 };
+            var bytes = await ApiClient.PostBytesAsync<object>("api/reportes/exportar-pdf", req);
+            var nombre = $"clientes_{tipo}_{NexoWeb.Common.ColombiaClock.Today:yyyy-MM-dd}.pdf";
+            await JS.InvokeVoidAsync("nexoDescargarArchivo", nombre, "application/pdf", Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex) { Snackbar.Add($"Error PDF: {ex.Message}", Severity.Error); }
+        finally { _exportandoPdf.Remove(tipo); }
+    }
+}

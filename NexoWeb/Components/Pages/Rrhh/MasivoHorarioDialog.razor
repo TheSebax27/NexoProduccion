@@ -1,0 +1,108 @@
+@using NexoWeb.Common.Dtos
+@using NexoWeb.Common.ApiClient
+@inject INexoApiClient Api
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>Generar para todos los empleados — @Plantilla.Nombre</TitleContent>
+    <DialogContent>
+        @if (_resultado is null)
+        {
+            <MudTextField @bind-Value="_nombre" Label="Prefijo del nombre" FullWidth Class="mb-3"
+                          HelperText="Se sufija automáticamente con el nombre de cada empleado" />
+            <MudSelect T="string" @bind-Value="_modo" Label="Modo" FullWidth Class="mb-3">
+                <MudSelectItem Value="@("MES")">Este mes</MudSelectItem>
+                <MudSelectItem Value="@("ANO")">Este año</MudSelectItem>
+                <MudSelectItem Value="@("PERMANENTE")">Permanente (2 años)</MudSelectItem>
+                <MudSelectItem Value="@("TEMPORAL")">Temporal (rango)</MudSelectItem>
+            </MudSelect>
+            <MudDatePicker @bind-Date="_desde" Label="Fecha inicio" DateFormat="dd/MM/yyyy" Class="mb-2" />
+            @if (_modo == "TEMPORAL")
+            {
+                <MudDatePicker @bind-Date="_hasta" Label="Fecha fin" DateFormat="dd/MM/yyyy" />
+            }
+            <MudAlert Severity="Severity.Warning" Dense Class="mt-3" Style="font-size:.8rem">
+                Se generará un horario independiente por cada empleado activo. Operación no reversible en bloque.
+            </MudAlert>
+        }
+        else
+        {
+            <div class="d-flex" style="gap:24px;margin-bottom:12px">
+                <div><span style="color:#64748B;font-size:.8rem">Total</span><br/><strong>@_resultado.Total</strong></div>
+                <div><span style="color:#10B981;font-size:.8rem">Exitosos</span><br/><strong style="color:#10B981">@_resultado.Exitosos</strong></div>
+                <div><span style="color:#EF4444;font-size:.8rem">Fallidos</span><br/><strong style="color:#EF4444">@_resultado.Fallidos</strong></div>
+            </div>
+            @if (_resultado.Fallidos > 0)
+            {
+                <MudTable Items="@_resultado.Resultados.Where(r => !r.Exito).ToList()" Dense>
+                    <HeaderContent><MudTh>Empleado</MudTh><MudTh>Error</MudTh></HeaderContent>
+                    <RowTemplate>
+                        <MudTd>@context.Empleado</MudTd>
+                        <MudTd Style="color:#EF4444;font-size:.78rem">@context.Error</MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+            else
+            {
+                <MudAlert Severity="Severity.Success" Dense>Todos los horarios generados correctamente.</MudAlert>
+            }
+        }
+        @if (_generando)
+        {
+            <div class="mt-3">
+                <MudProgressLinear Indeterminate Color="Color.Secondary" />
+                <div style="text-align:center;font-size:.85rem;margin-top:4px">Generando horarios…</div>
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cerrar">
+            @(_resultado is not null ? "Cerrar" : "Cancelar")
+        </MudButton>
+        @if (_resultado is null)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Secondary"
+                       StartIcon="@Icons.Material.Filled.Groups"
+                       Disabled="@(string.IsNullOrWhiteSpace(_nombre) || _desde is null || _generando)"
+                       OnClick="EjecutarAsync">
+                @(_generando ? "Generando…" : "Aplicar a todos")
+            </MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private MudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public PlantillaHorarioItem Plantilla { get; set; } = default!;
+
+    string _nombre = "";
+    string _modo = "MES";
+    DateTime? _desde;
+    DateTime? _hasta;
+    bool _generando;
+    GenerarMasivoResponse? _resultado;
+
+    protected override void OnParametersSet()
+    {
+        _nombre = $"Horario {Plantilla.Nombre} — {NexoWeb.Common.ColombiaClock.Today:MMM yyyy}";
+        _desde  = NexoWeb.Common.ColombiaClock.Today;
+    }
+
+    void Cerrar() => MudDialog.Close(DialogResult.Ok(_resultado is not null));
+
+    async Task EjecutarAsync()
+    {
+        if (_desde is null) return;
+        _generando = true;
+        try
+        {
+            var req = new GenerarMasivoRequest(_nombre, _modo, _desde.Value, _hasta);
+            _resultado = await Api.PostAsync<GenerarMasivoRequest, GenerarMasivoResponse>(
+                $"api/rrhh/cuadre/plantillas/{Plantilla.PlantillaID}/generar-masivo", req);
+            Snackbar.Add($"{_resultado?.Exitosos} horarios generados.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _generando = false; }
+    }
+}

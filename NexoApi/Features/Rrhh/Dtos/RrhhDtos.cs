@@ -10,19 +10,19 @@ public record EmpleadoItem(
     int? CentroCostoID, string? CentroCosto, DateTime? FechaIngreso,
     string? Telefono, string? Email, bool Estado, bool TieneFoto,
     int? JefeDirectoID, string? JefeDirecto, bool EnAusencia, bool TieneUsuario,
-    decimal? TarifaHora
+    decimal? TarifaHora, string? TipoSangre = null
 );
 
 public record CrearEmpleadoRequest(
     string Nombres, string Apellidos, int? CargoID, int? CentroCostoID,
     DateTime? FechaIngreso, string? Telefono, string? Email, int? JefeDirectoID,
-    decimal? TarifaHora = null
+    decimal? TarifaHora = null, string? TipoSangre = null
 );
 
 public record ActualizarEmpleadoRequest(
     string Nombres, string Apellidos, int? CargoID, int? CentroCostoID,
     DateTime? FechaIngreso, string? Telefono, string? Email, bool Estado, int? JefeDirectoID,
-    decimal? TarifaHora = null
+    decimal? TarifaHora = null, string? TipoSangre = null
 );
 
 // Foto opcional, una sola por empleado -- mismo patron que la imagen de
@@ -85,3 +85,32 @@ public record CrearCapacitacionRequest(int EmpleadoID, string Nombre, string? In
 // El frontend arma el arbol a partir de esta lista plana (JefeDirectoID).
 
 public record OrganigramaNodo(int EmpleadoID, string Nombres, string Apellidos, string? Cargo, int? JefeDirectoID);
+
+// ---------- Contratos (oct 2026) ----------
+
+public record ContratoItem(
+    int ContratoID, int EmpleadoID, string TipoContrato,
+    DateTime FechaInicio, DateTime? FechaFin, decimal? SalarioBase,
+    string? Notas, string Estado, DateTime FechaCreacion);
+
+public record CrearContratoRequest(
+    string TipoContrato, DateTime FechaInicio, DateTime? FechaFin,
+    decimal? SalarioBase, string? Notas);
+
+public record ActualizarEstadoContratoRequest(string Estado);
+
+// ---------- Saldo vacaciones (oct 2026) ----------
+
+public record SaldoVacacionesItem(int DiasGanados, int DiasTomados, int DiasDisponibles);
+
+// ---------- Alertas RRHH (oct 2026) ----------
+
+public record AlertaRrhh(string Tipo, string Descripcion, string Empleado, int EmpleadoID, DateTime? FechaReferencia);
+
+// ---------- Export Excel empleados (oct 2026) ----------
+
+public record EmpleadoExportRow(
+    int EmpleadoID, string Nombres, string Apellidos,
+    string? Cargo, string? Departamento, string? CentroCosto,
+    string? FechaIngreso, string? Telefono, string? Email,
+    bool Estado, decimal? TarifaHora, string? TipoSangre);

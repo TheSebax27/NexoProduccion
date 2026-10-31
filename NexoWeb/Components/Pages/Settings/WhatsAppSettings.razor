@@ -370,6 +370,67 @@ else
         </div>
     </MudPaper>
 
+    @* ── Números de negocio (wa.me links) ───────────────────────────────── *@
+    <MudPaper Class="pa-5 mb-4" Style="max-width:740px;">
+        <div class="nexo-chart-header mb-3">
+            <MudIcon Icon="@Icons.Material.Filled.PhoneAndroid" Size="Size.Small" Class="nexo-chart-header__icon" />
+            <div>
+                <div class="nexo-chart-header__title">Números WhatsApp del negocio</div>
+                <div class="nexo-chart-header__sub">Se usan para generar links directos (wa.me) desde facturas y documentos — sin API de pago</div>
+            </div>
+        </div>
+
+        @if (_numerosWa is not null)
+        {
+            <MudTable Items="_numerosWa" Dense="true" Hover="true" Class="mb-3">
+                <HeaderContent>
+                    <MudTh>Descripción</MudTh>
+                    <MudTh>Número</MudTh>
+                    <MudTh>Empleado / CC</MudTh>
+                    <MudTh>Activo</MudTh>
+                    <MudTh></MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>@context.Descripcion</MudTd>
+                    <MudTd><code>@context.Numero</code></MudTd>
+                    <MudTd>
+                        @if (!string.IsNullOrWhiteSpace(context.NombreEmpleado))
+                        { <span>@context.NombreEmpleado</span> }
+                        else if (!string.IsNullOrWhiteSpace(context.NombreCentroCosto))
+                        { <span>CC: @context.NombreCentroCosto</span> }
+                        else { <span class="mud-text-secondary">—</span> }
+                    </MudTd>
+                    <MudTd>
+                        <MudSwitch T="bool" Value="@context.Activo"
+                                   ValueChanged="@(_ => ToggleNumeroAsync(context.NumeroWAID))"
+                                   Color="Color.Success" />
+                    </MudTd>
+                    <MudTd>
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                       OnClick="@(() => EliminarNumeroAsync(context.NumeroWAID))" />
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+
+        <MudDivider Class="mb-3" />
+        <MudText Typo="Typo.subtitle2" Class="mb-2">Agregar número</MudText>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="4">
+                <MudTextField @bind-Value="_nuevoNumero.Descripcion" Label="Descripción" Placeholder="Ej: Vendedor Norte" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudTextField @bind-Value="_nuevoNumero.Numero" Label="Número" Placeholder="573001234567" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                           Style="margin-top:8px"
+                           Disabled="@(string.IsNullOrWhiteSpace(_nuevoNumero.Descripcion) || string.IsNullOrWhiteSpace(_nuevoNumero.Numero))"
+                           OnClick="AgregarNumeroAsync">Agregar</MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+
     @* ── Qué mensajes envía NEXO ──────────────────────────────────────────── *@
     <MudPaper Class="pa-5" Style="max-width:740px;">
         <div class="nexo-chart-header mb-3">
@@ -511,6 +572,7 @@ else
                 _authToken  = config.AuthToken;
                 _fromNumber = config.FromNumber;
             }
+            await CargarNumerosWaAsync();
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
         finally { _cargando = false; }
@@ -546,5 +608,46 @@ else
             _severidadPrueba = Severity.Error;
         }
         finally { _enviandoPrueba = false; }
+    }
+
+    // ── Números WhatsApp del negocio ──────────────────────────────────────
+    private record NumeroWaItem(int NumeroWAID, string Descripcion, string Numero,
+        int? EmpleadoID, string? NombreEmpleado, int? CentroCostoID, string? NombreCentroCosto, bool Activo);
+
+    private List<NumeroWaItem>? _numerosWa;
+    private NuevoNumeroForm _nuevoNumero = new();
+
+    private class NuevoNumeroForm
+    {
+        public string Descripcion { get; set; } = "";
+        public string Numero { get; set; } = "";
+    }
+
+    private async Task CargarNumerosWaAsync()
+    {
+        var items = await ApiClient.GetAsync<IEnumerable<NumeroWaItem>>("api/whatsapp/numeros");
+        _numerosWa = items?.ToList() ?? [];
+    }
+
+    private async Task AgregarNumeroAsync()
+    {
+        var req = new { _nuevoNumero.Descripcion, _nuevoNumero.Numero, EmpleadoID = (int?)null, CentroCostoID = (int?)null };
+        await ApiClient.PostAsync<object, object?>("api/whatsapp/numeros", req);
+        Snackbar.Add("Número agregado", Severity.Success);
+        _nuevoNumero = new();
+        await CargarNumerosWaAsync();
+    }
+
+    private async Task ToggleNumeroAsync(int id)
+    {
+        await ApiClient.PutAsync<object?, object?>($"api/whatsapp/numeros/{id}/toggle", null);
+        await CargarNumerosWaAsync();
+    }
+
+    private async Task EliminarNumeroAsync(int id)
+    {
+        await ApiClient.DeleteAsync($"api/whatsapp/numeros/{id}");
+        await CargarNumerosWaAsync();
+        Snackbar.Add("Número eliminado", Severity.Info);
     }
 }

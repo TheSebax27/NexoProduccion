@@ -1,0 +1,70 @@
+@using NexoWeb.Common.Dtos
+@using NexoWeb.Common.ApiClient
+@inject INexoApiClient Api
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>@(Plantilla?.PlantillaID > 0 ? "Editar plantilla" : "Nueva plantilla")</TitleContent>
+    <DialogContent>
+        <MudTextField @bind-Value="_nombre" Label="Nombre" Required FullWidth Class="mb-2" />
+        <AppSelect TValue="int?" @bind-Value="_empleadoID" Label="Empleado (opcional)"
+                   Placeholder="Aplica a todos" Class="mb-2"
+                   Items="@(Empleados.Select(e => new AppSelectItem<int?>($"{e.Nombres} {e.Apellidos}", (int?)e.EmpleadoID)))" />
+        <AppSelect TValue="int?" @bind-Value="_horarioBaseID" Label="Horario base (opcional)"
+                   Placeholder="Sin base"
+                   Items="@(Horarios.Select(h => new AppSelectItem<int?>(h.Nombre, (int?)h.HorarioID)))" />
+        <MudTextField @bind-Value="_descripcion" Label="Descripción" Lines="2" FullWidth Class="mt-2" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancelar">Cancelar</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   Disabled="@(string.IsNullOrWhiteSpace(_nombre) || _guardando)"
+                   OnClick="GuardarAsync">
+            @(_guardando ? "Guardando..." : "Guardar")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private MudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public PlantillaHorarioItem? Plantilla { get; set; }
+    [Parameter] public List<EmpleadoSimpleItem> Empleados { get; set; } = [];
+    [Parameter] public List<HorarioItem> Horarios { get; set; } = [];
+
+    string _nombre = "";
+    int? _empleadoID;
+    int? _horarioBaseID;
+    string _descripcion = "";
+    bool _guardando;
+
+    protected override void OnParametersSet()
+    {
+        if (Plantilla is not null)
+        {
+            _nombre      = Plantilla.Nombre;
+            _empleadoID  = Plantilla.EmpleadoID;
+            _horarioBaseID = Plantilla.HorarioBaseID;
+            _descripcion = Plantilla.Descripcion;
+        }
+    }
+
+    void Cancelar() => MudDialog.Cancel();
+
+    async Task GuardarAsync()
+    {
+        _guardando = true;
+        try
+        {
+            var req = new CrearPlantillaHorarioRequest(_nombre, _empleadoID, _horarioBaseID, _descripcion);
+            if (Plantilla?.PlantillaID > 0)
+                await Api.PutAsync($"api/rrhh/cuadre/plantillas/{Plantilla.PlantillaID}", req);
+            else
+                await Api.PostAsync<CrearPlantillaHorarioRequest>("api/rrhh/cuadre/plantillas", req);
+            Snackbar.Add("Plantilla guardada.", Severity.Success);
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _guardando = false; }
+    }
+}

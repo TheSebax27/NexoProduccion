@@ -1,4 +1,4 @@
-@using NexoWeb.Common.Dtos
+﻿@using NexoWeb.Common.Dtos
 @inject INexoApiClient ApiClient
 @inject ISnackbar Snackbar
 @inject IJSRuntime JS
@@ -272,7 +272,7 @@
     private IEnumerable<int> _dependenciasSeleccionadas = new List<int>();
 
     private string _nombreHito = string.Empty;
-    private DateTime? _fechaObjetivoHito = DateTime.Today;
+    private DateTime? _fechaObjetivoHito = NexoWeb.Common.ColombiaClock.Today;
 
     private string _tipoCosto = "MANO_OBRA";
     private string _descripcionCosto = string.Empty;
@@ -301,12 +301,18 @@
 
     private async Task CargarAsync()
     {
-        _tareas = await ApiClient.GetAsync<List<TareaItem>>($"api/proyectos/{Proyecto.ProyectoID}/tareas") ?? new();
-        _hitos = await ApiClient.GetAsync<List<HitoItem>>($"api/proyectos/{Proyecto.ProyectoID}/hitos") ?? new();
-        _costos = await ApiClient.GetAsync<List<CostoItem>>($"api/proyectos/{Proyecto.ProyectoID}/costos") ?? new();
-        _documentos = await ApiClient.GetAsync<List<ProyectoDocumentoItem>>($"api/proyectos/{Proyecto.ProyectoID}/documentos") ?? new();
-        _comentarios = await ApiClient.GetAsync<List<ComentarioProyectoItem>>($"api/proyectos/{Proyecto.ProyectoID}/comentarios") ?? new();
-        _costoTotal = _costos.Sum(c => c.Valor);
+        var tTareas      = ApiClient.GetAsync<List<TareaItem>>($"api/proyectos/{Proyecto.ProyectoID}/tareas");
+        var tHitos       = ApiClient.GetAsync<List<HitoItem>>($"api/proyectos/{Proyecto.ProyectoID}/hitos");
+        var tCostos      = ApiClient.GetAsync<List<CostoItem>>($"api/proyectos/{Proyecto.ProyectoID}/costos");
+        var tDocumentos  = ApiClient.GetAsync<List<ProyectoDocumentoItem>>($"api/proyectos/{Proyecto.ProyectoID}/documentos");
+        var tComentarios = ApiClient.GetAsync<List<ComentarioProyectoItem>>($"api/proyectos/{Proyecto.ProyectoID}/comentarios");
+        await Task.WhenAll(tTareas, tHitos, tCostos, tDocumentos, tComentarios);
+        _tareas      = tTareas.Result      ?? new();
+        _hitos       = tHitos.Result       ?? new();
+        _costos      = tCostos.Result      ?? new();
+        _documentos  = tDocumentos.Result  ?? new();
+        _comentarios = tComentarios.Result ?? new();
+        _costoTotal  = _costos.Sum(c => c.Valor);
     }
 
     private async Task AgregarTareaAsync()

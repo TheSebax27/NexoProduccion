@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using NexoApi.Common.Export;
+using NexoApi.Features.Configuracion;
 using NexoApi.Features.Recetas.Dtos;
 
 namespace NexoApi.Features.Recetas;
@@ -10,17 +12,22 @@ namespace NexoApi.Features.Recetas;
 public class RecetasController : ControllerBase
 {
     private readonly IRecetasService _service;
+    private readonly IConfiguracionService _config;
 
-    public RecetasController(IRecetasService service)
+    public RecetasController(IRecetasService service, IConfiguracionService config)
     {
         _service = service;
+        _config  = config;
     }
 
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<RecetaResumen>>> Listar(
-        [FromQuery] int? productoTerminadoId, [FromQuery] bool soloActivas = true)
+    public async Task<ActionResult<RecetasPageResponse>> Listar(
+        [FromQuery] int? productoTerminadoId, [FromQuery] bool soloActivas = true,
+        [FromQuery] int page = 1, [FromQuery] int pageSize = 25)
     {
-        return Ok(await _service.ListarAsync(productoTerminadoId, soloActivas));
+        if (page < 1) page = 1;
+        if (pageSize < 1 || pageSize > 100) pageSize = 25;
+        return Ok(await _service.ListarAsync(productoTerminadoId, soloActivas, page, pageSize));
     }
 
     [HttpGet("{id:int}/detalle")]
@@ -53,5 +60,25 @@ public class RecetasController : ControllerBase
     {
         await _service.DesactivarAsync(id);
         return NoContent();
+    }
+
+    [HttpGet("exportar-excel")]
+    public async Task<IActionResult> ExportarExcel(
+        [FromQuery] int? productoTerminadoId, [FromQuery] bool soloActivas = true)
+    {
+        var datos = await _service.ListarParaExportarAsync(productoTerminadoId, soloActivas);
+        var bytes = ExportService.GenerarExcelRecetas(datos);
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            $"Recetas_{DateTime.Now:yyyyMMdd}.xlsx");
+    }
+
+    [HttpGet("exportar-pdf")]
+    public async Task<IActionResult> ExportarPdf(
+        [FromQuery] int? productoTerminadoId, [FromQuery] bool soloActivas = true)
+    {
+        var datos   = await _service.ListarParaExportarAsync(productoTerminadoId, soloActivas);
+        var empresa = await _config.ObtenerEmpresaAsync();
+        var bytes   = ExportService.GenerarPdfRecetas(datos, empresa.NombreEmpresa);
+        return File(bytes, "application/pdf", $"Recetas_{DateTime.Now:yyyyMMdd}.pdf");
     }
 }

@@ -106,10 +106,10 @@
                             <MudIconButton Icon="@Icons.Material.Outlined.SyncAlt" Size="Size.Small"
                                            Style="color:rgba(255,255,255,0.85);" Title="Reprocesar entradas Visions→NEXO pendientes"
                                            OnClick="@(() => ReprocesarEntrantesAsync(ag.AgenteSyncID))" />
-                            <MudTooltip Text="Borrar datos de prueba: elimina eventos de Visions y resetea inventario a 0">
-                                <MudIconButton Icon="@Icons.Material.Outlined.LayersClear" Size="Size.Small"
-                                               Style="color:rgba(255,200,100,0.85);" Title="Purgar datos de prueba"
-                                               OnClick="@(() => PurgarVentasTestAsync(ag.AgenteSyncID))" />
+                            <MudTooltip Text="Reprocesar tipos de documentos enteros: borra todo el historial de NEXO (facturas, inventario, catálogo) y lo reimporta desde Visions desde cero">
+                                <MudIconButton Icon="@Icons.Material.Outlined.RestartAlt" Size="Size.Small"
+                                               Style="color:rgba(255,120,80,0.9);" Title="Reprocesar tipos de documentos enteros"
+                                               OnClick="@(() => ReprocesarDocumentosCompletosAsync(ag.AgenteSyncID))" />
                             </MudTooltip>
                             <MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small"
                                            Style="color:rgba(255,255,255,0.7);" Title="Eliminar agente"
@@ -619,7 +619,7 @@
                         </MudChip>
                         <MudChip T="string" Color="@(_modoFechaVentas == 1 ? Color.Primary : Color.Default)"
                                  Size="Size.Small"
-                                 OnClick="@(() => { _modoFechaVentas = 1; _editFechaInicioVentas = DateTime.Today; })">
+                                 OnClick="@(() => { _modoFechaVentas = 1; _editFechaInicioVentas = NexoWeb.Common.ColombiaClock.Today; })">
                             Desde hoy
                         </MudChip>
                         <MudChip T="string" Color="@(_modoFechaVentas == 2 ? Color.Primary : Color.Default)"
@@ -645,7 +645,7 @@
                     @if (_modoFechaVentas == 1)
                     {
                         <MudAlert Severity="Severity.Info" Dense="true">
-                            Solo se importarán ventas desde <strong>hoy (@DateTime.Today.ToString("dd/MM/yyyy"))</strong>. El historial anterior no se traerá a NEXO.
+                            Solo se importarán ventas desde <strong>hoy (@NexoWeb.Common.ColombiaClock.Today.ToString("dd/MM/yyyy"))</strong>. El historial anterior no se traerá a NEXO.
                         </MudAlert>
                     }
                     @if (_modoFechaVentas == 2 && _editFechaInicioVentas.HasValue)
@@ -1078,7 +1078,6 @@
     private int _totalPendientes => _pendientesPorAgente.Values.Sum(l => l.Count);
 
     // ── Salud del catálogo ───────────────────────────────────────────────
-    private bool _cargandoSalud;
     private SaludCatalogoResponse? _salud;
     private DateTime _saludFecha;
 
@@ -1156,14 +1155,12 @@
 
     private async Task CargarSaludAsync()
     {
-        _cargandoSalud = true;
         try
         {
             _salud = await ApiClient.GetAsync<SaludCatalogoResponse>("api/integracion/salud-catalogo");
             _saludFecha = DateTime.UtcNow;
         }
         catch { /* silencioso — no bloquea el resto de la UI */ }
-        finally { _cargandoSalud = false; }
     }
 
     private async Task CargarEstadoAsync()
@@ -1284,7 +1281,7 @@
                 _editIntervalSeconds  = _configAgente.IntervalSeconds > 0 ? _configAgente.IntervalSeconds : 30;
                 _editFechaInicioVentas = _configAgente.FechaInicioSyncVentas;
                 _modoFechaVentas = _configAgente.FechaInicioSyncVentas is null ? 0
-                    : _configAgente.FechaInicioSyncVentas.Value.Date == DateTime.Today ? 1 : 2;
+                    : _configAgente.FechaInicioSyncVentas.Value.Date == NexoWeb.Common.ColombiaClock.Today ? 1 : 2;
 
                 // Cargar bodegas y bodega actual del CC
                 try
@@ -1638,23 +1635,35 @@
         }
     }
 
-    private async Task PurgarVentasTestAsync(int agenteSyncId)
+    private async Task ReprocesarDocumentosCompletosAsync(int agenteSyncId)
     {
         var confirmado = await DialogService.ShowMessageBox(
-            "Purgar datos de prueba",
-            "Esto eliminará todos los eventos de Visions en NEXO, reseteará el inventario a 0 y borrará el historial de exportación en el agente. No se borran artículos, usuarios ni configuración. ¿Continuar?",
-            yesText: "Sí, purgar", cancelText: "Cancelar");
+            "Reprocesar tipos de documentos enteros",
+            (MarkupString)"""
+            <p>Esta operación hace un <strong>borrado completo y reimportación desde cero</strong> de todos los documentos de Visions.</p>
+            <p><strong>Se eliminará de NEXO:</strong></p>
+            <ul>
+                <li>Todas las facturas, remisiones, notas de devolución y demás documentos</li>
+                <li>Todo el inventario (stock, kardex, lotes)</li>
+                <li>Catálogo de artículos y mapeos</li>
+                <li>Historial de exportación en Visions (para reimportar todo)</li>
+            </ul>
+            <p><strong>No se borra:</strong> usuarios, configuración del agente, combos ni adicionales.</p>
+            <p style="color:#e53935;font-weight:bold;">El agente reimportará todo desde Visions en el próximo ciclo. Esto puede tardar varios minutos.</p>
+            <p>¿Confirmar reproceso completo?</p>
+            """,
+            yesText: "Sí, reprocesar todo", cancelText: "Cancelar");
         if (confirmado != true) return;
 
         _purgando.Add(agenteSyncId);
         try
         {
             await ApiClient.PostAsync($"api/integracion/agentes/{agenteSyncId}/purgar-ventas-test");
-            Snackbar.Add("Purga iniciada. El agente limpiará el historial de Visions en el próximo ciclo.", Severity.Success);
+            Snackbar.Add("Reproceso iniciado. El agente reimportará todos los documentos desde Visions en el próximo ciclo.", Severity.Success);
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Error al purgar: {ex.Message}", Severity.Error);
+            Snackbar.Add($"Error al iniciar reproceso: {ex.Message}", Severity.Error);
         }
         finally
         {
@@ -1693,7 +1702,7 @@
                 new { tipo });
             _reprocesoActivo[agenteSyncId] = true;
             _tipoReprocesoSolicitado[agenteSyncId] = tipo;
-            _progresoReproceso[agenteSyncId] = new EstadoReprocesoDto(tipo, "EnProceso", null, 0, DateTime.Now, null, null);
+            _progresoReproceso[agenteSyncId] = new EstadoReprocesoDto(tipo, "EnProceso", null, 0, NexoWeb.Common.ColombiaClock.Now, null, null);
             IniciarPollingReproceso(agenteSyncId);
             Snackbar.Add($"Reproceso de {etiqueta.ToLower()} solicitado. Esperando agente...", Severity.Info);
         }

@@ -19,6 +19,9 @@
     </div>
     <div class="prod-header__actions" style="display:flex;align-items:center;gap:8px;">
         <VistaToggle OnCambio="StateHasChanged" />
+        <ExportButton Endpoint="@($"api/produccion/recetas/exportar-excel{_filtroQuery}")"
+                      EndpointPdf="@($"api/produccion/recetas/exportar-pdf{_filtroQuery}")"
+                      NombreArchivo="recetas" />
         @if (_cargando || _recetas.Count > 0 || _filtroProductoId is not null)
         {
             <MudButton Variant="Variant.Filled" Color="Color.Success" Href="/produccion/recetas/crear"
@@ -76,34 +79,83 @@ else if (Preferencias.VistaListado == "tarjetas")
     <div class="prod-grid">
         @foreach (var receta in _recetas)
         {
-            <div class="prod-receta-card">
-                <div class="prod-receta-card__head">
-                    <div class="prod-receta-card__producto">@receta.ProductoTerminado</div>
-                    <span class="prod-receta-estado @(receta.Estado ? "prod-receta-estado--activa" : "prod-receta-estado--reemplazada")">
+            <div class="rec2-card">
+                @* Top: hat + badge *@
+                <div class="rec2-top">
+                    <svg class="rec2-hat" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 2.5c-1.9 0-3.5 1.2-4.1 2.8A4.3 4.3 0 0 0 4 9.5c0 1.7 1 3.1 2.5 3.8V16c0 .6.4 1 1 1h9c.6 0 1-.4 1-1v-2.7A4.3 4.3 0 0 0 20 9.5a4.3 4.3 0 0 0-3.9-4.2A4.4 4.4 0 0 0 12 2.5zM6.5 18.5h11V20c0 .6-.4 1-1 1h-9c-.6 0-1-.4-1-1v-1.5z"/>
+                    </svg>
+                    <div class="rec2-badge @(receta.Estado ? "rec2-badge--activa" : "rec2-badge--off")">
+                        <span class="rec2-dot"></span>
                         @(receta.Estado ? "Activa" : "Reemplazada")
-                    </span>
+                    </div>
                 </div>
-                <div class="prod-receta-card__nombre">@receta.NombreReceta <span class="prod-version">v@receta.Version</span></div>
-                <div class="prod-receta-card__row">
-                    <span>Rendimiento</span>
-                    <strong>@receta.CantidadRendimientoBase.ToString("N2") @receta.UnidadRendimiento</strong>
+
+                @* Título + subtítulo *@
+                <div class="rec2-title">@receta.ProductoTerminado.ToUpperInvariant()</div>
+                <div class="rec2-sub">@receta.NombreReceta <span class="prod-version">v@receta.Version</span></div>
+
+                @* Rendimiento *@
+                <div class="rec2-yield">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M6 3v7a2 2 0 0 0 2 2v9M4 3v6M10 3v6M6 3v7M17 21V3c-2.2 1.3-3.5 4-3.5 7.5 0 1.5.9 2.5 2 2.5h1.5"/>
+                    </svg>
+                    <div>
+                        <small>Rendimiento</small>
+                        <strong>@receta.CantidadRendimientoBase.ToString("N2") @receta.UnidadRendimiento</strong>
+                    </div>
                 </div>
-                <div class="prod-receta-card__actions">
-                    <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => VerDetalleAsync(receta))">
-                        Ver Insumos
-                    </MudButton>
-                    @if (receta.Estado)
-                    {
-                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
-                                   Href="@($"/produccion/recetas/{receta.RecetaID}/nueva-version")">
-                            Nueva Versión
-                        </MudButton>
-                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error"
-                                   OnClick="@(() => DesactivarAsync(receta))">
-                            Desactivar
-                        </MudButton>
-                    }
+
+                @* Costo estimado por unidad de PT *@
+                <div class="rec2-yield" style="margin-top:0.5rem;">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="10"/><path d="M12 6v2m0 8v2M9.5 9a2.5 2.5 0 0 1 5 0c0 2-5 3-5 5a2.5 2.5 0 0 0 5 0"/>
+                    </svg>
+                    <div>
+                        <small>Costo estimado / @receta.UnidadRendimiento</small>
+                        @if (receta.CostoEstimado > 0)
+                        {
+                            <strong style="color:var(--mud-palette-success)">@receta.CostoEstimado.ToString("C0")</strong>
+                        }
+                        else
+                        {
+                            <span class="inv-muted">Sin costos</span>
+                        }
+                    </div>
                 </div>
+
+                @* Tiles insumos / subproductos *@
+                <div class="rec2-grid">
+                    <button class="rec2-tile" @onclick="@(() => VerDetalleAsync(receta))">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 8l-9-5-9 5v8l9 5 9-5V8z"/><path d="M3 8l9 5 9-5M12 13v8"/>
+                        </svg>
+                        <span class="rec2-tile__label">Insumos</span>
+                        <div class="rec2-tile__l"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></div>
+                    </button>
+                    <button class="rec2-tile rec2-tile--red" @onclick="@(() => VerSubproductosAsync(receta))">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M7 19H4.8a1.8 1.8 0 0 1-1.6-2.6L5 13.5M11 19h7.2a1.8 1.8 0 0 0 1.6-2.6l-1-1.8M14 16l-3 3 3 3M8.2 8.5L9.5 5.8a1.8 1.8 0 0 1 3.1 0l1.3 2.2M12.6 5.8l3.9-.6M9.5 5.8L6.7 3.7M4.8 10.8l-2 2.6M21.2 12.3l-2.2-3.4-3.2.9"/>
+                        </svg>
+                        <span class="rec2-tile__label">Subproductos</span>
+                        <div class="rec2-tile__l"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></div>
+                    </button>
+                </div>
+
+                @* Acciones *@
+                @if (receta.Estado)
+                {
+                    <a class="rec2-btn rec2-btn--blue" href="@($"/produccion/recetas/{receta.RecetaID}/nueva-version")">
+                        <svg viewBox="0 0 24 24" fill="currentColor" style="width:15px;height:15px">
+                            <path d="M10 3l1.8 4.7L16.5 9.5l-4.7 1.8L10 16l-1.8-4.7L3.5 9.5l4.7-1.8L10 3zM18 14l.9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9L18 14z"/>
+                        </svg>
+                        Nueva Versión
+                    </a>
+                    <button class="rec2-btn rec2-btn--off" @onclick="@(() => DesactivarAsync(receta))">
+                        <span class="rec2-x"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" style="width:10px;height:10px"><path d="M6 6l12 12M18 6L6 18"/></svg></span>
+                        Desactivar
+                    </button>
+                }
             </div>
         }
     </div>
@@ -118,6 +170,7 @@ else
                     <th>Receta</th>
                     <th>Versión</th>
                     <th class="prod-table__num">Rendimiento</th>
+                    <th class="prod-table__num">Costo est. / und.</th>
                     <th>Estado</th>
                     <th>Acciones</th>
                 </tr>
@@ -133,6 +186,17 @@ else
                             <strong>@r.CantidadRendimientoBase.ToString("N2")</strong>
                             <span class="inv-muted"> @r.UnidadRendimiento</span>
                         </td>
+                        <td class="prod-table__num">
+                            @if (r.CostoEstimado > 0)
+                            {
+                                <strong style="color:var(--mud-palette-success)">@r.CostoEstimado.ToString("C0")</strong>
+                                <span class="inv-muted"> /@r.UnidadRendimiento</span>
+                            }
+                            else
+                            {
+                                <span class="inv-muted">Sin costos</span>
+                            }
+                        </td>
                         <td>
                             <span class="prod-receta-estado @(r.Estado ? "prod-receta-estado--activa" : "prod-receta-estado--reemplazada")">
                                 @(r.Estado ? "Activa" : "Reemplazada")
@@ -143,6 +207,11 @@ else
                                 <MudButton Size="Size.Small" Variant="Variant.Outlined"
                                            OnClick="@(() => VerDetalleAsync(r))">
                                     Ver Insumos
+                                </MudButton>
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Secondary"
+                                           StartIcon="@Icons.Material.Filled.Recycling"
+                                           OnClick="@(() => VerSubproductosAsync(r))">
+                                    Subproductos
                                 </MudButton>
                                 @if (r.Estado)
                                 {
@@ -164,6 +233,16 @@ else
     </div>
 }
 
+@if (!_cargando && TotalPaginas > 1)
+{
+    <div class="prod-paginacion">
+        <MudPagination Count="TotalPaginas" Selected="_paginaActual"
+                       SelectedChanged="IrPaginaAsync"
+                       Color="Color.Primary" ShowFirstButton="true" ShowLastButton="true" />
+        <span class="prod-paginacion__info">@_totalItems receta@(_totalItems == 1 ? "" : "s") en total</span>
+    </div>
+}
+
 @code {
     private List<RecetaResumen>  _recetas   = new();
     private ArticuloItem? _filtroArticulo;
@@ -171,6 +250,17 @@ else
     private bool  _soloActivas = true;
     private bool  _cargando    = true;
     private string? _errorCarga;
+
+    private int _paginaActual = 1;
+    private int _totalItems   = 0;
+    private const int PageSize = 25;
+    private int TotalPaginas => (int)Math.Ceiling(_totalItems / (double)PageSize);
+
+    private string _filtroQuery => "?" + string.Join("&",
+        new[] {
+            $"soloActivas={_soloActivas.ToString().ToLower()}",
+            _filtroProductoId.HasValue ? $"productoTerminadoId={_filtroProductoId}" : null
+        }.Where(x => x != null));
 
     protected override async Task OnInitializedAsync()
     {
@@ -183,15 +273,34 @@ else
         _cargando = true; _errorCarga = null;
         try
         {
-            var q = new List<string> { $"soloActivas={_soloActivas.ToString().ToLower()}" };
+            var q = new List<string>
+            {
+                $"soloActivas={_soloActivas.ToString().ToLower()}",
+                $"page={_paginaActual}",
+                $"pageSize={PageSize}"
+            };
             if (_filtroProductoId.HasValue) q.Add($"productoTerminadoId={_filtroProductoId}");
-            _recetas = await ApiClient.GetAsync<List<RecetaResumen>>("api/produccion/recetas?" + string.Join("&", q)) ?? new();
+            var resp = await ApiClient.GetAsync<RecetasPageResponse>("api/produccion/recetas?" + string.Join("&", q));
+            _recetas     = resp?.Items ?? new();
+            _totalItems  = resp?.Total ?? 0;
         }
         catch (Exception ex) { _errorCarga = ex.Message; }
         finally { _cargando = false; }
     }
 
-    private async Task OnFiltroCambiadoAsync(int? v) { _filtroProductoId = v; await CargarAsync(); }
+    private async Task OnFiltroCambiadoAsync(int? v)
+    {
+        _filtroProductoId = v;
+        _paginaActual = 1;
+        await CargarAsync();
+    }
+
+    private async Task IrPaginaAsync(int pagina)
+    {
+        if (pagina < 1 || pagina > TotalPaginas) return;
+        _paginaActual = pagina;
+        await CargarAsync();
+    }
 
     private async Task DesactivarAsync(RecetaResumen receta)
     {
@@ -214,6 +323,18 @@ else
         var p = new DialogParameters<RecetaDetalleDialog> { { x => x.RecetaID, receta.RecetaID } };
         await DialogService.ShowAsync<RecetaDetalleDialog>(
             $"Insumos de: {receta.NombreReceta} (v{receta.Version})", p);
+    }
+
+    private async Task VerSubproductosAsync(RecetaResumen receta)
+    {
+        var p = new DialogParameters<SubproductosRecetaDialog>
+        {
+            { x => x.RecetaID, receta.RecetaID },
+            { x => x.NombreReceta, $"{receta.NombreReceta} (v{receta.Version})" }
+        };
+        var opts = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true };
+        await DialogService.ShowAsync<SubproductosRecetaDialog>(
+            $"Subproductos/Residuos — {receta.NombreReceta}", p, opts);
     }
 }
 

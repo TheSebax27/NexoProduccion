@@ -85,7 +85,7 @@
         }
         <span class="nexo-page-hero__timestamp">
             <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" Class="mr-1" Style="vertical-align: middle; font-size: 14px;" />
-            Actualizado @DateTime.Now.ToString("dd MMM, HH:mm")
+            Actualizado @NexoWeb.Common.ColombiaClock.Now.ToString("dd MMM, HH:mm")
         </span>
     </div>
 </div>
@@ -127,7 +127,7 @@ else
                     <div class="nexo-kpi__value" style="font-size:1.6rem">
                         @(_sparklines?.Facturas.Sum(x => x.Valor) ?? 0)
                     </div>
-                    <div class="nexo-kpi__label">Facturas (semana)</div>
+                    <div class="nexo-kpi__label">Ventas (semana)</div>
                     <div class="nexo-kpi__sub">Hoy: @(_sparklines?.Facturas.LastOrDefault()?.Valor ?? 0)</div>
                     @if (_sparklines is not null) { <div class="nexo-kpi-spark">@SparklineSvg(_sparklines.Facturas)</div> }
                 </div>
@@ -213,7 +213,7 @@ else
                         <div class="nexo-kpi__icon"><MudIcon Icon="@Icons.Material.Filled.AttachMoney" Size="Size.Small" /></div>
                         <div class="nexo-kpi__value" style="font-size:1.4rem">@_resumenMaquinaria.CostoMantenimientoMes.ToString("C0")</div>
                         <div class="nexo-kpi__label">Costo mant. mes</div>
-                        <div class="nexo-kpi__sub">@DateTime.Now.ToString("MMMM yyyy")</div>
+                        <div class="nexo-kpi__sub">@NexoWeb.Common.ColombiaClock.Now.ToString("MMMM yyyy")</div>
                     </div>
                 </div>
             }
@@ -463,11 +463,9 @@ else
                                 }
                                 else
                                 {
-                                    <MudChart ChartType="ChartType.Line"
-                                              ChartSeries="@_seriesVentasDia"
-                                              XAxisLabels="@_labelsVentasDia"
-                                              ChartOptions="@_opcionesGrafico"
-                                              Width="100%" Height="220px" />
+                                    <div style="position:relative; height:230px;">
+                                        <canvas id="chart-ventas-dia"></canvas>
+                                    </div>
                                 }
                             </MudPaper>
                         </MudItem>
@@ -568,11 +566,9 @@ else
                                 }
                                 else
                                 {
-                                    <MudChart ChartType="ChartType.Bar"
-                                              ChartSeries="@_seriesNexoVsVisions"
-                                              XAxisLabels="@_labelsNexoVsVisions"
-                                              ChartOptions="@_opcionesGrafico"
-                                              Width="100%" Height="220px" />
+                                    <div style="position:relative; height:230px;">
+                                        <canvas id="chart-nexo-semana"></canvas>
+                                    </div>
                                 }
                             </MudPaper>
                         </MudItem>
@@ -599,7 +595,7 @@ else
                     @foreach (var f in _cartera.Take(6))
                     {
                         var pctC = maxSaldo > 0 ? (double)f.SaldoPendiente / maxSaldo * 100 : 0;
-                        var antig = (DateTime.Today - f.Fecha).Days;
+                        var antig = (NexoWeb.Common.ColombiaClock.Today - f.Fecha).Days;
                         var color = antig > 60 ? "#EF4444" : antig > 30 ? "#F59E0B" : "#7C5CFF";
                         <div class="nexo-bi-hbar mb-2">
                             <div class="d-flex justify-space-between mb-1">
@@ -1493,12 +1489,24 @@ else
             }
             else
             {
-                <div class="nexo-kpi-grid mb-4" style="grid-template-columns: repeat(2,1fr)">
+                @* ── Selector de período ── *@
+                <MudPaper Class="pa-3 mb-4 d-flex flex-wrap align-center gap-3" Elevation="0" Style="border:1px solid var(--mud-palette-divider);border-radius:10px">
+                    <MudIcon Icon="@Icons.Material.Outlined.DateRange" Size="Size.Small" Style="opacity:.6" />
+                    <MudDatePicker Label="Desde" Date="_invDesde" DateChanged="@(async d => { _invDesde = d ?? _invDesde; await CargarMovimientosInvAsync(); })"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:145px" />
+                    <MudDatePicker Label="Hasta" Date="_invHasta" DateChanged="@(async d => { _invHasta = d ?? _invHasta; await CargarMovimientosInvAsync(); })"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:145px" />
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Outlined.Refresh"
+                               OnClick="CargarMovimientosInvAsync">Actualizar</MudButton>
+                </MudPaper>
+
+                @* ── KPIs actuales + movimientos del período ── *@
+                <div class="nexo-kpi-grid mb-4" style="grid-template-columns: repeat(4,1fr)">
                     <div class="nexo-kpi nexo-kpi--teal">
                         <div class="nexo-kpi__icon"><MudIcon Icon="@Icons.Material.Filled.Inventory2" Size="Size.Small" /></div>
-                        <div class="nexo-kpi__value">@_resumenInventario.ValorTotalStock.ToString("C0")</div>
+                        <div class="nexo-kpi__value">@(_movInv?.StockValorActual.ToString("C0") ?? _resumenInventario.ValorTotalStock.ToString("C0"))</div>
                         <div class="nexo-kpi__label">Valor Total de Stock</div>
-                        <div class="nexo-kpi__sub">Valorización al costo</div>
+                        <div class="nexo-kpi__sub">Valorización al costo · estado actual</div>
                     </div>
                     <div class="nexo-kpi nexo-kpi--@(_resumenInventario.ArticulosConAlerta > 0 ? "red" : "green")">
                         <div class="nexo-kpi__icon"><MudIcon Icon="@Icons.Material.Filled.Warning" Size="Size.Small" /></div>
@@ -1506,7 +1514,66 @@ else
                         <div class="nexo-kpi__label">Artículos con Alerta</div>
                         <div class="nexo-kpi__sub">@(_resumenInventario.ArticulosConAlerta == 0 ? "Sin artículos por debajo del mínimo" : "Requieren pedido urgente")</div>
                     </div>
+                    <div class="nexo-kpi nexo-kpi--blue">
+                        <div class="nexo-kpi__icon"><MudIcon Icon="@Icons.Material.Outlined.ArrowDownward" Size="Size.Small" /></div>
+                        <div class="nexo-kpi__value" style="font-size:1.25rem">@(_movInv?.TotalEntradas.ToString("N0") ?? "—")</div>
+                        <div class="nexo-kpi__label">Entradas período</div>
+                        <div class="nexo-kpi__sub">Unidades ingresadas al stock</div>
+                    </div>
+                    <div class="nexo-kpi nexo-kpi--red" style="--kpi-red:var(--mud-palette-warning)">
+                        <div class="nexo-kpi__icon"><MudIcon Icon="@Icons.Material.Outlined.ArrowUpward" Size="Size.Small" /></div>
+                        <div class="nexo-kpi__value" style="font-size:1.25rem">@(_movInv?.TotalSalidas.ToString("N0") ?? "—")</div>
+                        <div class="nexo-kpi__label">Salidas período</div>
+                        <div class="nexo-kpi__sub">Unidades descontadas del stock</div>
+                    </div>
                 </div>
+
+                @* ── Stock negativo (indicador del bug) ── *@
+                @if (_movInv?.ArticulosStockNegativo.Count > 0)
+                {
+                    <MudAlert Severity="Severity.Error" Class="mb-4" Icon="@Icons.Material.Filled.BugReport">
+                        <strong>@_movInv.ArticulosStockNegativo.Count artículo(s) con stock negativo</strong> — posible impacto del bug de cotizaciones.
+                        Ejecutar <code>patch_reproceso_cotizaciones.sql</code> para corregir.
+                    </MudAlert>
+                    <MudPaper Class="pa-3 mb-4" Elevation="0" Style="border:1px solid var(--mud-palette-error);border-radius:8px">
+                        <MudTable Items="_movInv.ArticulosStockNegativo" Dense="true" Hover="true" Elevation="0">
+                            <HeaderContent>
+                                <MudTh>SKU</MudTh><MudTh>Artículo</MudTh><MudTh>Bodega</MudTh>
+                                <MudTh Style="text-align:right">Stock actual</MudTh>
+                                <MudTh Style="text-align:right">Valor</MudTh>
+                            </HeaderContent>
+                            <RowTemplate>
+                                <MudTd Style="font-size:0.78rem;color:#9B9BB4;font-weight:600">@context.SKU</MudTd>
+                                <MudTd Style="font-size:0.85rem">@context.Articulo</MudTd>
+                                <MudTd Style="font-size:0.78rem">@context.Bodega</MudTd>
+                                <MudTd Style="text-align:right;color:#EF4444;font-weight:700">@context.CantidadActual.ToString("N2")</MudTd>
+                                <MudTd Style="text-align:right;color:#EF4444">@context.ValorTotal.ToString("C0")</MudTd>
+                            </RowTemplate>
+                        </MudTable>
+                    </MudPaper>
+                }
+
+                @* ── Top artículos por valor ── *@
+                @if (_movInv?.TopArticulos.Count > 0)
+                {
+                    <div class="nexo-section mb-2"><div class="nexo-section__dot" style="background:#14B8A6"></div><span class="nexo-section__label">Top 10 artículos por valor de stock</span><div class="nexo-section__line"></div></div>
+                    <MudPaper Class="pa-3 mb-4" Elevation="0" Style="border:1px solid var(--mud-palette-divider);border-radius:8px">
+                        <MudTable Items="_movInv.TopArticulos" Dense="true" Hover="true" Elevation="0">
+                            <HeaderContent>
+                                <MudTh>SKU</MudTh><MudTh>Artículo</MudTh><MudTh>Bodega</MudTh>
+                                <MudTh Style="text-align:right">Cantidad</MudTh>
+                                <MudTh Style="text-align:right">Valor</MudTh>
+                            </HeaderContent>
+                            <RowTemplate>
+                                <MudTd Style="font-size:0.78rem;color:#9B9BB4;font-weight:600">@context.SKU</MudTd>
+                                <MudTd Style="font-size:0.85rem">@context.Articulo</MudTd>
+                                <MudTd Style="font-size:0.78rem">@context.Bodega</MudTd>
+                                <MudTd Style="text-align:right">@context.CantidadActual.ToString("N2")</MudTd>
+                                <MudTd Style="text-align:right;font-weight:600">@context.ValorTotal.ToString("C0")</MudTd>
+                            </RowTemplate>
+                        </MudTable>
+                    </MudPaper>
+                }
 
                 @if (_alertasStock.Count > 0)
                 {
@@ -1728,6 +1795,143 @@ else
             }
         </MudTabPanel>
 
+        @* ══════════════════════════════════════════════ TAB SEDES ══ *@
+        <MudTabPanel Text="Sedes" Icon="@Icons.Material.Outlined.LocationCity">
+            @if (_tabSedesCargando)
+            {
+                <div class="d-flex justify-center py-12"><MudProgressCircular Indeterminate="true" /></div>
+            }
+            else
+            {
+                @* ── Controles de fecha ──────────────────────────────── *@
+                <MudPaper Class="pa-4 mb-4" Elevation="0" Style="border:1px solid var(--mud-palette-lines-default);border-radius:12px">
+                    <div class="d-flex align-center flex-wrap" style="gap:12px">
+                        <MudIcon Icon="@Icons.Material.Outlined.DateRange" Size="Size.Small" Style="color:var(--mud-palette-primary)" />
+                        <MudDatePicker @bind-Date="_sedesDesde" @bind-Date:after="OnRangoSedesCambiadoAsync" Label="Desde" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:160px" />
+                        <MudDatePicker @bind-Date="_sedesHasta" @bind-Date:after="OnRangoSedesCambiadoAsync" Label="Hasta" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:160px" />
+                        <div class="flex-grow-1"></div>
+                        <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Outlined.OpenInNew"
+                                   Href="/reportes/comparativo-sedes" Size="Size.Small"
+                                   Style="color:var(--mud-palette-text-secondary)">
+                            Ver detalle completo
+                        </MudButton>
+                    </div>
+                </MudPaper>
+
+                @* ── FILA 1: Ventas Netas por Sede ──────────────────────── *@
+                <MudGrid Spacing="3" Class="mb-4">
+                    <MudItem xs="12" md="7">
+                        <MudPaper Class="pa-5 nexo-chart-card">
+                            <div class="nexo-chart-header nexo-chart-card__header">
+                                <MudIcon Icon="@Icons.Material.Outlined.BarChart" Size="Size.Small" Class="nexo-chart-header__icon" />
+                                <div class="flex-grow-1">
+                                    <div class="nexo-chart-header__title">Ventas Netas por Sede</div>
+                                    <div class="nexo-chart-header__sub">Período seleccionado</div>
+                                </div>
+                            </div>
+                            <div class="nexo-chart-card__body">
+                                @if (_comparativoSedes.Count == 0 || _comparativoSedes.All(s => s.TotalVentasNeto == 0))
+                                {
+                                    <div class="nexo-empty-state"><MudIcon Icon="@Icons.Material.Outlined.Inbox" Class="nexo-empty-state__icon" /><p class="nexo-empty-state__text">Sin ventas en este período.</p></div>
+                                }
+                                else
+                                {
+                                    <MudChart ChartType="ChartType.Bar"
+                                              ChartSeries="@_seriesVentasSedes"
+                                              XAxisLabels="@_labelsVentasSedes"
+                                              ChartOptions="@_opcionesGrafico"
+                                              Width="100%" Height="260px" />
+                                }
+                            </div>
+                        </MudPaper>
+                    </MudItem>
+
+                    <MudItem xs="12" md="5">
+                        <MudPaper Class="pa-5 nexo-chart-card" Style="height:100%">
+                            <div class="nexo-chart-header nexo-chart-card__header mb-3">
+                                <MudIcon Icon="@Icons.Material.Outlined.TableChart" Size="Size.Small" Class="nexo-chart-header__icon" />
+                                <div class="nexo-chart-header__title">Resumen por Sede</div>
+                            </div>
+                            <MudTable Items="_comparativoSedes" Dense="true" Hover="true" Elevation="0"
+                                      SortLabel="Sort By" AllowUnsorted="false">
+                                <HeaderContent>
+                                    <MudTh><MudTableSortLabel SortBy="new Func<ComparativoSedeResumenItem,object>(x=>x.CentroCosto)">Sede</MudTableSortLabel></MudTh>
+                                    <MudTh Style="text-align:right"><MudTableSortLabel SortBy="new Func<ComparativoSedeResumenItem,object>(x=>x.TotalVentasNeto)">Ventas</MudTableSortLabel></MudTh>
+                                    <MudTh Style="text-align:right">Facturas</MudTh>
+                                    <MudTh Style="text-align:right"><MudTableSortLabel SortBy="new Func<ComparativoSedeResumenItem,object>(x=>x.StockValorActual)">Stock</MudTableSortLabel></MudTh>
+                                </HeaderContent>
+                                <RowTemplate>
+                                    <MudTd Style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">@context.CentroCosto</MudTd>
+                                    <MudTd Style="text-align:right;font-weight:600;color:var(--mud-palette-primary)">$@context.TotalVentasNeto.ToString("N0")</MudTd>
+                                    <MudTd Style="text-align:right">@context.CantidadFacturas</MudTd>
+                                    <MudTd Style="text-align:right;color:var(--mud-palette-text-secondary)">$@context.StockValorActual.ToString("N0")</MudTd>
+                                </RowTemplate>
+                            </MudTable>
+                        </MudPaper>
+                    </MudItem>
+                </MudGrid>
+
+                @* ── FILA 2: Comparativo de Artículo por Sede ─────────────── *@
+                <MudPaper Class="pa-5 nexo-chart-card mb-4" Elevation="0">
+                    <div class="nexo-chart-header nexo-chart-card__header mb-3">
+                        <MudIcon Icon="@Icons.Material.Outlined.CompareArrows" Size="Size.Small" Class="nexo-chart-header__icon" />
+                        <div class="flex-grow-1">
+                            <div class="nexo-chart-header__title">Artículo por Sede</div>
+                            <div class="nexo-chart-header__sub">Selecciona un artículo para comparar sus ventas entre sedes</div>
+                        </div>
+                    </div>
+
+                    <div class="mb-4" style="max-width:400px">
+                        <ArticuloAutocomplete Value="_articuloComparativo"
+                                              ValueChanged="OnArticuloComparativoChangedAsync"
+                                              Label="Buscar artículo" />
+                    </div>
+
+                    @if (_cargandoArticuloPorSede)
+                    {
+                        <div class="d-flex justify-center py-6"><MudProgressCircular Indeterminate="true" Size="Size.Small" /></div>
+                    }
+                    else if (_articuloComparativo is null)
+                    {
+                        <MudPaper Class="pa-8 d-flex flex-column align-center justify-center" Style="min-height:160px;border:1px dashed var(--mud-palette-lines-default);border-radius:12px;opacity:.7" Elevation="0">
+                            <MudIcon Icon="@Icons.Material.Outlined.Search" Style="font-size:2.5rem;color:var(--mud-palette-primary);margin-bottom:10px" />
+                            <MudText Typo="Typo.body2" Style="color:var(--mud-palette-text-secondary)">Busca un artículo para ver sus ventas comparadas por sede.</MudText>
+                        </MudPaper>
+                    }
+                    else if (_ventasArticuloPorSede.Count == 0)
+                    {
+                        <div class="nexo-empty-state"><MudIcon Icon="@Icons.Material.Outlined.Inbox" Class="nexo-empty-state__icon" /><p class="nexo-empty-state__text">Sin ventas de <strong>@_articuloComparativo.Nombre</strong> en este período.</p></div>
+                    }
+                    else
+                    {
+                        <MudGrid Spacing="3">
+                            <MudItem xs="12" md="8">
+                                <MudChart ChartType="ChartType.Bar"
+                                          ChartSeries="@_seriesArticuloPorSede"
+                                          XAxisLabels="@_labelsArticuloPorSede"
+                                          ChartOptions="@_opcionesGrafico"
+                                          Width="100%" Height="240px" />
+                            </MudItem>
+                            <MudItem xs="12" md="4">
+                                <MudTable Items="_ventasArticuloPorSede" Dense="true" Hover="true" Elevation="0">
+                                    <HeaderContent>
+                                        <MudTh>Sede</MudTh>
+                                        <MudTh Style="text-align:right">Cant.</MudTh>
+                                        <MudTh Style="text-align:right">Total</MudTh>
+                                    </HeaderContent>
+                                    <RowTemplate>
+                                        <MudTd Style="max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">@context.CentroCosto</MudTd>
+                                        <MudTd Style="text-align:right">@context.CantidadVendida.ToString("N1")</MudTd>
+                                        <MudTd Style="text-align:right;font-weight:600">$@context.TotalVentasNeto.ToString("N0")</MudTd>
+                                    </RowTemplate>
+                                </MudTable>
+                            </MudItem>
+                        </MudGrid>
+                    }
+                </MudPaper>
+            }
+        </MudTabPanel>
+
         @* ══════════════════════════════════════════════ TAB REPORTES ══ *@
         <MudTabPanel Text="Reportes" Icon="@Icons.Material.Outlined.Assessment">
 
@@ -1915,19 +2119,19 @@ else
     private List<PlanVsRealPunto> _planVsReal = new();
     private List<ChartSeries> _seriesPlanVsReal = new();
     private string[] _labelsPlanVsReal = Array.Empty<string>();
-    private DateTime? _planDesde = DateTime.Today.AddDays(-14);
-    private DateTime? _planHasta = DateTime.Today;
+    private DateTime? _planDesde = NexoWeb.Common.ColombiaClock.Today.AddDays(-14);
+    private DateTime? _planHasta = NexoWeb.Common.ColombiaClock.Today;
     private List<(DateTime Fecha, double Porcentaje, bool SinPlan)> _variacionProduccion = new();
-    private DateTime? _varDesde = DateTime.Today.AddDays(-30);
-    private DateTime? _varHasta = DateTime.Today;
+    private DateTime? _varDesde = NexoWeb.Common.ColombiaClock.Today.AddDays(-30);
+    private DateTime? _varHasta = NexoWeb.Common.ColombiaClock.Today;
     private List<DistribucionCentroCostoItem> _distribucion = new();
     private double[] _dataDistribucion = Array.Empty<double>();
     private string[] _labelsDistribucion = Array.Empty<string>();
     private List<PerdidaPorMotivoItem> _perdidas = new();
     private double[] _dataPerdidas = Array.Empty<double>();
     private string[] _labelsPerdidas = Array.Empty<string>();
-    private DateTime? _perdDesde = DateTime.Today.AddDays(-30);
-    private DateTime? _perdHasta = DateTime.Today;
+    private DateTime? _perdDesde = NexoWeb.Common.ColombiaClock.Today.AddDays(-30);
+    private DateTime? _perdHasta = NexoWeb.Common.ColombiaClock.Today;
     private List<ArticuloItem> _productosTerminados = new();
     private int _totalArticulosActivos;
     private int _articuloSeleccionadoId;
@@ -1962,6 +2166,7 @@ else
 
     // ── Charts canales (Visions) ─────────────────────────────────────────
     private bool _cargandoChartsVisions;
+    private bool _chartsVisionesPendientes;
     private List<ChartSeries> _seriesVentasDia     = new();
     private string[]          _labelsVentasDia      = Array.Empty<string>();
     private List<ChartSeries> _seriesNexoVsVisions  = new();
@@ -1984,8 +2189,8 @@ else
     private List<TopClienteItem> _topClientes = new();
     private List<TopArticuloItem> _topArticulos = new();
     private DevolucionesAnalytics? _analyticsDevolucion;
-    private DateTime? _factDesde = DateTime.Today.AddMonths(-1);
-    private DateTime? _factHasta = DateTime.Today;
+    private DateTime? _factDesde = NexoWeb.Common.ColombiaClock.Today.AddMonths(-1);
+    private DateTime? _factHasta = NexoWeb.Common.ColombiaClock.Today;
     private int _mesesFact = 12;
     private List<HorarioPicoItem> _horariosPico = new();
     private List<ParComplementarioItem> _paresComplementarios = new();
@@ -1997,14 +2202,31 @@ else
     private bool _tabInvCargado;
     private List<AlertaStockItem> _alertasStock = new();
     private List<LoteProximoVencerItem> _lotesVencer = new();
+    private DateTime _invDesde = DateTime.Today.AddDays(-30);
+    private DateTime _invHasta = DateTime.Today;
+    private MovimientosInventarioPeriodo? _movInv;
+
+    // ── Tab Sedes (lazy) ────────────────────────────────────────────
+    private bool _tabSedesCargando;
+    private bool _tabSedesCargado;
+    private List<ComparativoSedeResumenItem> _comparativoSedes = new();
+    private List<ChartSeries> _seriesVentasSedes = new();
+    private string[] _labelsVentasSedes = Array.Empty<string>();
+    private DateTime? _sedesDesde = new DateTime(NexoWeb.Common.ColombiaClock.Today.Year, NexoWeb.Common.ColombiaClock.Today.Month, 1);
+    private DateTime? _sedesHasta = NexoWeb.Common.ColombiaClock.Today;
+    private ArticuloItem? _articuloComparativo;
+    private bool _cargandoArticuloPorSede;
+    private List<VentasArticuloPorSedeItem> _ventasArticuloPorSede = new();
+    private List<ChartSeries> _seriesArticuloPorSede = new();
+    private string[] _labelsArticuloPorSede = Array.Empty<string>();
 
     // ── Tab Financiero (lazy) ────────────────────────────────────────
     private bool _tabFinCargando;
     private bool _tabFinCargado;
     private List<MargenArticuloItem> _margenArticulos = new();
     private List<ResumenGastoCategoria> _gastosCategoria = new();
-    private DateTime? _finDesde = DateTime.Today.AddMonths(-3);
-    private DateTime? _finHasta = DateTime.Today;
+    private DateTime? _finDesde = NexoWeb.Common.ColombiaClock.Today.AddMonths(-3);
+    private DateTime? _finHasta = NexoWeb.Common.ColombiaClock.Today;
 
     // Propiedades computadas para KPIs financieros (evitan @{} inline en Razor)
     private decimal FinTotalVentas     => _margenArticulos.Sum(m => m.TotalFacturado);
@@ -2140,7 +2362,7 @@ else
     private async Task CargarResumenGeneralAsync()
     {
         // Todas las llamadas en paralelo — sin esperas secuenciales
-        var tCrm         = ApiClient.GetAsync<ResumenCrmItem>($"api/dashboard/resumen-crm?desde={DateTime.Today.AddDays(-30):yyyy-MM-dd}&hasta={DateTime.Today:yyyy-MM-dd}");
+        var tCrm         = ApiClient.GetAsync<ResumenCrmItem>($"api/dashboard/resumen-crm?desde={NexoWeb.Common.ColombiaClock.Today.AddDays(-30):yyyy-MM-dd}&hasta={NexoWeb.Common.ColombiaClock.Today:yyyy-MM-dd}");
         var tFrios        = ApiClient.GetAsync<List<ClienteFrioItem>>("api/crm/clientes-frios?diasSinContacto=30");
         var tVentasDept   = ApiClient.GetAsync<List<VentasPorDepartamentoItem>>("api/dashboard/ventas-por-departamento");
         var tEmpleados    = ApiClient.GetAsync<List<EmpleadosPorCentroCostoItem>>("api/dashboard/empleados-por-centro-costo");
@@ -2257,6 +2479,80 @@ else
         }
     }
 
+    private async Task CargarTabSedesAsync()
+    {
+        _tabSedesCargando = true;
+        StateHasChanged();
+        try
+        {
+            var desde = _sedesDesde ?? new DateTime(NexoWeb.Common.ColombiaClock.Today.Year, NexoWeb.Common.ColombiaClock.Today.Month, 1);
+            var hasta = _sedesHasta ?? NexoWeb.Common.ColombiaClock.Today;
+            _comparativoSedes = await ApiClient.GetAsync<List<ComparativoSedeResumenItem>>(
+                $"api/dashboard/comparativo-sedes?desde={desde:yyyy-MM-dd}&hasta={hasta:yyyy-MM-dd}") ?? new();
+            ActualizarGraficoVentasSedes();
+            _tabSedesCargado = true;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar tab Sedes: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _tabSedesCargando = false;
+        }
+    }
+
+    private void ActualizarGraficoVentasSedes()
+    {
+        _labelsVentasSedes = _comparativoSedes.Select(s => s.CentroCosto.Length > 10 ? s.CentroCosto[..10] + "…" : s.CentroCosto).ToArray();
+        _seriesVentasSedes = new List<ChartSeries>
+        {
+            new ChartSeries { Name = "Ventas Netas", Data = _comparativoSedes.Select(s => (double)s.TotalVentasNeto).ToArray() }
+        };
+    }
+
+    private async Task OnRangoSedesCambiadoAsync()
+    {
+        _tabSedesCargado = false;
+        _articuloComparativo = null;
+        _ventasArticuloPorSede = new();
+        await CargarTabSedesAsync();
+    }
+
+    private async Task OnArticuloComparativoChangedAsync(ArticuloItem? articulo)
+    {
+        _articuloComparativo = articulo;
+        if (articulo is null)
+        {
+            _ventasArticuloPorSede = new();
+            _seriesArticuloPorSede = new();
+            _labelsArticuloPorSede = Array.Empty<string>();
+            return;
+        }
+        _cargandoArticuloPorSede = true;
+        StateHasChanged();
+        try
+        {
+            var desde = _sedesDesde ?? new DateTime(NexoWeb.Common.ColombiaClock.Today.Year, NexoWeb.Common.ColombiaClock.Today.Month, 1);
+            var hasta = _sedesHasta ?? NexoWeb.Common.ColombiaClock.Today;
+            _ventasArticuloPorSede = await ApiClient.GetAsync<List<VentasArticuloPorSedeItem>>(
+                $"api/dashboard/ventas-articulo-por-sede?articuloId={articulo.ArticuloID}&desde={desde:yyyy-MM-dd}&hasta={hasta:yyyy-MM-dd}") ?? new();
+            _labelsArticuloPorSede = _ventasArticuloPorSede.Select(s => s.CentroCosto.Length > 10 ? s.CentroCosto[..10] + "…" : s.CentroCosto).ToArray();
+            _seriesArticuloPorSede = new List<ChartSeries>
+            {
+                new ChartSeries { Name = articulo.Nombre.Length > 20 ? articulo.Nombre[..20] + "…" : articulo.Nombre, Data = _ventasArticuloPorSede.Select(s => (double)s.TotalVentasNeto).ToArray() }
+            };
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar artículo por sede: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargandoArticuloPorSede = false;
+        }
+    }
+
     private async Task OnTabChangedAsync(int index)
     {
         if (index == 1 && !_tabFactCargado)
@@ -2265,7 +2561,9 @@ else
             await CargarTabInventarioAsync();
         else if (index == 5 && !_tabFinCargado)
             await CargarTabFinancieroAsync();
-        else if (index == 6 && _rptLista.Count == 0)
+        else if (index == 6 && !_tabSedesCargado)
+            await CargarTabSedesAsync();
+        else if (index == 7 && _rptLista.Count == 0)
             await CargarListaReportesAsync();
     }
 
@@ -2447,6 +2745,13 @@ else
         _seriesTendencia = new List<ChartSeries> { new() { Name = "Costo Unitario", Data = _tendencia.Select(t => (double)t.CostoUnitarioReal).ToArray() } };
     }
 
+    private async Task CargarMovimientosInvAsync()
+    {
+        _movInv = await ApiClient.GetAsync<MovimientosInventarioPeriodo>(
+            $"api/dashboard/movimientos-inventario?desde={_invDesde:yyyy-MM-dd}&hasta={_invHasta:yyyy-MM-dd}");
+        StateHasChanged();
+    }
+
     private async Task CargarTabInventarioAsync()
     {
         _tabInvCargando = true;
@@ -2457,7 +2762,8 @@ else
             var t2 = ConfiguracionEmpresa.ManejarVencimientos
                 ? ApiClient.GetAsync<List<LoteProximoVencerItem>>($"api/inventario/lotes-por-vencer?diasAlerta={ConfiguracionEmpresa.DiasAlertaVencimiento}")
                 : Task.FromResult<List<LoteProximoVencerItem>?>(new());
-            await Task.WhenAll(t1, t2);
+            var t3 = CargarMovimientosInvAsync();
+            await Task.WhenAll(t1, t2, t3);
             _alertasStock = await t1 ?? new();
             _lotesVencer  = await t2 ?? new();
             _tabInvCargado = true;
@@ -2498,8 +2804,8 @@ else
         StateHasChanged();
         try
         {
-            var desde = DateTime.Today.AddDays(-30);
-            var hasta = DateTime.Today;
+            var desde = NexoWeb.Common.ColombiaClock.Today.AddDays(-30);
+            var hasta = NexoWeb.Common.ColombiaClock.Today;
             var reqPeriodo = new { Tipo = "ventas_por_periodo", Desde = desde, Hasta = hasta, Limite = 100 };
             var reqTop     = new { Tipo = "top_articulos",      Desde = desde, Hasta = hasta, Limite = 20 };
             var t1 = ApiClient.PostAsync<object, List<Dictionary<string, object?>>>("api/reportes/ejecutar", reqPeriodo);
@@ -2560,10 +2866,35 @@ else
             };
         }
         catch { }
-        finally { _cargandoChartsVisions = false; }
+        finally
+        {
+            _cargandoChartsVisions = false;
+            _chartsVisionesPendientes = true;
+        }
     }
 
-    private bool _exportando;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_chartsVisionesPendientes)
+        {
+            _chartsVisionesPendientes = false;
+            await DibujarChartsVisionsAsync();
+        }
+    }
+
+    private async Task DibujarChartsVisionsAsync()
+    {
+        if (_seriesVentasDia.Count > 0 && _seriesVentasDia.Any(s => s.Data.Length > 0))
+        {
+            var series = _seriesVentasDia.Select(s => new { name = s.Name, data = s.Data }).ToArray();
+            await JS.InvokeVoidAsync("nexoCharts.render", "chart-ventas-dia", "line", _labelsVentasDia, series, 8);
+        }
+        if (_seriesNexoVsVisions.Count > 0 && _seriesNexoVsVisions.Any(s => s.Data.Length > 0))
+        {
+            var series = _seriesNexoVsVisions.Select(s => new { name = s.Name, data = s.Data }).ToArray();
+            await JS.InvokeVoidAsync("nexoCharts.render", "chart-nexo-semana", "bar", _labelsNexoVsVisions, series, 6);
+        }
+    }
 
     private async Task ExportarExcelAsync() =>
         await ExportarAsync("api/dashboard/exportar/excel", "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -2573,19 +2904,18 @@ else
 
     private async Task ExportarAsync(string ruta, string extension, string tipoContenido)
     {
-        _exportando = true;
         try
         {
             var bytes = await ApiClient.GetBytesAsync(ruta);
             using var stream = new MemoryStream(bytes);
             using var streamRef = new DotNetStreamReference(stream);
-            await JS.InvokeVoidAsync("nexoDescargarArchivo", $"NEXO-Reporte-{DateTime.Now:yyyyMMdd-HHmm}.{extension}", tipoContenido, streamRef);
+            await JS.InvokeVoidAsync("nexoDescargarArchivo", $"NEXO-Reporte-{NexoWeb.Common.ColombiaClock.Now:yyyyMMdd-HHmm}.{extension}", tipoContenido, streamRef);
         }
         catch (Exception ex)
         {
             Snackbar.Add($"No se pudo generar el reporte: {ex.Message}", Severity.Error);
         }
-        finally { _exportando = false; }
+        finally { }
     }
 
     // ── Reportes (pestaña BI) ─────────────────────────────────────────────
@@ -2593,8 +2923,8 @@ else
     private List<RptInfo>                       _rptLista     = new();
     private string?                             _rptTipo;
     private string?                             _rptFiltro;
-    private DateTime?                           _rptDesde     = DateTime.Today.AddMonths(-3);
-    private DateTime?                           _rptHasta     = DateTime.Today;
+    private DateTime?                           _rptDesde     = NexoWeb.Common.ColombiaClock.Today.AddMonths(-3);
+    private DateTime?                           _rptHasta     = NexoWeb.Common.ColombiaClock.Today;
     private bool                                _rptCargando;
     private bool                                _rptEjecutado;
     private List<Dictionary<string, object?>>   _rptFilas     = new();
@@ -2761,7 +3091,7 @@ else
         {
             var req    = new { Tipo = _rptTipo, Desde = _rptDesde, Hasta = _rptHasta, Limite = 500, Filtro = _rptFiltro };
             var bytes  = await ApiClient.PostBytesAsync<object>("api/reportes/exportar", req);
-            var nombre = $"reporte_{_rptTipo}_{DateTime.Today:yyyy-MM-dd}.xlsx";
+            var nombre = $"reporte_{_rptTipo}_{NexoWeb.Common.ColombiaClock.Today:yyyy-MM-dd}.xlsx";
             await JS.InvokeVoidAsync("nexoDescargarArchivo", nombre,
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 Convert.ToBase64String(bytes));
@@ -2776,7 +3106,7 @@ else
         {
             var req    = new { Tipo = _rptTipo, Desde = _rptDesde, Hasta = _rptHasta, Limite = 500, Filtro = _rptFiltro };
             var bytes  = await ApiClient.PostBytesAsync<object>("api/reportes/exportar-pdf", req);
-            var nombre = $"reporte_{_rptTipo}_{DateTime.Today:yyyy-MM-dd}.pdf";
+            var nombre = $"reporte_{_rptTipo}_{NexoWeb.Common.ColombiaClock.Today:yyyy-MM-dd}.pdf";
             await JS.InvokeVoidAsync("nexoDescargarArchivo", nombre, "application/pdf",
                 Convert.ToBase64String(bytes));
         }

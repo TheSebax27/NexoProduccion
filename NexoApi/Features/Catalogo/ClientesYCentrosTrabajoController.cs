@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Authorization;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using NexoApi.Common.Export;
 using NexoApi.Features.Catalogo.Dtos;
@@ -54,6 +54,13 @@ public class ClientesYCentrosTrabajoController : ControllerBase
     public async Task<ActionResult<IEnumerable<ProveedorItem>>> ListarProveedores()
         => Ok(await _service.ListarProveedoresAsync());
 
+    [HttpGet("proveedores/{id:int}")]
+    public async Task<ActionResult<ProveedorItem>> ObtenerProveedor(int id)
+    {
+        var p = await _service.ObtenerProveedorAsync(id);
+        return p is null ? NotFound() : Ok(p);
+    }
+
     [HttpPost("proveedores")]
     [Authorize]
     public async Task<ActionResult> CrearProveedor(CrearProveedorRequest request)
@@ -96,6 +103,10 @@ public class ClientesYCentrosTrabajoController : ControllerBase
         return Ok(new { ClienteID = id });
     }
 
+    [HttpGet("proveedores/{id:int}/historial")]
+    public async Task<ActionResult> ObtenerHistorialProveedor(int id)
+        => Ok(await _service.ObtenerHistorialProveedorAsync(id));
+
     // ── Exportar proveedores ─────────────────────────────────────────────────
 
     [HttpGet("proveedores/exportar/excel")]
@@ -105,7 +116,7 @@ public class ClientesYCentrosTrabajoController : ControllerBase
         var bytes       = ExportService.GenerarExcelProveedores(proveedores);
         return File(bytes,
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            $"proveedores_{DateTime.Now:yyyyMMdd}.xlsx");
+            $"proveedores_{NexoApi.Common.ColombiaClock.Now:yyyyMMdd}.xlsx");
     }
 
     [HttpGet("proveedores/exportar/pdf")]
@@ -114,6 +125,6 @@ public class ClientesYCentrosTrabajoController : ControllerBase
         var proveedores = await _service.ListarProveedoresAsync();
         var empresa     = await _config.ObtenerEmpresaAsync();
         var bytes       = ExportService.GenerarPdfProveedores(proveedores, empresa.NombreEmpresa);
-        return File(bytes, "application/pdf", $"proveedores_{DateTime.Now:yyyyMMdd}.pdf");
+        return File(bytes, "application/pdf", $"proveedores_{NexoApi.Common.ColombiaClock.Now:yyyyMMdd}.pdf");
     }
 }

@@ -94,7 +94,7 @@ else
     </MudPaper>
 
     <MudPaper Class="pa-0">
-    <MudTabs Class="nexo-bi-tabs" PanelClass="pa-4">
+    <MudTabs Class="nexo-bi-tabs" PanelClass="pa-4" @bind-ActivePanelIndex="_tabActivo">
 
         <!-- ══ INFO ══ -->
         <MudTabPanel Text="Información" Icon="@Icons.Material.Outlined.Person">
@@ -396,7 +396,9 @@ else
 
 @code {
     [Parameter] public int LeadId { get; set; }
+    [SupplyParameterFromQuery(Name = "tab")] public string? TabInicial { get; set; }
 
+    private int _tabActivo;
     private LeadItem? _lead;
     private bool _cargando = true;
     private string? _errorCarga;
@@ -416,7 +418,11 @@ else
     private string _nuevoTitulo = "";
     private DateTime? _nuevaFechaAct;
 
-    protected override async Task OnInitializedAsync() => await CargarTodoAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        _tabActivo = TabInicial == "oportunidades" ? 2 : 0;
+        await CargarTodoAsync();
+    }
 
     private async Task CargarTodoAsync()
     {

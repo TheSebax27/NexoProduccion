@@ -11,8 +11,13 @@ namespace NexoApi.Features.Facturacion;
 public class FacturacionController : ControllerBase
 {
     private readonly IFacturacionService _service;
+    private readonly FacturaPdfService _pdf;
 
-    public FacturacionController(IFacturacionService service) => _service = service;
+    public FacturacionController(IFacturacionService service, FacturaPdfService pdf)
+    {
+        _service = service;
+        _pdf = pdf;
+    }
 
     private int UsuarioActualId =>
         int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -130,4 +135,15 @@ public class FacturacionController : ControllerBase
     public async Task<ActionResult<UltimoPrecioItem?>> UltimoPrecio(
         [FromQuery] int clienteId, [FromQuery] int articuloId)
         => Ok(await _service.ObtenerUltimoPrecioAsync(clienteId, articuloId));
+
+    [HttpGet("facturas/{id:int}/pdf")]
+    public async Task<ActionResult> DescargarPdf(int id)
+    {
+        try
+        {
+            var bytes = await _pdf.GenerarAsync(id);
+            return File(bytes, "application/pdf", $"factura-{id}.pdf");
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { error = ex.Message }); }
+    }
 }

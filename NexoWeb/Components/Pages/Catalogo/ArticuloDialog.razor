@@ -152,7 +152,7 @@
                 @if (_diasVidaUtil is > 0)
                 {
                     <MudText Typo="Typo.caption" Class="mb-3 d-block" Style="color: var(--n-text-3, #9B9BB4);">
-                        Caducaria aproximadamente el @DateTime.Today.AddDays(_diasVidaUtil.Value).ToString("dd/MM/yyyy").
+                        Caducaria aproximadamente el @NexoWeb.Common.ColombiaClock.Today.AddDays(_diasVidaUtil.Value).ToString("dd/MM/yyyy").
                     </MudText>
                 }
                 else { <div class="mb-3"></div> }

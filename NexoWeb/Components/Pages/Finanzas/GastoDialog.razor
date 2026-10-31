@@ -1,4 +1,4 @@
-@inject NexoWeb.Common.ApiClient.INexoApiClient ApiClient
+﻿@inject NexoWeb.Common.ApiClient.INexoApiClient ApiClient
 @using NexoWeb.Common.Dtos
 
 <MudDialog>
@@ -27,8 +27,14 @@
                                  Adornment="Adornment.Start" AdornmentText="$" />
             </MudItem>
             <MudItem xs="12" md="6">
-                <AppSelect TValue="int?" @bind-Value="_centroCostoId" Label="Centro de Costo"
-                           Items="@(new[] { new AppSelectItem<int?>("🏢 Empresa en general", (int?)null) }.Concat(CentrosCosto.Select(cc => new AppSelectItem<int?>(cc.Nombre, (int?)cc.CentroCostoID))))" />
+                <MudSelect T="int?" @bind-Value="_centroCostoId" Label="Centro de Costo"
+                           Variant="Variant.Outlined">
+                    <MudSelectItem T="int?" Value="@((int?)null)">🏢 Empresa en general</MudSelectItem>
+                    @foreach (var cc in CentrosCosto)
+                    {
+                        <MudSelectItem T="int?" Value="@((int?)cc.CentroCostoID)">@cc.Nombre</MudSelectItem>
+                    }
+                </MudSelect>
             </MudItem>
             <MudItem xs="12" md="6">
                 <MudAutocomplete T="string?" @bind-Value="_proveedor"
@@ -65,7 +71,7 @@
 
     private bool EsEdicion => Gasto is not null;
 
-    private DateTime? _fecha = DateTime.Today;
+    private DateTime? _fecha = NexoWeb.Common.ColombiaClock.Today;
     private string   _categoria    = "";
     private string   _descripcion  = "";
     private decimal  _monto;
@@ -92,10 +98,13 @@
         catch { /* mejor esfuerzo */ }
     }
 
+    private bool _inicializado;
+
     protected override void OnParametersSet()
     {
-        if (Gasto is not null)
+        if (Gasto is not null && !_inicializado)
         {
+            _inicializado  = true;
             _fecha         = Gasto.Fecha;
             _categoria     = Gasto.Categoria;
             _descripcion   = Gasto.Descripcion;

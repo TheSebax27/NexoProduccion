@@ -1,4 +1,4 @@
-@page "/inventario/mermas"
+﻿@page "/inventario/mermas"
 @attribute [Authorize]
 @inject INexoApiClient ApiClient
 @using NexoWeb.Common.Dtos
@@ -105,8 +105,8 @@ else if (_resumen is not null)
             <div class="nexo-section__header">
                 <span class="nexo-section__title">Detalle de mermas</span>
             </div>
-            <div class="nexo-section__body" style="padding:0;">
-                <table style="width:100%; border-collapse:collapse; font-size:0.83rem;">
+            <div class="nexo-section__body" style="padding:0; overflow-x:auto; -webkit-overflow-scrolling:touch;">
+                <table style="width:100%; min-width:600px; border-collapse:collapse; font-size:0.83rem;">
                     <thead>
                         <tr style="background:var(--n-bg-2); color:var(--n-text-2); font-size:0.71rem; text-transform:uppercase; letter-spacing:.04em;">
                             <th style="padding:0.5rem 1rem; text-align:left;">Fecha</th>
@@ -176,8 +176,8 @@ else if (_resumen is not null)
     private bool _cargando;
     private string? _error;
     private ResumenMermasResponse? _resumen;
-    private DateTime? _desde = DateTime.Today.AddDays(-30);
-    private DateTime? _hasta = DateTime.Today;
+    private DateTime? _desde = NexoWeb.Common.ColombiaClock.Today.AddDays(-30);
+    private DateTime? _hasta = NexoWeb.Common.ColombiaClock.Today;
     private string? _tipo;
 
     protected override async Task OnInitializedAsync()

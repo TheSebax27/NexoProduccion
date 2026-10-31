@@ -86,7 +86,7 @@ else
         {
             var tareasPct    = p.TotalTareas > 0 ? (double)p.TareasCompletadas / p.TotalTareas * 100 : 0;
                 var sobrepresup  = p.CostoTotal > p.Presupuesto;
-                var diasRestantes = p.FechaFin.HasValue ? (int)(p.FechaFin.Value.Date - DateTime.Today).TotalDays : (int?)null;
+                var diasRestantes = p.FechaFin.HasValue ? (int)(p.FechaFin.Value.Date - NexoWeb.Common.ColombiaClock.Today).TotalDays : (int?)null;
                 var salud        = Salud(p, diasRestantes);
             <div class="nexo-item-card py-card">
                 @* Indicador de salud — borde top *@

@@ -66,9 +66,9 @@
         <MudTh>Empleado</MudTh>
         <MudTh>Fecha</MudTh>
         <MudTh>Entrada</MudTh>
-        <MudTh>Método</MudTh>
-        <MudTh>Salida</MudTh>
-        <MudTh>Método</MudTh>
+        <MudTh>Salida 1</MudTh>
+        <MudTh>Entrada 2</MudTh>
+        <MudTh>Salida 2</MudTh>
         <MudTh>Horas</MudTh>
         <MudTh>Tardanza</MudTh>
     </HeaderContent>
@@ -93,11 +93,7 @@
             }
         </MudTd>
 
-        <MudTd DataLabel="Método entrada">
-            @ChipMetodo(context.MetodoEntrada, context.EntradaRegistradaPor)
-        </MudTd>
-
-        <MudTd DataLabel="Salida">
+        <MudTd DataLabel="Salida 1">
             @if (context.HoraSalida is not null)
             {
                 <MudText>@context.HoraSalida.Value.ToString("HH:mm")</MudText>
@@ -114,8 +110,12 @@
             }
         </MudTd>
 
-        <MudTd DataLabel="Método salida">
-            @ChipMetodo(context.MetodoSalida, context.SalidaRegistradaPor)
+        <MudTd DataLabel="Entrada 2">
+            @(context.HoraEntrada2 is not null ? context.HoraEntrada2.Value.ToString("HH:mm") : "—")
+        </MudTd>
+
+        <MudTd DataLabel="Salida 2">
+            @(context.HoraSalida2 is not null ? context.HoraSalida2.Value.ToString("HH:mm") : "—")
         </MudTd>
 
         <MudTd DataLabel="Horas">
@@ -158,9 +158,20 @@ else
                     <span class="nexo-ec__value">@(r.HoraEntrada?.ToString("HH:mm") ?? "—")</span>
                 </div>
                 <div class="nexo-ec__row">
-                    <span class="nexo-ec__label">Salida</span>
+                    <span class="nexo-ec__label">Salida 1</span>
                     <span class="nexo-ec__value">@(r.HoraSalida?.ToString("HH:mm") ?? "—")</span>
                 </div>
+                @if (r.HoraEntrada2 is not null || r.HoraSalida2 is not null)
+                {
+                    <div class="nexo-ec__row">
+                        <span class="nexo-ec__label">Entrada 2</span>
+                        <span class="nexo-ec__value">@(r.HoraEntrada2?.ToString("HH:mm") ?? "—")</span>
+                    </div>
+                    <div class="nexo-ec__row">
+                        <span class="nexo-ec__label">Salida 2</span>
+                        <span class="nexo-ec__value">@(r.HoraSalida2?.ToString("HH:mm") ?? "—")</span>
+                    </div>
+                }
                 <div class="nexo-ec__row">
                     <span class="nexo-ec__label">Horas</span>
                     <span class="nexo-ec__value">@(r.HorasEfectivas.HasValue ? $"{r.HorasEfectivas:F1}h" : "—")</span>
@@ -190,8 +201,8 @@ else
     bool _cargando;
 
     int? _filtroEmpleadoId;
-    DateTime? _desde = DateTime.Today.AddDays(-6);
-    DateTime? _hasta = DateTime.Today;
+    DateTime? _desde = NexoWeb.Common.ColombiaClock.Today.AddDays(-6);
+    DateTime? _hasta = NexoWeb.Common.ColombiaClock.Today;
 
     protected override async Task OnInitializedAsync()
     {

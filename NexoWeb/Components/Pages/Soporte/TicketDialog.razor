@@ -1,5 +1,6 @@
 @using NexoWeb.Common.Dtos
 @using NexoWeb.Common.ApiClient
+@using Microsoft.AspNetCore.Components.Forms
 @inject INexoApiClient Api
 
 <MudDialog>
@@ -52,6 +53,32 @@
                     <MudTextField @bind-Value="_notas" Label="Notas adicionales" Variant="Variant.Outlined"
                                   Lines="2" />
                 </MudItem>
+                <MudItem xs="12">
+                    <div class="d-flex align-center gap-3 flex-wrap">
+                        <MudFileUpload T="IBrowserFile" FilesChanged="SubirImagenAsync"
+                                       Accept=".jpg,.jpeg,.png,.gif,.webp" MaximumFileCount="1">
+                            <ActivatorContent>
+                                <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small"
+                                           StartIcon="@Icons.Material.Filled.AddPhotoAlternate"
+                                           Disabled="_subiendoImagen">
+                                    @if (_subiendoImagen)
+                                    { <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-1" /> }
+                                    Adjuntar imagen
+                                </MudButton>
+                            </ActivatorContent>
+                        </MudFileUpload>
+                        @if (_imagenesAdjuntas.Count > 0)
+                        {
+                            <div class="d-flex gap-2 flex-wrap">
+                                @foreach (var url in _imagenesAdjuntas)
+                                {
+                                    <img src="/@url" style="height:60px;border-radius:6px;object-fit:cover;border:1px solid var(--mud-palette-lines-default)" />
+                                }
+                            </div>
+                        }
+                    </div>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-1">JPG · PNG · GIF · WebP · máx 10 MB</MudText>
+                </MudItem>
             </MudGrid>
         </MudForm>
     </DialogContent>
@@ -85,6 +112,11 @@
     private List<UsuarioItem> _usuarios = new();
 
     private static readonly string[] _categorias = ["Bug", "Consulta", "Mejora", "Acceso", "Otro"];
+
+    private bool _subiendoImagen;
+    private readonly List<string> _imagenesAdjuntas = new();
+
+    private record ImagenUploadResponse(string Url);
 
     private bool EsModo(string modo) => Modo.Equals(modo, StringComparison.OrdinalIgnoreCase);
 
@@ -122,24 +154,52 @@
 
     private void Cancelar() => Dialog.Cancel();
 
+    private async Task SubirImagenAsync(IBrowserFile archivo)
+    {
+        _subiendoImagen = true;
+        try
+        {
+            const long maxSize = 10 * 1024 * 1024;
+            await using var stream = archivo.OpenReadStream(maxSize);
+            using var content = new MultipartFormDataContent();
+            using var mem = new MemoryStream();
+            await stream.CopyToAsync(mem);
+            mem.Position = 0;
+            using var fc = new StreamContent(mem);
+            fc.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(
+                archivo.ContentType.Length > 0 ? archivo.ContentType : "application/octet-stream");
+            content.Add(fc, "file", archivo.Name);
+            var resp = await Api.PostMultipartAsync<ImagenUploadResponse>("api/soporte/imagenes", content);
+            if (resp is not null)
+                _imagenesAdjuntas.Add(resp.Url);
+        }
+        catch { /* imagen no crítica, ticket sigue igual */ }
+        finally { _subiendoImagen = false; }
+    }
+
     private async Task Guardar()
     {
         await _form.Validate();
         if (!_valido) return;
         _guardando = true;
 
+        // Append image URLs as markdown references into notas
+        var notasConImagenes = _imagenesAdjuntas.Count > 0
+            ? (_notas ?? "") + "\n" + string.Join("\n", _imagenesAdjuntas.Select(u => $"![imagen](/{u})"))
+            : _notas;
+
         if (EsModo("editar") && Ticket is not null)
         {
             var req = new ActualizarTicketRequest(
                 _titulo, _descripcion, _categoria, _prioridad, _estado,
-                _asignado?.UsuarioID, _cliente?.ClienteID, _notas);
+                _asignado?.UsuarioID, _cliente?.ClienteID, notasConImagenes);
             Dialog.Close(DialogResult.Ok(req));
         }
         else
         {
             var req = new CrearTicketRequest(
                 _titulo, _descripcion, _categoria, _prioridad,
-                _asignado?.UsuarioID, _cliente?.ClienteID, _notas);
+                _asignado?.UsuarioID, _cliente?.ClienteID, notasConImagenes);
             Dialog.Close(DialogResult.Ok(req));
         }
 

@@ -17,6 +17,7 @@ public interface IOrdenesProduccionService
     Task LiberarAsync(int ordenProduccionId, int usuarioId);
     Task IniciarAsync(int ordenProduccionId, int usuarioId);
     Task<(decimal CostoUnitarioReal, int LoteProductoTerminadoID)> CerrarAsync(int ordenProduccionId, CerrarOrdenProduccionRequest request, int usuarioId);
+    Task<CostoEstimadoOp> GetCostoEstimadoAsync(int ordenProduccionId, decimal cantidadEstimada);
     Task AjustarConsumoAsync(long consumoId, AjustarConsumoRealRequest request, int usuarioId);
     Task<IEnumerable<TipoProduccionItem>> ListarTiposProduccionAsync();
     Task<IEnumerable<ConsumoOpItem>> ListarConsumosAsync(int ordenProduccionId);
@@ -27,6 +28,10 @@ public interface IOrdenesProduccionService
     Task<string> GenerarSiguienteNumeroLoteAsync(string prefijo);
     Task<IEnumerable<FaltanteMaterialItem>> ListarFaltantesMaterialesAsync();
     Task<IEnumerable<DesviacionConsumoItem>> ListarDesviacionesConsumoAsync(DateTime? desde, DateTime? hasta);
+    Task<IEnumerable<SubproductoRecetaItem>> ListarSubproductosRecetaAsync(int recetaId);
+    Task<int> AgregarSubproductoRecetaAsync(int recetaId, AgregarSubproductoRecetaRequest request);
+    Task EliminarSubproductoRecetaAsync(int subproductoBomId);
+    Task<IEnumerable<SubproductoOpItem>> ListarSubproductosOpAsync(int ordenProduccionId);
 }
 
 public record StockLineaItem(string Articulo, string Unidad, decimal CantidadRequerida, decimal StockDisponible);
@@ -37,11 +42,13 @@ public class OrdenesProduccionService : IOrdenesProduccionService
 
     private readonly IDbConnectionFactory _db;
     private readonly IEmailService _email;
+    private readonly ILogger<OrdenesProduccionService> _logger;
 
-    public OrdenesProduccionService(IDbConnectionFactory db, IEmailService email)
+    public OrdenesProduccionService(IDbConnectionFactory db, IEmailService email, ILogger<OrdenesProduccionService> logger)
     {
         _db = db;
         _email = email;
+        _logger = logger;
     }
 
     public async Task<int> CrearAsync(CrearOrdenProduccionRequest r, int usuarioCreaId)
@@ -236,8 +243,6 @@ public class OrdenesProduccionService : IOrdenesProduccionService
             "Produccion.sp_CerrarOrdenProduccion", parametros, commandType: CommandType.StoredProcedure);
 
         // Entrada del PT en Visions para los artículos mapeados.
-        // Los insumos ya fueron descontados del inventario al registrar cada consumo (sp_IniciarConsumo),
-        // no se generan eventos de consumo aquí — CONSUMO_INSUMO no está en el CHECK de EventosSalientes.
         await connection.ExecuteAsync(@"
             INSERT INTO Integracion.EventosSalientes (TipoEvento, CentroCostoID, ArticuloID, Cantidad, CostoUnitario)
             SELECT 'ENTRADA_PRODUCTO_TERMINADO', ma.CentroCostoID, op.ProductoTerminadoID,
@@ -248,12 +253,36 @@ public class OrdenesProduccionService : IOrdenesProduccionService
             WHERE op.OrdenProduccionID = @OrdenProduccionID",
             new { OrdenProduccionID = ordenProduccionId, Cantidad = r.CantidadProducidaReal, CostoUnitario = resultado.CostoUnitarioReal });
 
+        // Consumo de insumos → decrementar existencias en Visions (cantidad negativa).
+        // Usa CantidadReal si fue ajustada, si no CantidadTeorica.
+        try
+        {
+            await connection.ExecuteAsync(@"
+                INSERT INTO Integracion.EventosSalientes (TipoEvento, CentroCostoID, ArticuloID, Cantidad, CostoUnitario)
+                SELECT 'CONSUMO_INSUMO', ma.CentroCostoID, c.ArticuloID,
+                       -ISNULL(NULLIF(c.CantidadReal, 0), c.CantidadTeorica),
+                       ISNULL(a.CostoPromedio, 0)
+                FROM Produccion.OrdenesProduccionConsumo c
+                JOIN Catalogo.Tarjetas a ON a.ArticuloID = c.ArticuloID
+                JOIN Integracion.MapeoArticulos ma ON ma.ArticuloID = c.ArticuloID AND ma.Estado = 1
+                JOIN Organizacion.CentrosCosto cc ON cc.CentroCostoID = ma.CentroCostoID AND cc.TieneVisions = 1
+                WHERE c.OrdenProduccionID = @OrdenProduccionID
+                  AND ISNULL(NULLIF(c.CantidadReal, 0), c.CantidadTeorica) > 0",
+                new { OrdenProduccionID = ordenProduccionId });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "SYNC_DRIFT: EventosSalientes CONSUMO_INSUMO falló para OP {OrdenID}. Kardex ya descontado.", ordenProduccionId);
+        }
+
         // Notificar al cliente si la orden tiene ClienteID y email
+        var dbFactory = _db;
         _ = Task.Run(async () =>
         {
             try
             {
-                var info = await connection.QueryFirstOrDefaultAsync<(string? Email, string Nombre, string? Descripcion, string Empresa)>(@"
+                using var emailConn = dbFactory.CreateConnection();
+                var info = await emailConn.QueryFirstOrDefaultAsync<(string? Email, string Nombre, string? Descripcion, string Empresa)>(@"
                     SELECT cl.Email, cl.Nombre, op.Descripcion,
                            ISNULL((SELECT TOP 1 NombreEmpresa FROM Organizacion.ConfiguracionEmpresa), 'NEXO ERP') AS Empresa
                     FROM Produccion.OrdenesProduccion op
@@ -272,6 +301,35 @@ public class OrdenesProduccionService : IOrdenesProduccionService
         });
 
         return (resultado.CostoUnitarioReal, resultado.LoteProductoTerminadoID);
+    }
+
+    public async Task<CostoEstimadoOp> GetCostoEstimadoAsync(int ordenProduccionId, decimal cantidadEstimada)
+    {
+        using var conn = _db.CreateConnection();
+
+        var costoMateriales = await conn.ExecuteScalarAsync<decimal>(@"
+            SELECT ISNULL(SUM(c.CantidadReal * ISNULL(a.CostoPromedio, 0)), 0)
+            FROM Produccion.OrdenesProduccionConsumo c
+            JOIN Catalogo.Tarjetas a ON a.ArticuloID = c.ArticuloID
+            WHERE c.OrdenProduccionID = @id", new { id = ordenProduccionId });
+
+        var (costoMOD, numEmpleados) = await conn.QuerySingleAsync<(decimal, int)>(@"
+            SELECT ISNULL(SUM(oe.HorasReales * ISNULL(e.TarifaHora, 0)), 0) AS CostoMOD,
+                   COUNT(*) AS NumEmpleados
+            FROM Produccion.OrdenEmpleado oe
+            JOIN Rrhh.Empleados e ON e.EmpleadoID = oe.EmpleadoID
+            WHERE oe.OrdenProduccionID = @id AND oe.HorasReales > 0", new { id = ordenProduccionId });
+
+        var (costoCIF, numMaquinas) = await conn.QuerySingleAsync<(decimal, int)>(@"
+            SELECT ISNULL(SUM(om.HorasReales * ISNULL(m.CostoHoraOperacion, 0)), 0) AS CostoCIF,
+                   COUNT(*) AS NumMaquinas
+            FROM Produccion.OrdenMaquinaria om
+            JOIN Produccion.Maquinaria m ON m.MaquinariaID = om.MaquinariaID
+            WHERE om.OrdenProduccionID = @id AND om.HorasReales > 0", new { id = ordenProduccionId });
+
+        var total = costoMateriales + costoMOD + costoCIF;
+        var unitario = cantidadEstimada > 0 ? total / cantidadEstimada : 0;
+        return new CostoEstimadoOp(costoMateriales, costoMOD, numEmpleados, costoCIF, numMaquinas, total, unitario);
     }
 
     public async Task AjustarConsumoAsync(long consumoId, AjustarConsumoRealRequest r, int usuarioId)
@@ -347,7 +405,7 @@ public class OrdenesProduccionService : IOrdenesProduccionService
 
     public async Task<string> GenerarSiguienteCodigoOPAsync(string prefijo)
     {
-        var mesActual = DateTime.Today.ToString("yyyyMM");
+        var mesActual = NexoApi.Common.ColombiaClock.Today.ToString("yyyyMM");
         var patron    = $"{prefijo}-{mesActual}-%";
         using var connection = _db.CreateConnection();
         var usados = await connection.ExecuteScalarAsync<int>(
@@ -422,7 +480,7 @@ public class OrdenesProduccionService : IOrdenesProduccionService
             JOIN Produccion.OrdenesProduccionConsumo c     ON c.OrdenProduccionID = op.OrdenProduccionID
             JOIN Catalogo.Tarjetas t                       ON t.ArticuloID      = c.ArticuloID
             LEFT JOIN Catalogo.Presentacion pres           ON pres.Codigo       = t.PresentacionCodigo
-            WHERE e.Nombre = 'Cerrada'
+            WHERE e.Nombre = 'Finalizada'
               AND (@Desde IS NULL OR op.FechaFin >= @Desde)
               AND (@Hasta IS NULL OR op.FechaFin < DATEADD(day, 1, @Hasta))
             ORDER BY op.FechaFin DESC, op.CodigoOP, t.Nombre",
@@ -431,7 +489,7 @@ public class OrdenesProduccionService : IOrdenesProduccionService
 
     public async Task<string> GenerarSiguienteNumeroLoteAsync(string prefijo)
     {
-        var mesActual = DateTime.Today.ToString("yyyyMM");
+        var mesActual = NexoApi.Common.ColombiaClock.Today.ToString("yyyyMM");
         var patron    = $"{prefijo}-{mesActual}-%";
         using var connection = _db.CreateConnection();
         var usados = await connection.ExecuteScalarAsync<int>(
@@ -512,5 +570,64 @@ Total: {opsAfectadas.Count} OP(s)
         });
 
         return affected;
+    }
+
+    public async Task<IEnumerable<SubproductoRecetaItem>> ListarSubproductosRecetaAsync(int recetaId)
+    {
+        using var conn = _db.CreateConnection();
+        return await conn.QueryAsync<SubproductoRecetaItem>(@"
+            SELECT s.SubproductoBOMID, s.RecetaID,
+                   s.SubproductoID, t.Nombre AS Subproducto, t.Referencia,
+                   s.CantidadPorLoteBase,
+                   ISNULL(pres.Presentacion, t.PresentacionCodigo) AS Unidad,
+                   s.BodegaDestinoID, b.Nombre AS BodegaDestino, s.Activo
+            FROM Produccion.RecetaBOM_Subproducto s
+            JOIN Catalogo.Tarjetas t ON t.ArticuloID = s.SubproductoID
+            LEFT JOIN Catalogo.Presentacion pres ON pres.Codigo = t.PresentacionCodigo
+            LEFT JOIN Inventario.Bodegas b ON b.BodegaID = s.BodegaDestinoID
+            WHERE s.RecetaID = @RecetaID
+            ORDER BY s.SubproductoBOMID",
+            new { RecetaID = recetaId });
+    }
+
+    public async Task<int> AgregarSubproductoRecetaAsync(int recetaId, AgregarSubproductoRecetaRequest r)
+    {
+        using var conn = _db.CreateConnection();
+        var existe = await conn.ExecuteScalarAsync<int>(
+            "SELECT COUNT(1) FROM Produccion.RecetaBOM_Subproducto WHERE RecetaID = @RecetaID AND SubproductoID = @SubproductoID",
+            new { RecetaID = recetaId, r.SubproductoID });
+        if (existe > 0)
+            throw new InvalidOperationException("El artículo ya existe como subproducto de esta receta.");
+        return await conn.ExecuteScalarAsync<int>(@"
+            INSERT INTO Produccion.RecetaBOM_Subproducto
+                (RecetaID, SubproductoID, CantidadPorLoteBase, BodegaDestinoID, Activo)
+            VALUES (@RecetaID, @SubproductoID, @CantidadPorLoteBase, @BodegaDestinoID, 1);
+            SELECT SCOPE_IDENTITY();",
+            new { RecetaID = recetaId, r.SubproductoID, r.CantidadPorLoteBase, r.BodegaDestinoID });
+    }
+
+    public async Task EliminarSubproductoRecetaAsync(int subproductoBomId)
+    {
+        using var conn = _db.CreateConnection();
+        await conn.ExecuteAsync(
+            "DELETE FROM Produccion.RecetaBOM_Subproducto WHERE SubproductoBOMID = @ID",
+            new { ID = subproductoBomId });
+    }
+
+    public async Task<IEnumerable<SubproductoOpItem>> ListarSubproductosOpAsync(int ordenProduccionId)
+    {
+        using var conn = _db.CreateConnection();
+        return await conn.QueryAsync<SubproductoOpItem>(@"
+            SELECT s.SubproductoOPID, s.OrdenProduccionID,
+                   s.SubproductoID, t.Nombre AS Subproducto, t.Referencia,
+                   s.CantidadGenerada,
+                   ISNULL(pres.Presentacion, t.PresentacionCodigo) AS Unidad,
+                   s.LoteID, s.KardexID, s.FechaGeneracion
+            FROM Produccion.OrdenProduccionSubproducto s
+            JOIN Catalogo.Tarjetas t ON t.ArticuloID = s.SubproductoID
+            LEFT JOIN Catalogo.Presentacion pres ON pres.Codigo = t.PresentacionCodigo
+            WHERE s.OrdenProduccionID = @OrdenProduccionID
+            ORDER BY s.SubproductoOPID",
+            new { OrdenProduccionID = ordenProduccionId });
     }
 }

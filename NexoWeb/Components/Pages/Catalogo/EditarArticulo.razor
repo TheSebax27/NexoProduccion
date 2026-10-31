@@ -5,6 +5,7 @@
 @inject ISnackbar Snackbar
 @inject IDialogService DialogService
 @inject IJSRuntime JS
+@inject NexoWeb.Common.Auth.ConfiguracionEmpresaState ConfiguracionEmpresa
 @using NexoWeb.Common.Dtos
 
 <PageTitle>Editar Artículo — NEXO</PageTitle>
@@ -630,6 +631,58 @@ else
     </div>
 }
 
+@* ── Precios por sede/centro de costo ───────────────────────────────────── *@
+@if (ConfiguracionEmpresa.PreciosPorSede)
+{
+    <div class="nexo-section mt-4" style="margin-bottom:5rem">
+        <div class="nexo-section-header">
+            <MudIcon Icon="@Icons.Material.Outlined.Sell" Size="Size.Small" />
+            <span>Precios por sede</span>
+        </div>
+        <MudPaper Class="pa-4">
+            @if (_cargandoPrecios)
+            {
+                <MudProgressCircular Indeterminate="true" Size="Size.Small" Class="my-2" />
+            }
+            else
+            {
+                <MudTable Items="_preciosPorCentro" Dense="true" Hover="true" Class="mb-3"
+                          Style="border:1px solid var(--mud-palette-lines-default); border-radius:8px">
+                    <HeaderContent>
+                        <MudTh>Centro de costo</MudTh>
+                        <MudTh>Precio público</MudTh>
+                        <MudTh>Precio bodega</MudTh>
+                        <MudTh>Precio crédito</MudTh>
+                        <MudTh></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd>@context.NombreCentro</MudTd>
+                        <MudTd>@context.PPublico.ToString("N0")</MudTd>
+                        <MudTd>@(context.PBodega?.ToString("N0") ?? "—")</MudTd>
+                        <MudTd>@(context.PCredito?.ToString("N0") ?? "—")</MudTd>
+                        <MudTd>
+                            <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small"
+                                           OnClick="@(() => AbrirFormPrecioCentroAsync(context))" />
+                            <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small"
+                                           Color="Color.Error"
+                                           OnClick="@(() => EliminarPrecioCentroAsync(context))" />
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <MudText Class="pa-3" Style="color:var(--n-text-3)">Sin precios por sede configurados</MudText>
+                    </NoRecordsContent>
+                </MudTable>
+
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Outlined.Add"
+                           OnClick="@(() => AbrirFormPrecioCentroAsync(null))">
+                    Agregar precio por sede
+                </MudButton>
+            }
+        </MudPaper>
+    </div>
+}
+
 @* ── Barra de acciones fija ───────────────────────────────────────────── *@
 <div class="nexo-action-bar">
     <div class="nexo-action-bar__inner">
@@ -765,6 +818,7 @@ else
 
             PopularCampos(_articulo);
             await CargarEstadoAdicionalesAsync();
+            await CargarPreciosPorCentroAsync();
         }
         catch (Exception ex)
         {
@@ -1134,5 +1188,61 @@ else
         var result = await dialogo.Result;
         if (result is not null && !result.Canceled && result.Data is int count)
             _cantidadAdicionales = count;
+    }
+
+    // ── Precios por sede ──────────────────────────────────────────────────
+
+    private List<PrecioPorCentroItem> _preciosPorCentro = [];
+    private bool _cargandoPrecios = false;
+
+    private async Task CargarPreciosPorCentroAsync()
+    {
+        if (!ConfiguracionEmpresa.PreciosPorSede || ArticuloId <= 0) return;
+        _cargandoPrecios = true;
+        try
+        {
+            var lista = await ApiClient.GetAsync<List<PrecioPorCentroItem>>(
+                $"api/catalogo/articulos/{ArticuloId}/precios-por-centro");
+            _preciosPorCentro = lista ?? [];
+        }
+        catch { _preciosPorCentro = []; }
+        finally { _cargandoPrecios = false; }
+    }
+
+    private async Task AbrirFormPrecioCentroAsync(PrecioPorCentroItem? existente)
+    {
+        var centros = await ApiClient.GetAsync<List<CentroCostoItem>>("api/catalogo/centros-costo") ?? [];
+        var params_ = new DialogParameters<PrecioPorCentroDialog>
+        {
+            { x => x.ArticuloID,  ArticuloId },
+            { x => x.Existente,   existente },
+            { x => x.Centros,     centros }
+        };
+        var dialogo = await DialogService.ShowAsync<PrecioPorCentroDialog>(
+            existente is null ? "Agregar precio por sede" : "Editar precio por sede",
+            params_,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true });
+        var result = await dialogo.Result;
+        if (result is not null && !result.Canceled)
+            await CargarPreciosPorCentroAsync();
+    }
+
+    private async Task EliminarPrecioCentroAsync(PrecioPorCentroItem item)
+    {
+        bool confirm = await DialogService.ShowMessageBox(
+            "Eliminar precio",
+            $"¿Eliminar precio de {item.NombreCentro}?",
+            yesText: "Eliminar", cancelText: "Cancelar") == true;
+        if (!confirm) return;
+        try
+        {
+            await ApiClient.DeleteAsync(
+                $"api/catalogo/articulos/{ArticuloId}/precios-por-centro/{item.CentroCostoID}");
+            await CargarPreciosPorCentroAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            Snackbar.Add($"Error al eliminar: {ex.Message}", Severity.Error);
+        }
     }
 }

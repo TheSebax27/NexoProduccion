@@ -20,15 +20,12 @@
             <span class="nexo-topbar__user-name">@AuthState.NombreCompleto</span>
             <span class="nexo-topbar__user-role">@AuthState.Rol</span>
         </div>
-        <MudIcon Icon="@(_panelAbierto ? Icons.Material.Filled.KeyboardArrowUp : Icons.Material.Filled.KeyboardArrowDown)"
+        <MudIcon Icon="@(PanelAbierto ? Icons.Material.Filled.KeyboardArrowUp : Icons.Material.Filled.KeyboardArrowDown)"
                  Class="nexo-topbar__chevron" />
     </div>
 
-    @* Overlay transparente para cerrar al clickar fuera *@
-    @if (_panelAbierto)
+    @if (PanelAbierto)
     {
-        <div class="nexo-perfil-overlay" @onclick="CerrarPanel"></div>
-
         <div class="nexo-perfil-panel" @onclick:stopPropagation="true">
             <div class="nexo-perfil-panel__avatar-row">
                 @if (AuthState.FotoPerfilDataUri is not null)
@@ -66,16 +63,49 @@
                        Disabled="@(_procesando || string.IsNullOrWhiteSpace(_nombres) || string.IsNullOrWhiteSpace(_apellidos))">
                 @(_procesando ? "Guardando..." : "Guardar cambios")
             </MudButton>
+
+            <MudDivider Class="my-3" />
+
+            @* ── Contraseña ───────────────────────────────── *@
+            @if (!_cambiarPwd)
+            {
+                <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Lock"
+                           OnClick="@(() => _cambiarPwd = true)" Class="mt-1">
+                    Cambiar contraseña
+                </MudButton>
+            }
+            else
+            {
+                <MudTextField @bind-Value="_pwdActual" Label="Contraseña actual" InputType="InputType.Password"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-1" />
+                <MudTextField @bind-Value="_pwdNueva" Label="Nueva contraseña" InputType="InputType.Password"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
+                <MudTextField @bind-Value="_pwdConfirmar" Label="Confirmar nueva" InputType="InputType.Password"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
+                <div class="d-flex" style="gap:8px; margin-top:8px">
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => { _cambiarPwd = false; _pwdActual = _pwdNueva = _pwdConfirmar = string.Empty; })">Cancelar</MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                               OnClick="GuardarPwdAsync" Disabled="_procesando">
+                        Guardar contraseña
+                    </MudButton>
+                </div>
+            }
         </div>
     }
 
 </div>
 
 @code {
+    [Parameter] public bool PanelAbierto { get; set; }
+    [Parameter] public EventCallback<bool> PanelAbiertoChanged { get; set; }
+
     private string _nombres = "";
     private string _apellidos = "";
     private bool _procesando;
-    private bool _panelAbierto;
+    private bool _cambiarPwd;
+    private string _pwdActual = "";
+    private string _pwdNueva = "";
+    private string _pwdConfirmar = "";
 
     private string Iniciales
     {
@@ -95,8 +125,33 @@
         _apellidos = AuthState.Apellidos ?? "";
     }
 
-    private void TogglePanel() => _panelAbierto = !_panelAbierto;
-    private void CerrarPanel() => _panelAbierto = false;
+    protected override void OnParametersSet()
+    {
+        if (!PanelAbierto)
+        {
+            _cambiarPwd = false;
+            _pwdActual = _pwdNueva = _pwdConfirmar = string.Empty;
+        }
+    }
+
+    private async Task TogglePanel() => await PanelAbiertoChanged.InvokeAsync(!PanelAbierto);
+
+    private async Task GuardarPwdAsync()
+    {
+        if (_pwdNueva != _pwdConfirmar) { Snackbar.Add("Las contraseñas no coinciden.", Severity.Warning); return; }
+        if (_pwdNueva.Length < 6) { Snackbar.Add("Mínimo 6 caracteres.", Severity.Warning); return; }
+        _procesando = true;
+        try
+        {
+            await ApiClient.PutAsync<CambiarPasswordPerfilRequest, object?>(
+                "api/auth/perfil/password", new CambiarPasswordPerfilRequest(_pwdActual, _pwdNueva));
+            _cambiarPwd = false;
+            _pwdActual = _pwdNueva = _pwdConfirmar = string.Empty;
+            Snackbar.Add("Contraseña actualizada.", Severity.Success);
+        }
+        catch (HttpRequestException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _procesando = false; }
+    }
 
     private async Task GuardarNombreAsync()
     {
@@ -107,7 +162,7 @@
             await ApiClient.PutAsync<ActualizarPerfilRequest, PerfilActualizadoResponse>("api/auth/perfil", request);
             await AuthState.ActualizarNombreAsync(request.Nombres, request.Apellidos);
             Snackbar.Add("Nombre actualizado.", Severity.Success);
-            _panelAbierto = false;
+            await PanelAbiertoChanged.InvokeAsync(false);
         }
         catch (HttpRequestException ex)
         {

@@ -1,4 +1,4 @@
-@page "/rrhh/marcar"
+﻿@page "/rrhh/marcar"
 @using NexoWeb.Common.Dtos
 @using NexoWeb.Common.ApiClient
 @attribute [Microsoft.AspNetCore.Authorization.Authorize]
@@ -76,7 +76,7 @@
         <MudPaper Class="pa-6" Elevation="3">
             <MudText Typo="Typo.h6" Align="Align.Center">@_estado.Empleado</MudText>
             <MudText Typo="Typo.caption" Color="Color.Secondary" Align="Align.Center" Class="mb-4 d-block">
-                @DateTime.Now.ToString("dddd dd/MM/yyyy", new System.Globalization.CultureInfo("es-CO"))
+                @NexoWeb.Common.ColombiaClock.Now.ToString("dddd dd/MM/yyyy", new System.Globalization.CultureInfo("es-CO"))
             </MudText>
 
             @if (_estado.TieneEntrada)
@@ -139,7 +139,7 @@
                 <MudButton Variant="Variant.Filled" Color="@color" StartIcon="@icono"
                            Size="Size.Large" FullWidth="true"
                            OnClick="@(() => MarcarAsync(tipo))" Disabled="_marcando">
-                    @(_marcando ? "Registrando..." : $"{etiqueta} — {DateTime.Now:HH:mm}")
+                    @(_marcando ? "Registrando..." : $"{etiqueta} — {NexoWeb.Common.ColombiaClock.Now:HH:mm}")
                 </MudButton>
             }
         </MudPaper>
@@ -183,7 +183,7 @@
                 "api/rrhh/asistencia/marcar/qr",
                 new MarcarQrRequest(T!, tipo));
 
-            _mensajeExito = $"{tipo} registrada a las {DateTime.Now:HH:mm}";
+            _mensajeExito = $"{tipo} registrada a las {NexoWeb.Common.ColombiaClock.Now:HH:mm}";
             _exito = true;
         }
         catch (Exception ex)

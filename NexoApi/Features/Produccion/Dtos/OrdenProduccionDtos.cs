@@ -38,6 +38,16 @@ public record CerrarOrdenProduccionRequest(
     string NumeroLotePT, DateTime? FechaVencimientoPT
 );
 
+public record CostoEstimadoOp(
+    decimal CostoMateriales,
+    decimal CostoMOD,
+    int NumEmpleados,
+    decimal CostoCIF,
+    int NumMaquinas,
+    decimal CostoTotal,
+    decimal CostoUnitarioEstimado
+);
+
 public record AjustarConsumoRealRequest(
     decimal CantidadReal, int? MotivoExcesoID, string? Observacion
 );
@@ -86,3 +96,23 @@ public record DesviacionConsumoItem(
     decimal  CantidadReal,
     decimal  Desviacion
 );
+
+// ---------- Subproductos anclados a OP ----------
+
+public record SubproductoRecetaItem(
+    int SubproductoBOMID, int RecetaID, int SubproductoID, string Subproducto,
+    string? Referencia, decimal CantidadPorLoteBase, string? Unidad,
+    int? BodegaDestinoID, string? BodegaDestino, bool Activo
+);
+
+public record AgregarSubproductoRecetaRequest(
+    int SubproductoID, decimal CantidadPorLoteBase, int? BodegaDestinoID
+);
+
+public record SubproductoOpItem(
+    long SubproductoOPID, int OrdenProduccionID, int SubproductoID,
+    string Subproducto, string? Referencia,
+    decimal CantidadGenerada, string? Unidad,
+    int? LoteID, long? KardexID, DateTime FechaGeneracion
+);
+

@@ -1,0 +1,292 @@
+@using NexoWeb.Common.Dtos
+@using NexoWeb.Common.ApiClient
+@inject INexoApiClient Api
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>Reglas — @_plantilla.Nombre</TitleContent>
+    <DialogContent>
+        <div class="mb-3">
+            @if (_plantilla.Restricciones.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense>Sin restricciones. Agrega reglas abajo.</MudAlert>
+            }
+            else
+            {
+                <MudTable Items="_plantilla.Restricciones" Dense Hover>
+                    <HeaderContent>
+                        <MudTh>Tipo</MudTh>
+                        <MudTh>Descripción</MudTh>
+                        <MudTh>Estado</MudTh>
+                        <MudTh></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Primary" Style="font-size:.7rem">
+                                @EtiquetaTipo(context.TipoRestriccion)
+                            </MudChip>
+                        </MudTd>
+                        <MudTd>@context.Descripcion</MudTd>
+                        <MudTd>
+                            <MudChip T="string" Size="Size.Small" Color="@(context.Activo ? Color.Success : Color.Default)">
+                                @(context.Activo ? "Activa" : "Inactiva")
+                            </MudChip>
+                        </MudTd>
+                        <MudTd>
+                            <MudIconButton Icon="@(context.Activo ? Icons.Material.Filled.ToggleOff : Icons.Material.Filled.ToggleOn)"
+                                           Size="Size.Small"
+                                           Color="@(context.Activo ? Color.Default : Color.Success)"
+                                           OnClick="@(() => ToggleAsync(context))" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                           OnClick="@(() => EliminarAsync(context))" />
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        </div>
+
+        <MudDivider Class="mb-3" />
+        <div style="font-weight:600;margin-bottom:8px">Agregar regla</div>
+
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="5">
+                <MudSelect T="string" @bind-Value="_rTipo" Label="Tipo de regla" FullWidth>
+                    <MudSelectItem Value="@("SIEMPRE_LIBRE")">Siempre libre (día de semana)</MudSelectItem>
+                    <MudSelectItem Value="@("SIEMPRE_TRABAJA")">Siempre trabaja (día de semana)</MudSelectItem>
+                    <MudSelectItem Value="@("OCURRENCIA_DIA_MES")">N-ésimo [día] del mes (1°, 2°, 3°, 4°, último)</MudSelectItem>
+                    <MudSelectItem Value="@("TURNO_DIA_SEMANA")">Turno especial por día</MudSelectItem>
+                    <MudSelectItem Value="@("TURNO_SEMANA_ALTERNADA")">Turno en semana par/impar</MudSelectItem>
+                    <MudSelectItem Value="@("SEMANA_LIBRE_PERIODICA")">Semana libre periódica (cada N semanas)</MudSelectItem>
+                    <MudSelectItem Value="@("FESTIVOS_LIBRE")">Festivos Colombia → libre automático</MudSelectItem>
+                    <MudSelectItem Value="@("FESTIVOS_TRABAJA_EXTRA")">Festivos Colombia → jornada extra</MudSelectItem>
+                    <MudSelectItem Value="@("FECHA_TRABAJA")">Trabaja en fecha específica</MudSelectItem>
+                    <MudSelectItem Value="@("FECHA_LIBRE")">Libre en fecha específica</MudSelectItem>
+                    <MudSelectItem Value="@("MAX_DIAS_CONSECUTIVOS")">Máximo días consecutivos</MudSelectItem>
+                    <MudSelectItem Value="@("MIN_HORAS_SEMANA")">Mínimo horas por semana (agrega días)</MudSelectItem>
+                    <MudSelectItem Value="@("MAX_HORAS_SEMANA")">Máximo horas por semana (quita días)</MudSelectItem>
+                    <MudSelectItem Value="@("COBERTURA_MINIMA_EQUIPO")">Cobertura mínima de equipo (informativo)</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="7">
+                @if (_rTipo is "SIEMPRE_LIBRE" or "SIEMPRE_TRABAJA")
+                {
+                    <MudSelect T="int" @bind-Value="_rDiaSemana" Label="Día de la semana">
+                        @foreach (var d in DiasNombres) { <MudSelectItem Value="@d.Key">@d.Value</MudSelectItem> }
+                    </MudSelect>
+                }
+                else if (_rTipo == "OCURRENCIA_DIA_MES")
+                {
+                    <MudGrid Spacing="1">
+                        <MudItem xs="6">
+                            <MudSelect T="int" @bind-Value="_rDiaSemana" Label="Día de la semana">
+                                @foreach (var d in DiasNombres) { <MudSelectItem Value="@d.Key">@d.Value</MudSelectItem> }
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="6">
+                            <MudSelect T="int" @bind-Value="_rOcurrencia" Label="Cuál ocurrencia">
+                                <MudSelectItem Value="1">1° (primer)</MudSelectItem>
+                                <MudSelectItem Value="2">2° (segundo)</MudSelectItem>
+                                <MudSelectItem Value="3">3° (tercero)</MudSelectItem>
+                                <MudSelectItem Value="4">4° (cuarto)</MudSelectItem>
+                                <MudSelectItem Value="-1">Último del mes</MudSelectItem>
+                            </MudSelect>
+                        </MudItem>
+                    </MudGrid>
+                }
+                else if (_rTipo == "TURNO_DIA_SEMANA")
+                {
+                    <MudGrid Spacing="1">
+                        <MudItem xs="4">
+                            <MudSelect T="int" @bind-Value="_rDiaSemana" Label="Día">
+                                @foreach (var d in DiasNombres) { <MudSelectItem Value="@d.Key">@d.Value</MudSelectItem> }
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="4"><MudTimePicker @bind-Time="_rEntrada" Label="Entrada" AmPm="false" /></MudItem>
+                        <MudItem xs="4"><MudTimePicker @bind-Time="_rSalida" Label="Salida" AmPm="false" /></MudItem>
+                    </MudGrid>
+                }
+                else if (_rTipo == "TURNO_SEMANA_ALTERNADA")
+                {
+                    <MudGrid Spacing="1">
+                        <MudItem xs="4">
+                            <MudSelect T="string" @bind-Value="_rSemanaAlternada" Label="Tipo de semana">
+                                <MudSelectItem Value="@("PAR")">Semanas pares (ISO 2,4,6…)</MudSelectItem>
+                                <MudSelectItem Value="@("IMPAR")">Semanas impares (ISO 1,3,5…)</MudSelectItem>
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="4"><MudTimePicker @bind-Time="_rEntrada" Label="Entrada" AmPm="false" /></MudItem>
+                        <MudItem xs="4"><MudTimePicker @bind-Time="_rSalida" Label="Salida" AmPm="false" /></MudItem>
+                    </MudGrid>
+                }
+                else if (_rTipo == "SEMANA_LIBRE_PERIODICA")
+                {
+                    <MudGrid Spacing="1">
+                        <MudItem xs="6">
+                            <MudNumericField T="int" @bind-Value="_rCadaCuantas" Label="Libre cada N semanas" Min="2" Max="52" />
+                        </MudItem>
+                        <MudItem xs="6">
+                            <MudNumericField T="int" @bind-Value="_rSemanaBase" Label="En qué semana del ciclo (1=primera)" Min="1" Max="@_rCadaCuantas" />
+                        </MudItem>
+                    </MudGrid>
+                }
+                else if (_rTipo is "FESTIVOS_LIBRE" or "FESTIVOS_TRABAJA_EXTRA")
+                {
+                    <MudAlert Severity="Severity.Info" Dense Class="mt-1" Style="font-size:.8rem">
+                        Se aplican automáticamente los festivos de Colombia (2024–2028). No requiere parámetros.
+                    </MudAlert>
+                }
+                else if (_rTipo is "FECHA_TRABAJA" or "FECHA_LIBRE")
+                {
+                    <MudDatePicker @bind-Date="_rFecha" Label="Fecha" DateFormat="dd/MM/yyyy" />
+                }
+                else if (_rTipo is "MAX_DIAS_CONSECUTIVOS" or "MIN_HORAS_SEMANA" or "MAX_HORAS_SEMANA")
+                {
+                    <MudNumericField T="int" @bind-Value="_rNumero"
+                                     Label="@(_rTipo == "MAX_DIAS_CONSECUTIVOS" ? "Días máx." : "Horas")"
+                                     Min="1" Max="999" />
+                }
+                else if (_rTipo == "COBERTURA_MINIMA_EQUIPO")
+                {
+                    <MudNumericField T="int" @bind-Value="_rNumero" Label="Empleados mínimos simultáneos" Min="1" Max="99" />
+                }
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_rDescripcion" Label="Descripción (opcional)" FullWidth />
+            </MudItem>
+            <MudItem xs="12">
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Add"
+                           Disabled="@(string.IsNullOrEmpty(_rTipo) || _agregando)"
+                           OnClick="AgregarAsync">
+                    @(_agregando ? "Agregando..." : "Agregar regla")
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cerrar">Cerrar</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private MudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public PlantillaHorarioItem Plantilla { get; set; } = default!;
+
+    PlantillaHorarioItem _plantilla = default!;
+    bool _huboCambios;
+
+    string _rTipo = "SIEMPRE_LIBRE";
+    int _rDiaSemana = 6;
+    int _rOcurrencia = 1;
+    TimeSpan? _rEntrada = new TimeSpan(8, 0, 0);
+    TimeSpan? _rSalida = new TimeSpan(14, 0, 0);
+    DateTime? _rFecha;
+    int _rNumero = 5;
+    string _rDescripcion = "";
+    bool _agregando;
+    string _rSemanaAlternada = "PAR";
+    int _rCadaCuantas = 4;
+    int _rSemanaBase = 1;
+
+    static readonly Dictionary<int, string> DiasNombres = new()
+    {
+        [1] = "Lunes", [2] = "Martes", [3] = "Miércoles",
+        [4] = "Jueves", [5] = "Viernes", [6] = "Sábado", [7] = "Domingo"
+    };
+
+    protected override void OnParametersSet() => _plantilla = Plantilla;
+
+    void Cerrar() => MudDialog.Close(DialogResult.Ok(_huboCambios));
+
+    async Task AgregarAsync()
+    {
+        _agregando = true;
+        try
+        {
+            string parametros = _rTipo switch
+            {
+                "SIEMPRE_LIBRE" or "SIEMPRE_TRABAJA"
+                    => $"{{\"DiaSemana\":{_rDiaSemana}}}",
+                "OCURRENCIA_DIA_MES"
+                    => $"{{\"DiaSemana\":{_rDiaSemana},\"Ocurrencia\":{_rOcurrencia}}}",
+                "TURNO_DIA_SEMANA" when _rEntrada.HasValue && _rSalida.HasValue
+                    => $"{{\"DiaSemana\":{_rDiaSemana},\"Entrada\":\"{_rEntrada.Value:hh\\:mm}\",\"Salida\":\"{_rSalida.Value:hh\\:mm}\"}}",
+                "TURNO_SEMANA_ALTERNADA" when _rEntrada.HasValue && _rSalida.HasValue
+                    => $"{{\"TipoSemana\":\"{_rSemanaAlternada}\",\"Entrada\":\"{_rEntrada.Value:hh\\:mm}\",\"Salida\":\"{_rSalida.Value:hh\\:mm}\"}}",
+                "SEMANA_LIBRE_PERIODICA"
+                    => $"{{\"CadaCuantasSemanas\":{_rCadaCuantas},\"SemanaBase\":{_rSemanaBase}}}",
+                "FESTIVOS_LIBRE" or "FESTIVOS_TRABAJA_EXTRA"
+                    => "{}",
+                "FECHA_TRABAJA" or "FECHA_LIBRE" when _rFecha.HasValue
+                    => $"{{\"Fecha\":\"{_rFecha.Value:yyyy-MM-dd}\"}}",
+                "MAX_DIAS_CONSECUTIVOS"
+                    => $"{{\"Max\":{_rNumero}}}",
+                "MIN_HORAS_SEMANA" or "MAX_HORAS_SEMANA"
+                    => $"{{\"Horas\":{_rNumero}}}",
+                "COBERTURA_MINIMA_EQUIPO"
+                    => $"{{\"MinEmpleados\":{_rNumero}}}",
+                _ => "{}"
+            };
+
+            var req = new AgregarRestriccionRequest(_rTipo, parametros, _rDescripcion);
+            await Api.PostAsync<AgregarRestriccionRequest>(
+                $"api/rrhh/cuadre/plantillas/{_plantilla.PlantillaID}/restricciones", req);
+
+            await RecargarAsync();
+            _rDescripcion = "";
+            _huboCambios = true;
+            Snackbar.Add("Regla agregada.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _agregando = false; }
+    }
+
+    async Task ToggleAsync(RestriccionHorarioItem r)
+    {
+        try
+        {
+            await Api.PatchAsync($"api/rrhh/cuadre/restricciones/{r.RestriccionID}/toggle");
+            await RecargarAsync();
+            _huboCambios = true;
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task EliminarAsync(RestriccionHorarioItem r)
+    {
+        try
+        {
+            await Api.DeleteAsync($"api/rrhh/cuadre/restricciones/{r.RestriccionID}");
+            await RecargarAsync();
+            _huboCambios = true;
+            Snackbar.Add("Regla eliminada.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task RecargarAsync()
+    {
+        var lista = await Api.GetAsync<List<PlantillaHorarioItem>>("api/rrhh/cuadre/plantillas") ?? [];
+        _plantilla = lista.FirstOrDefault(p => p.PlantillaID == _plantilla.PlantillaID) ?? _plantilla;
+    }
+
+    static string EtiquetaTipo(string tipo) => tipo switch
+    {
+        "SIEMPRE_LIBRE"           => "Siempre libre",
+        "SIEMPRE_TRABAJA"         => "Siempre trabaja",
+        "OCURRENCIA_DIA_MES"      => "N-ésimo día del mes",
+        "TURNO_DIA_SEMANA"        => "Turno especial",
+        "TURNO_SEMANA_ALTERNADA"  => "Turno sem. alternada",
+        "SEMANA_LIBRE_PERIODICA"  => "Semana libre periódica",
+        "FESTIVOS_LIBRE"          => "Festivos → libre",
+        "FESTIVOS_TRABAJA_EXTRA"  => "Festivos → extra",
+        "FECHA_TRABAJA"           => "Trabaja en fecha",
+        "FECHA_LIBRE"             => "Libre en fecha",
+        "MAX_DIAS_CONSECUTIVOS"   => "Máx. consecutivos",
+        "MIN_HORAS_SEMANA"        => "Mín. horas/sem.",
+        "MAX_HORAS_SEMANA"        => "Máx. horas/sem.",
+        "COBERTURA_MINIMA_EQUIPO" => "Cobertura mínima equipo",
+        _                         => tipo
+    };
+}

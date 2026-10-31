@@ -1,4 +1,4 @@
-@using NexoWeb.Common.Dtos
+﻿@using NexoWeb.Common.Dtos
 
 <MudDialog>
     <DialogContent>
@@ -34,7 +34,7 @@
 
     private MudForm _form = default!;
     private int? _centroCostoId;
-    private DateTime? _periodo = DateTime.Today;
+    private DateTime? _periodo = NexoWeb.Common.ColombiaClock.Today;
     private decimal _metaValor;
     private string? _notas;
 

@@ -19,10 +19,12 @@ public class TraspasosService : ITraspasosService
     private record CrearResultado(string Resultado, int TraspasoID, string Codigo);
 
     private readonly IDbConnectionFactory _db;
+    private readonly ILogger<TraspasosService> _logger;
 
-    public TraspasosService(IDbConnectionFactory db)
+    public TraspasosService(IDbConnectionFactory db, ILogger<TraspasosService> logger)
     {
         _db = db;
+        _logger = logger;
     }
 
     public async Task<(int, string)> CrearYEnviarAsync(CrearTraspasoRequest r, int usuarioId)
@@ -58,6 +60,28 @@ public class TraspasosService : ITraspasosService
             "Inventario.sp_RecibirTraspaso",
             parametros,
             commandType: CommandType.StoredProcedure);
+
+        // Replicar recepción en Visions para artículos mapeados al CC destino.
+        try
+        {
+            await connection.ExecuteAsync(@"
+                INSERT INTO Integracion.EventosSalientes (TipoEvento, CentroCostoID, ArticuloID, Cantidad, CostoUnitario)
+                SELECT 'TRASPASO_RECIBIDO', ma.CentroCostoID, tl.ArticuloID,
+                       tl.CantidadRecibida,
+                       ISNULL(a.CostoPromedio, 0)
+                FROM Inventario.TraspasosBodega t
+                JOIN Inventario.TraspasosDetalle tl ON tl.TraspasoID = t.TraspasoID
+                JOIN Catalogo.Tarjetas a ON a.ArticuloID = tl.ArticuloID
+                JOIN Inventario.Bodegas bd ON bd.BodegaID = t.BodegaDestinoID
+                JOIN Organizacion.CentrosCosto cc ON cc.CentroCostoID = bd.CentroCostoID AND cc.TieneVisions = 1
+                JOIN Integracion.MapeoArticulos ma ON ma.ArticuloID = tl.ArticuloID AND ma.CentroCostoID = cc.CentroCostoID AND ma.Estado = 1
+                WHERE t.TraspasoID = @TraspasoID AND tl.CantidadRecibida > 0",
+                new { TraspasoID = traspasoId });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "SYNC_DRIFT: EventosSalientes TRASPASO_RECIBIDO falló para TraspasoID={TraspasoID}. Kardex ya actualizado.", traspasoId);
+        }
     }
 
     public async Task<IEnumerable<TraspasoResumen>> ListarAsync(string? estado)

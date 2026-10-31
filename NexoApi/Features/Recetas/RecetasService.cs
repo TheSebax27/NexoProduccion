@@ -8,7 +8,8 @@ public interface IRecetasService
 {
     Task<int> CrearAsync(CrearRecetaRequest request);
     Task<int> CrearNuevaVersionAsync(int recetaBaseId, CrearNuevaVersionRequest request);
-    Task<IEnumerable<RecetaResumen>> ListarAsync(int? productoTerminadoId, bool soloActivas);
+    Task<RecetasPageResponse> ListarAsync(int? productoTerminadoId, bool soloActivas, int page, int pageSize);
+    Task<List<RecetaExportItem>> ListarParaExportarAsync(int? productoTerminadoId, bool soloActivas);
     Task<IEnumerable<RecetaDetalleItem>> ObtenerDetalleAsync(int recetaId);
     Task DesactivarAsync(int recetaId);
 }
@@ -28,6 +29,13 @@ public class RecetasService : IRecetasService
         connection.Open();
 
         await ValidarInsumosPTAsync(connection, null, r.ProductoTerminadoID, r.Detalle);
+
+        var yaExiste = await connection.ExecuteScalarAsync<int>(
+            "SELECT COUNT(1) FROM Produccion.RecetaBOM WHERE ProductoTerminadoID = @pt AND Estado = 1",
+            new { pt = r.ProductoTerminadoID });
+        if (yaExiste > 0)
+            throw new InvalidOperationException(
+                "Este producto terminado ya tiene una receta activa. Usá Nueva Versión para actualizarla.");
 
         using var transaction = connection.BeginTransaction();
 
@@ -157,13 +165,65 @@ public class RecetasService : IRecetasService
             await conn.ExecuteAsync(sql, new { RecetaID = recetaId, m.MaquinariaID, m.HorasEstimadasPorLote, m.Notas }, tx);
     }
 
-    public async Task<IEnumerable<RecetaResumen>> ListarAsync(int? productoTerminadoId, bool soloActivas)
+    public async Task<RecetasPageResponse> ListarAsync(int? productoTerminadoId, bool soloActivas, int page, int pageSize)
     {
         using var connection = _db.CreateConnection();
 
+        const string sqlCount = @"
+            SELECT COUNT(*)
+            FROM Produccion.RecetaBOM r
+            JOIN Catalogo.Tarjetas a ON a.ArticuloID = r.ProductoTerminadoID
+            WHERE (@ProductoTerminadoId IS NULL OR r.ProductoTerminadoID = @ProductoTerminadoId)
+              AND (@SoloActivas = 0 OR r.Estado = 1)";
+
         const string sql = @"
             SELECT r.RecetaID, r.ProductoTerminadoID, a.Nombre AS ProductoTerminado, r.NombreReceta, r.Version,
-                   r.CantidadRendimientoBase, ISNULL(p.Presentacion, ISNULL(a.PresentacionCodigo, '')) AS UnidadRendimiento, r.Estado
+                   r.CantidadRendimientoBase, ISNULL(p.Presentacion, ISNULL(a.PresentacionCodigo, '')) AS UnidadRendimiento, r.Estado,
+                   ISNULL(
+                       (SELECT SUM(d.CantidadRequerida * (1 + d.PorcentajeMermaEstandar / 100.0)
+                                   * ISNULL(NULLIF(ins.CostoPromedio, 0), ISNULL(ins.Costo, 0)))
+                        FROM Produccion.RecetaBOM_Detalle d
+                        JOIN Catalogo.Tarjetas ins ON ins.ArticuloID = d.InsumoID
+                        WHERE d.RecetaID = r.RecetaID)
+                       / NULLIF(r.CantidadRendimientoBase, 0)
+                   , 0) AS CostoEstimado
+            FROM Produccion.RecetaBOM r
+            JOIN Catalogo.Tarjetas a ON a.ArticuloID = r.ProductoTerminadoID
+            LEFT JOIN Catalogo.Presentacion p ON p.Codigo = a.PresentacionCodigo
+            WHERE (@ProductoTerminadoId IS NULL OR r.ProductoTerminadoID = @ProductoTerminadoId)
+              AND (@SoloActivas = 0 OR r.Estado = 1)
+            ORDER BY a.Nombre, r.Version DESC
+            OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY";
+
+        var param = new { ProductoTerminadoId = productoTerminadoId, SoloActivas = soloActivas,
+                          Offset = (page - 1) * pageSize, PageSize = pageSize };
+
+        var total = await connection.ExecuteScalarAsync<int>(sqlCount, param);
+        var items = await connection.QueryAsync<RecetaResumen>(sql, param);
+        return new RecetasPageResponse(items.ToList(), total);
+    }
+
+    private record DetalleExportRaw(
+        int RecetaDetalleID, int RecetaID, int InsumoID, string Insumo, decimal CantidadRequerida,
+        string Unidad, decimal PorcentajeMermaEstandar, int? CentroTrabajoID, int Orden);
+
+    public async Task<List<RecetaExportItem>> ListarParaExportarAsync(int? productoTerminadoId, bool soloActivas)
+    {
+        using var connection = _db.CreateConnection();
+
+        // Misma lógica que ListarAsync pero sin paginación y con ProductoTerminadoID
+        const string sqlRecetas = @"
+            SELECT r.RecetaID, r.ProductoTerminadoID, a.Nombre AS ProductoTerminado, r.NombreReceta, r.Version,
+                   r.CantidadRendimientoBase, ISNULL(p.Presentacion, ISNULL(a.PresentacionCodigo, '')) AS UnidadRendimiento,
+                   r.Estado,
+                   ISNULL(
+                       (SELECT SUM(d.CantidadRequerida * (1 + d.PorcentajeMermaEstandar / 100.0)
+                                   * ISNULL(NULLIF(ins.CostoPromedio, 0), ISNULL(ins.Costo, 0)))
+                        FROM Produccion.RecetaBOM_Detalle d
+                        JOIN Catalogo.Tarjetas ins ON ins.ArticuloID = d.InsumoID
+                        WHERE d.RecetaID = r.RecetaID)
+                       / NULLIF(r.CantidadRendimientoBase, 0)
+                   , 0) AS CostoEstimado
             FROM Produccion.RecetaBOM r
             JOIN Catalogo.Tarjetas a ON a.ArticuloID = r.ProductoTerminadoID
             LEFT JOIN Catalogo.Presentacion p ON p.Codigo = a.PresentacionCodigo
@@ -171,11 +231,34 @@ public class RecetasService : IRecetasService
               AND (@SoloActivas = 0 OR r.Estado = 1)
             ORDER BY a.Nombre, r.Version DESC";
 
-        return await connection.QueryAsync<RecetaResumen>(sql, new
-        {
-            ProductoTerminadoId = productoTerminadoId,
-            SoloActivas = soloActivas
-        });
+        var param = new { ProductoTerminadoId = productoTerminadoId, SoloActivas = soloActivas };
+        var resumen = (await connection.QueryAsync<RecetaResumen>(sqlRecetas, param)).ToList();
+        if (resumen.Count == 0) return new();
+
+        var recetaIds = resumen.Select(r => r.RecetaID).ToList();
+
+        const string sqlDetalle = @"
+            SELECT d.RecetaDetalleID, d.RecetaID, d.InsumoID, a.Nombre AS Insumo, d.CantidadRequerida,
+                   ISNULL(NULLIF(ISNULL(p.Presentacion, a.PresentacionCodigo), ''), 'Sin unidad') AS Unidad,
+                   d.PorcentajeMermaEstandar, d.CentroTrabajoID, d.Orden
+            FROM Produccion.RecetaBOM_Detalle d
+            JOIN Catalogo.Tarjetas a ON a.ArticuloID = d.InsumoID
+            LEFT JOIN Catalogo.Presentacion p ON p.Codigo = a.PresentacionCodigo
+            WHERE d.RecetaID IN @RecetaIds
+            ORDER BY d.RecetaID, d.Orden";
+
+        var todoDetalle = (await connection.QueryAsync<DetalleExportRaw>(sqlDetalle, new { RecetaIds = recetaIds })).ToList();
+        var detallePorReceta = todoDetalle.GroupBy(d => d.RecetaID)
+            .ToDictionary(g => g.Key, g => g.Select(d =>
+                new RecetaDetalleItem(d.RecetaDetalleID, d.InsumoID, d.Insumo, d.CantidadRequerida,
+                                      d.Unidad, d.PorcentajeMermaEstandar, d.CentroTrabajoID, d.Orden))
+                .ToList());
+
+        return resumen
+            .Select(r => new RecetaExportItem(r.RecetaID, r.ProductoTerminado, r.NombreReceta, r.Version,
+                r.CantidadRendimientoBase, r.UnidadRendimiento, r.Estado, r.CostoEstimado,
+                detallePorReceta.GetValueOrDefault(r.RecetaID) ?? new()))
+            .ToList();
     }
 
     public async Task<IEnumerable<RecetaDetalleItem>> ObtenerDetalleAsync(int recetaId)

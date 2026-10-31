@@ -4,6 +4,7 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject NexoWeb.Common.Auth.PreferenciasState Preferencias
+@inject IJSRuntime JS
 @using NexoWeb.Common.Dtos
 @using NexoWeb.Components.Pages.Admin
 
@@ -17,14 +18,18 @@
             <h1 class="nexo-page-hero__title">Empleados</h1>
         </div>
     </div>
-    <div class="d-flex align-center" style="gap:8px">
+    <div class="d-flex align-center flex-wrap" style="gap:8px">
         @if (!_cargando && _empleados.Count > 0)
         {
             <VistaToggle OnCambio="StateHasChanged" />
             <MudTextField T="string" @bind-Value="_busqueda" Placeholder="Buscar empleado…"
                           Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                           Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
-                          Style="min-width:220px" Immediate="true" />
+                          Style="min-width:180px; max-width:280px; flex:1" Immediate="true" />
+            <MudTooltip Text="Exportar listado a Excel">
+                <MudIconButton Icon="@Icons.Material.Outlined.TableChart" Color="Color.Secondary"
+                               Disabled="_exportando" OnClick="ExportarExcelAsync" />
+            </MudTooltip>
             <MudButton Variant="Variant.Filled" Color="Color.Primary"
                        StartIcon="@Icons.Material.Filled.PersonAdd" OnClick="AbrirCreacionAsync">
                 Nuevo Empleado
@@ -33,6 +38,27 @@
     </div>
 </div>
 <InfoAyuda Texto="Directorio de personal activo e inactivo con cargo, centro de costo y datos de contacto. Desde aquí se gestiona cada ficha de empleado." />
+
+@if (_alertas.Count > 0)
+{
+    <MudAlert Severity="Severity.Warning" Icon="@Icons.Material.Outlined.NotificationsActive"
+              Class="mb-3" Dense="true">
+        <div class="d-flex align-center flex-wrap" style="gap:0.5rem;">
+            <MudText Typo="Typo.body2" Style="font-weight:600;">@_alertas.Count alerta(s) de RRHH:</MudText>
+            @foreach (var g in _alertas.GroupBy(a => a.Tipo))
+            {
+                var (icon, color, label) = g.Key switch
+                {
+                    "CAPACITACION_VENCE"  => (Icons.Material.Outlined.School,             Color.Warning, $"{g.Count()} capacitación(es) por vencer"),
+                    "CONTRATO_VENCE"      => (Icons.Material.Outlined.Assignment,          Color.Error,   $"{g.Count()} contrato(s) por vencer"),
+                    "AUSENCIA_PENDIENTE"  => (Icons.Material.Outlined.PendingActions,      Color.Info,    $"{g.Count()} ausencia(s) pendiente(s)"),
+                    _                    => (Icons.Material.Outlined.Warning,             Color.Default, $"{g.Count()} alerta(s)")
+                };
+                <MudChip T="string" Icon="@icon" Color="@color" Size="Size.Small" Label="true">@label</MudChip>
+            }
+        </div>
+    </MudAlert>
+}
 
 <MudPaper Class="pa-4 mb-4" Elevation="0" Style="border:1px solid var(--mud-palette-lines-default); border-radius:8px">
     <div style="display:flex; align-items:center; gap:8px">
@@ -149,6 +175,10 @@ else if (Preferencias.VistaListado != "lista")
 
                 <!-- Acciones -->
                 <MudCardActions Style="padding:8px 12px; border-top:1px solid var(--mud-palette-lines-default); justify-content:flex-end; gap:4px;">
+                    <MudTooltip Text="Descargar carnet PDF">
+                        <MudIconButton Icon="@Icons.Material.Outlined.Badge" Size="Size.Small"
+                                       Color="Color.Secondary" OnClick="@(() => DescargarCarnetAsync(emp.EmpleadoID))" />
+                    </MudTooltip>
                     <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => AbrirGestionAsync(emp))">Gestionar</MudButton>
                     <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" OnClick="@(() => AbrirEdicionAsync(emp))">Editar</MudButton>
                 </MudCardActions>
@@ -184,9 +214,19 @@ else
                 </MudChip>
             </MudTd>
             <MudTd DataLabel="Acción">
-                <div class="d-flex" style="gap:4px">
+                <div class="d-flex align-center" style="gap:4px">
+                    <MudTooltip Text="Descargar carnet PDF">
+                        <MudIconButton Icon="@Icons.Material.Outlined.Badge" Size="Size.Small"
+                                       Color="Color.Secondary" OnClick="@(() => DescargarCarnetAsync(context.EmpleadoID))" />
+                    </MudTooltip>
                     <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => AbrirGestionAsync(context))">Gestionar</MudButton>
                     <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" OnClick="@(() => AbrirEdicionAsync(context))">Editar</MudButton>
+                    @if (!context.TieneUsuario)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info"
+                                   StartIcon="@Icons.Material.Filled.PersonAdd"
+                                   OnClick="@(() => AbrirCrearUsuarioAsync(context))">Crear usuario</MudButton>
+                    }
                 </div>
             </MudTd>
         </RowTemplate>
@@ -201,7 +241,9 @@ else
     private List<CentroCostoItem> _centrosCosto = new();
     private List<CargoItem> _cargos = new();
     private List<RolItem> _roles = new();
+    private List<AlertaRrhh> _alertas = new();
     private bool _cargando = true;
+    private bool _exportando;
     private string? _errorCarga;
     private string? _busqueda;
     private long _cacheBust = DateTime.UtcNow.Ticks;
@@ -231,16 +273,18 @@ else
         try
         {
             var tareaCentrosCosto = ApiClient.GetAsync<List<CentroCostoItem>>("api/catalogo/centros-costo?soloActivos=true");
-            var tareaEmpleados = ApiClient.GetAsync<List<EmpleadoItem>>("api/rrhh/empleados?soloActivos=false");
-            var tareaCargos = ApiClient.GetAsync<List<CargoItem>>("api/rrhh/cargos");
-            var tareaRoles = ApiClient.GetAsync<List<RolItem>>("api/auth/roles");
+            var tareaEmpleados    = ApiClient.GetAsync<List<EmpleadoItem>>("api/rrhh/empleados?soloActivos=false");
+            var tareaCargos       = ApiClient.GetAsync<List<CargoItem>>("api/rrhh/cargos");
+            var tareaRoles        = ApiClient.GetAsync<List<RolItem>>("api/auth/roles");
+            var tareaAlertas      = ApiClient.GetAsync<List<AlertaRrhh>>("api/rrhh/empleados/alertas");
 
-            await Task.WhenAll(tareaCentrosCosto, tareaEmpleados, tareaCargos, tareaRoles);
+            await Task.WhenAll(tareaCentrosCosto, tareaEmpleados, tareaCargos, tareaRoles, tareaAlertas);
 
             _centrosCosto = await tareaCentrosCosto ?? new();
-            _empleados = await tareaEmpleados ?? new();
-            _cargos = await tareaCargos ?? new();
-            _roles = await tareaRoles ?? new();
+            _empleados    = await tareaEmpleados    ?? new();
+            _cargos       = await tareaCargos       ?? new();
+            _roles        = await tareaRoles        ?? new();
+            try { _alertas = await tareaAlertas ?? new(); } catch { _alertas = new(); }
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden)
         {
@@ -384,6 +428,37 @@ else
         {
             Snackbar.Add(ex.Message, Severity.Error);
         }
+    }
+
+    private async Task DescargarCarnetAsync(int empleadoId)
+    {
+        try
+        {
+            var bytes = await ApiClient.GetBytesAsync($"api/rrhh/empleados/{empleadoId}/carnet");
+            await JS.InvokeVoidAsync("nexoDescargarArchivo", $"carnet-{empleadoId:D5}.pdf", "application/pdf", Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al generar carnet: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task ExportarExcelAsync()
+    {
+        _exportando = true;
+        try
+        {
+            var bytes = await ApiClient.GetBytesAsync("api/rrhh/empleados/exportar/excel");
+            await JS.InvokeVoidAsync("nexoDescargarArchivo",
+                $"empleados-{NexoWeb.Common.ColombiaClock.Now:yyyyMMdd}.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al exportar: {ex.Message}", Severity.Error);
+        }
+        finally { _exportando = false; }
     }
 
     private async Task AbrirGestionAsync(EmpleadoItem empleado)

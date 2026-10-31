@@ -1,4 +1,4 @@
-@using NexoWeb.Common.Dtos
+﻿@using NexoWeb.Common.Dtos
 @using NexoWeb.Common.ApiClient
 @inject INexoApiClient Api
 @inject ISnackbar Snackbar
@@ -70,7 +70,7 @@
     [Parameter] public string NombreMaquina { get; set; } = "";
 
     string _tipo = "Preventivo";
-    DateTime? _fechaDt = DateTime.Today;
+    DateTime? _fechaDt = NexoWeb.Common.ColombiaClock.Today;
     string _descripcion = "";
     decimal? _costo, _horas;
     string? _tecnico, _obs, _nuevoEstado;

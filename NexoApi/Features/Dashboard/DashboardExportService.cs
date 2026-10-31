@@ -1,4 +1,4 @@
-using ClosedXML.Excel;
+﻿using ClosedXML.Excel;
 using Dapper;
 using NexoApi.Common.Data;
 using NexoApi.Features.Catalogo;
@@ -158,7 +158,7 @@ public class DashboardExportService : IDashboardExportService
         hoja.Cell(2, 1).Style.Font.FontSize = 12;
         hoja.Cell(2, 1).Style.Font.FontColor = XLColor.FromHtml(ColorTextoSecundario);
 
-        hoja.Cell(3, 1).Value = $"Generado: {DateTime.Now:dd/MM/yyyy HH:mm}";
+        hoja.Cell(3, 1).Value = $"Generado: {NexoApi.Common.ColombiaClock.Now:dd/MM/yyyy HH:mm}";
         hoja.Cell(3, 1).Style.Font.FontSize = 9;
         hoja.Cell(3, 1).Style.Font.FontColor = XLColor.FromHtml(ColorTextoSecundario);
         hoja.Cell(3, 1).Style.Font.Italic = true;
@@ -577,7 +577,7 @@ public class DashboardExportService : IDashboardExportService
                 col.Item().PaddingTop(3).Text($"Período: {desde:dd/MM/yyyy} — {hasta:dd/MM/yyyy}").FontSize(8).FontColor("#D8D0FF");
             });
             fila.ConstantItem(140).AlignRight().AlignMiddle()
-                .Text($"Generado\n{DateTime.Now:dd/MM/yyyy HH:mm}").FontSize(8).FontColor("#D8D0FF").AlignRight();
+                .Text($"Generado\n{NexoApi.Common.ColombiaClock.Now:dd/MM/yyyy HH:mm}").FontSize(8).FontColor("#D8D0FF").AlignRight();
         });
     }
 

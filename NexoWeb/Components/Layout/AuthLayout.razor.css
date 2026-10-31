@@ -293,3 +293,22 @@
   .right-panel-wrap { width: 100%; }
   .shell-photo      { width: 100%; }
 }
+
+@media (max-width: 768px) {
+  .auth-bg      { padding: 16px; }
+  .shell        { border-radius: 18px; min-height: calc(100vh - 32px); }
+  .main-area    { padding: 28px 24px; gap: 28px; }
+  .heading      { font-size: 32px; letter-spacing: -.5px; }
+  .logo         { margin-bottom: 32px; }
+  .features     { flex-wrap: wrap; gap: 10px; }
+  .feature-card { flex: 1 1 calc(50% - 5px); min-width: 0; }
+}
+
+@media (max-width: 480px) {
+  .auth-bg          { padding: 8px; }
+  .shell            { border-radius: 14px; min-height: calc(100vh - 16px); }
+  .main-area        { padding: 16px; gap: 16px; }
+  .left-panel       { display: none; }
+  .right-panel-wrap { width: 100%; }
+  .login-card       { padding: 28px 20px 24px; border-radius: 18px; }
+}

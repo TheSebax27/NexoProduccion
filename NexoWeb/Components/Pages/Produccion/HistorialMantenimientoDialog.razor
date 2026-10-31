@@ -1,4 +1,4 @@
-@using NexoWeb.Common.Dtos
+﻿@using NexoWeb.Common.Dtos
 
 <MudDialog>
     <TitleContent>
@@ -32,7 +32,7 @@
                 <MudTd>
                     @if (context.ProximoMantenimiento.HasValue)
                     {
-                        var vencido = context.ProximoMantenimiento.Value < DateOnly.FromDateTime(DateTime.Today);
+                        var vencido = context.ProximoMantenimiento.Value < DateOnly.FromDateTime(NexoWeb.Common.ColombiaClock.Today);
                         <MudChip T="string" Size="Size.Small" Color="@(vencido ? Color.Error : Color.Success)">
                             @context.ProximoMantenimiento.Value.ToString("dd/MM/yyyy")
                         </MudChip>

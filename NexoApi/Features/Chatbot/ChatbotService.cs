@@ -42,213 +42,21 @@ public class ChatbotService : IChatbotService
 
     private static readonly JsonArray _tools = JsonNode.Parse("""
     [
-      {
-        "type": "function",
-        "function": {
-          "name": "resumen_hoy",
-          "description": "Ventas, facturas y ticket promedio de hoy.",
-          "parameters": { "type": "object", "properties": {}, "required": [] }
-        }
-      },
-      {
-        "type": "function",
-        "function": {
-          "name": "ventas_periodo",
-          "description": "Total ventas y facturas entre dos fechas.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "desde": { "type": "string", "description": "yyyy-MM-dd" },
-              "hasta": { "type": "string", "description": "yyyy-MM-dd" }
-            },
-            "required": ["desde", "hasta"]
-          }
-        }
-      },
-      {
-        "type": "function",
-        "function": {
-          "name": "top_articulos",
-          "description": "Articulos mas vendidos en un periodo.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "desde":  { "type": "string", "description": "yyyy-MM-dd" },
-              "hasta":  { "type": "string", "description": "yyyy-MM-dd" },
-              "limite": { "type": "integer" }
-            },
-            "required": ["desde", "hasta"]
-          }
-        }
-      },
-      {
-        "type": "function",
-        "function": {
-          "name": "consultar_stock",
-          "description": "Stock actual de articulos. Filtro opcional por nombre o referencia.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "filtro":        { "type": "string" },
-              "solo_criticos": { "type": "boolean", "description": "Solo stock bajo minimo" }
-            },
-            "required": []
-          }
-        }
-      },
-      {
-        "type": "function",
-        "function": {
-          "name": "facturas_recientes",
-          "description": "Ultimas facturas con cliente y monto.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "limite": { "type": "integer" }
-            },
-            "required": []
-          }
-        }
-      },
-      {
-        "type": "function",
-        "function": {
-          "name": "kpis_mes",
-          "description": "KPIs del mes actual: ventas, facturas y variacion vs mes anterior.",
-          "parameters": { "type": "object", "properties": {}, "required": [] }
-        }
-      },
-      {
-        "type": "function",
-        "function": {
-          "name": "clientes_top",
-          "description": "Mejores clientes por monto en un periodo.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "desde":  { "type": "string", "description": "yyyy-MM-dd" },
-              "hasta":  { "type": "string", "description": "yyyy-MM-dd" },
-              "limite": { "type": "integer" }
-            },
-            "required": ["desde", "hasta"]
-          }
-        }
-      },
-      {
-        "type": "function",
-        "function": {
-          "name": "buscar_articulo",
-          "description": "Busca articulo por nombre o referencia: precio, costo, margen, stock.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "busqueda": { "type": "string" }
-            },
-            "required": ["busqueda"]
-          }
-        }
-      },
-      {
-        "type": "function",
-        "function": {
-          "name": "ventas_por_canal",
-          "description": "Ventas por tipo de documento en un periodo.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "desde": { "type": "string", "description": "yyyy-MM-dd" },
-              "hasta": { "type": "string", "description": "yyyy-MM-dd" }
-            },
-            "required": ["desde", "hasta"]
-          }
-        }
-      },
-      {
-        "type": "function",
-        "function": {
-          "name": "ordenes_produccion",
-          "description": "Ordenes de produccion activas o recientes.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "solo_activas": { "type": "boolean" },
-              "limite":       { "type": "integer" }
-            },
-            "required": []
-          }
-        }
-      },
-      {
-        "type": "function",
-        "function": {
-          "name": "valor_inventario",
-          "description": "Valor total del inventario por categoria.",
-          "parameters": { "type": "object", "properties": {}, "required": [] }
-        }
-      },
-      {
-        "type": "function",
-        "function": {
-          "name": "comparar_periodos",
-          "description": "Compara ventas entre dos periodos.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "periodo1_desde": { "type": "string", "description": "yyyy-MM-dd" },
-              "periodo1_hasta": { "type": "string", "description": "yyyy-MM-dd" },
-              "periodo2_desde": { "type": "string", "description": "yyyy-MM-dd" },
-              "periodo2_hasta": { "type": "string", "description": "yyyy-MM-dd" }
-            },
-            "required": ["periodo1_desde","periodo1_hasta","periodo2_desde","periodo2_hasta"]
-          }
-        }
-      },
-      {
-        "type": "function",
-        "function": {
-          "name": "detalle_factura",
-          "description": "Detalle completo de una factura: lineas, totales, cliente.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "factura_id": { "type": "integer" }
-            },
-            "required": ["factura_id"]
-          }
-        }
-      },
-      {
-        "type": "function",
-        "function": {
-          "name": "facturas_cliente",
-          "description": "Facturas de un cliente por nombre o NIT.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "cliente": { "type": "string" },
-              "desde":   { "type": "string", "description": "yyyy-MM-dd" },
-              "hasta":   { "type": "string", "description": "yyyy-MM-dd" },
-              "limite":  { "type": "integer" }
-            },
-            "required": ["cliente"]
-          }
-        }
-      },
-      {
-        "type": "function",
-        "function": {
-          "name": "margen_productos",
-          "description": "Articulos con mejor o peor margen de utilidad.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "orden":  { "type": "string", "enum": ["mejor","peor"] },
-              "limite": { "type": "integer" }
-            },
-            "required": []
-          }
-        }
-      }
+      { "type":"function","function":{ "name":"resumen_hoy","description":"Ventas/facturas/ticket de hoy.","parameters":{"type":"object","properties":{},"required":[]}}},
+      { "type":"function","function":{ "name":"ventas_periodo","description":"Ventas entre dos fechas.","parameters":{"type":"object","properties":{"desde":{"type":"string"},"hasta":{"type":"string"}},"required":["desde","hasta"]}}},
+      { "type":"function","function":{ "name":"top_articulos","description":"Articulos mas vendidos en periodo.","parameters":{"type":"object","properties":{"desde":{"type":"string"},"hasta":{"type":"string"},"limite":{"type":"integer"}},"required":["desde","hasta"]}}},
+      { "type":"function","function":{ "name":"consultar_stock","description":"Stock actual; filtro por nombre o solo criticos.","parameters":{"type":"object","properties":{"filtro":{"type":"string"},"solo_criticos":{"type":"boolean"}},"required":[]}}},
+      { "type":"function","function":{ "name":"facturas_recientes","description":"Ultimas facturas.","parameters":{"type":"object","properties":{"limite":{"type":"integer"}},"required":[]}}},
+      { "type":"function","function":{ "name":"kpis_mes","description":"KPIs del mes: ventas, facturas, variacion vs anterior.","parameters":{"type":"object","properties":{},"required":[]}}},
+      { "type":"function","function":{ "name":"clientes_top","description":"Mejores clientes por monto en periodo.","parameters":{"type":"object","properties":{"desde":{"type":"string"},"hasta":{"type":"string"},"limite":{"type":"integer"}},"required":["desde","hasta"]}}},
+      { "type":"function","function":{ "name":"buscar_articulo","description":"Articulo por nombre o referencia: precio, costo, margen, stock.","parameters":{"type":"object","properties":{"busqueda":{"type":"string"}},"required":["busqueda"]}}},
+      { "type":"function","function":{ "name":"ventas_por_canal","description":"Ventas por tipo de documento en periodo.","parameters":{"type":"object","properties":{"desde":{"type":"string"},"hasta":{"type":"string"}},"required":["desde","hasta"]}}},
+      { "type":"function","function":{ "name":"ordenes_produccion","description":"Ordenes de produccion activas o recientes.","parameters":{"type":"object","properties":{"solo_activas":{"type":"boolean"},"limite":{"type":"integer"}},"required":[]}}},
+      { "type":"function","function":{ "name":"valor_inventario","description":"Valor del inventario por categoria.","parameters":{"type":"object","properties":{},"required":[]}}},
+      { "type":"function","function":{ "name":"comparar_periodos","description":"Compara ventas entre dos periodos.","parameters":{"type":"object","properties":{"periodo1_desde":{"type":"string"},"periodo1_hasta":{"type":"string"},"periodo2_desde":{"type":"string"},"periodo2_hasta":{"type":"string"}},"required":["periodo1_desde","periodo1_hasta","periodo2_desde","periodo2_hasta"]}}},
+      { "type":"function","function":{ "name":"detalle_factura","description":"Detalle de una factura por ID.","parameters":{"type":"object","properties":{"factura_id":{"type":"integer"}},"required":["factura_id"]}}},
+      { "type":"function","function":{ "name":"facturas_cliente","description":"Facturas de un cliente por nombre o NIT.","parameters":{"type":"object","properties":{"cliente":{"type":"string"},"desde":{"type":"string"},"hasta":{"type":"string"},"limite":{"type":"integer"}},"required":["cliente"]}}},
+      { "type":"function","function":{ "name":"margen_productos","description":"Articulos por margen de utilidad.","parameters":{"type":"object","properties":{"orden":{"type":"string","enum":["mejor","peor"]},"limite":{"type":"integer"}},"required":[]}}}
     ]
     """)!.AsArray();
 
@@ -269,7 +77,7 @@ public class ChatbotService : IChatbotService
         {
             case "resumen_hoy":
             {
-                var hoy = DateTime.Today;
+                var hoy = NexoApi.Common.ColombiaClock.Today;
                 var row = await con.QueryFirstOrDefaultAsync<dynamic>("""
                     SELECT ISNULL(SUM(tot.Total),0)  AS TotalVentas,
                            COUNT(*)                  AS TotalFacturas,
@@ -389,7 +197,7 @@ public class ChatbotService : IChatbotService
 
             case "kpis_mes":
             {
-                var hoy          = DateTime.Today;
+                var hoy          = NexoApi.Common.ColombiaClock.Today;
                 var inicioMes    = new DateTime(hoy.Year, hoy.Month, 1);
                 var inicioMesAnt = inicioMes.AddMonths(-1);
                 var finMesAnt    = inicioMes.AddDays(-1);
@@ -733,21 +541,17 @@ public class ChatbotService : IChatbotService
         var apiKey = _cfg["Groq:ApiKey"] ?? throw new InvalidOperationException("Groq:ApiKey no configurada.");
         var model  = _cfg["Groq:Model"]  ?? "openai/gpt-oss-120b";
 
-        var empresa = await _config.ObtenerEmpresaAsync();
+        string nombreEmpresa;
+        try { nombreEmpresa = (await _config.ObtenerEmpresaAsync()).NombreEmpresa; }
+        catch { nombreEmpresa = "NEXO ERP"; }
 
+        var hoy = NexoApi.Common.ColombiaClock.Now;
         var sysPrompt = $"""
-            Eres el asistente de NEXO ERP para {empresa.NombreEmpresa}. Fecha: {DateTime.Now:dd/MM/yyyy HH:mm}.
-            Responde en espanol. Usa tools para datos reales; nunca inventes cifras.
-            Formato montos: $1.234.567 (puntos de miles).
-
-            Modulos disponibles en NEXO: Facturacion/Ventas, Inventario, Catalogo de articulos,
-            Produccion (ordenes), CRM/Clientes, Reportes, RRHH, Compras, Logistica, Proyectos.
-
-            Si te preguntan algo fuera de tus herramientas (configuracion del sistema, soporte tecnico,
-            contabilidad, nomina u otro tema no listado), responde amablemente que eso va mas alla
-            de lo que puedes consultar y sugiere contactar al administrador del sistema.
-            Si un tool falla o no retorna datos, informa al usuario con un mensaje claro y util;
-            no digas simplemente error -- explica que no encontraste y sugiere que mas puede preguntar.
+            Asistente analitico NEXO ERP · {nombreEmpresa} · {hoy:dd/MM/yyyy}.
+            Idioma: espanol. Montos: $1.234.567. Nunca inventes cifras, usa tools.
+            Analisis/recomendaciones: combina top_articulos+margen_productos y da conclusion accionable con 3-5 items concretos.
+            Resumen negocio: kpis_mes+resumen_hoy. Stock critico: consultar_stock(solo_criticos=true).
+            Si no hay tool para la pregunta, dilo brevemente. Respuestas cortas y directas.
             """;
 
         static JsonObject Msg(string role, string content) =>
@@ -756,8 +560,8 @@ public class ChatbotService : IChatbotService
         var messages = new JsonArray();
         messages.Add(Msg("system", sysPrompt));
         // Limite de 6 mensajes anteriores (3 turnos) para controlar tokens
-        var historialReciente = req.Historial.Count > 6
-            ? req.Historial.TakeLast(6).ToList()
+        var historialReciente = req.Historial.Count > 4
+            ? req.Historial.TakeLast(4).ToList()
             : req.Historial;
         foreach (var m in historialReciente)
             messages.Add(Msg(m.Rol, m.Contenido));
@@ -766,7 +570,7 @@ public class ChatbotService : IChatbotService
         // Loop con tool calls (max 4 rondas)
         string respuestaFinal = "Lo siento, no pude procesar tu consulta.";
 
-        for (int ronda = 0; ronda < 4; ronda++)
+        for (int ronda = 0; ronda < 6; ronda++)
         {
             var body = new JsonObject
             {
@@ -774,7 +578,7 @@ public class ChatbotService : IChatbotService
                 ["messages"]    = messages.DeepClone(),
                 ["tools"]       = _tools.DeepClone(),
                 ["tool_choice"] = "auto",
-                ["max_tokens"]  = 1024,
+                ["max_tokens"]  = 1500,
                 ["temperature"] = 0.2
             };
 
@@ -787,7 +591,13 @@ public class ChatbotService : IChatbotService
             if (!resp.IsSuccessStatusCode)
             {
                 _log.LogError("Groq error {Status}: {Body}", resp.StatusCode, raw);
-                respuestaFinal = "No pude conectarme al asistente. Intenta de nuevo en un momento.";
+                respuestaFinal = (int)resp.StatusCode switch
+                {
+                    401 => "API key de Groq inválida o expirada. Verifica la configuración.",
+                    429 => "Límite de solicitudes Groq alcanzado. Intenta en unos segundos.",
+                    503 => "Servicio Groq no disponible temporalmente. Intenta de nuevo.",
+                    _   => $"Error Groq {(int)resp.StatusCode}. Revisa los logs del servidor."
+                };
                 break;
             }
 

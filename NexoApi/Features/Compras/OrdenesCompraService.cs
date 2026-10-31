@@ -8,7 +8,7 @@ namespace NexoApi.Features.Compras;
 public interface IOrdenesCompraService
 {
     Task<int> CrearAsync(CrearOrdenCompraRequest request, int usuarioId);
-    Task<IEnumerable<OrdenCompraResumen>> ListarAsync(string? estado);
+    Task<IEnumerable<OrdenCompraResumen>> ListarAsync(string? estado, bool soloActivas = false, int pagina = 1, int tamano = 500);
     Task<IEnumerable<OrdenCompraDetalleItem>> ObtenerDetalleAsync(int ordenCompraId);
     Task<(int LoteID, decimal NuevoCostoPromedio)> RecibirLineaAsync(int ordenCompraDetalleId, RecibirLineaOrdenCompraRequest request, int usuarioId);
 
@@ -20,6 +20,8 @@ public interface IOrdenesCompraService
 
     Task<IEnumerable<ComparacionPrecioRow>> ComparacionPreciosAsync(int? articuloId, int? proveedorId);
     Task EliminarOrdenCompraAsync(int ordenId);
+    Task<EntradasVisionsPaginadasResponse> ListarEntradasVisionsAsync(int pagina = 1, int tamano = 50);
+    Task<IEnumerable<OrdenCompraResumen>> ListarPorProveedorAsync(int proveedorId);
 }
 
 public class OrdenesCompraService : IOrdenesCompraService
@@ -80,11 +82,12 @@ public class OrdenesCompraService : IOrdenesCompraService
         }
     }
 
-    public async Task<IEnumerable<OrdenCompraResumen>> ListarAsync(string? estado)
+    public async Task<IEnumerable<OrdenCompraResumen>> ListarAsync(string? estado, bool soloActivas = false, int pagina = 1, int tamano = 500)
     {
         using var connection = _db.CreateConnection();
 
-        const string sql = @"
+        var offset = (pagina - 1) * tamano;
+        var sql = $@"
             SELECT oc.OrdenCompraID, oc.Codigo, p.RazonSocial AS Proveedor, oc.EstadoOC,
                    oc.FechaEmision, SUM(d.CantidadSolicitada * d.CostoUnitario) AS Total, oc.FechaRecepcion,
                    oc.ExportadoVisions, oc.NroDocVisions, oc.TipDocVisions
@@ -92,13 +95,31 @@ public class OrdenesCompraService : IOrdenesCompraService
             JOIN Catalogo.Proveedores p ON p.ProveedorID = oc.ProveedorID
             JOIN Compras.OrdenesCompraDetalle d ON d.OrdenCompraID = oc.OrdenCompraID
             WHERE (@Estado IS NULL OR oc.EstadoOC = @Estado)
-              AND oc.FechaEmision >= DATEADD(MONTH, -6, SYSUTCDATETIME())
+              AND (@SoloActivas = 0 OR oc.EstadoOC != 'RECIBIDA')
+              AND (@SoloActivas = 1 OR oc.FechaEmision >= DATEADD(MONTH, -6, SYSUTCDATETIME()))
             GROUP BY oc.OrdenCompraID, oc.Codigo, p.RazonSocial, oc.EstadoOC, oc.FechaEmision, oc.FechaRecepcion,
                      oc.ExportadoVisions, oc.NroDocVisions, oc.TipDocVisions
             ORDER BY oc.FechaEmision DESC
-            OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY";
+            OFFSET {offset} ROWS FETCH NEXT {tamano} ROWS ONLY";
 
-        return await connection.QueryAsync<OrdenCompraResumen>(sql, new { Estado = estado });
+        return await connection.QueryAsync<OrdenCompraResumen>(sql, new { Estado = estado, SoloActivas = soloActivas ? 1 : 0 });
+    }
+
+    public async Task<IEnumerable<OrdenCompraResumen>> ListarPorProveedorAsync(int proveedorId)
+    {
+        using var connection = _db.CreateConnection();
+        const string sql = @"
+            SELECT oc.OrdenCompraID, oc.Codigo, p.RazonSocial AS Proveedor, oc.EstadoOC,
+                   oc.FechaEmision, SUM(d.CantidadSolicitada * d.CostoUnitario) AS Total, oc.FechaRecepcion,
+                   oc.ExportadoVisions, oc.NroDocVisions, oc.TipDocVisions
+            FROM Compras.OrdenesCompra oc
+            JOIN Catalogo.Proveedores p ON p.ProveedorID = oc.ProveedorID
+            JOIN Compras.OrdenesCompraDetalle d ON d.OrdenCompraID = oc.OrdenCompraID
+            WHERE oc.ProveedorID = @ProveedorID
+            GROUP BY oc.OrdenCompraID, oc.Codigo, p.RazonSocial, oc.EstadoOC, oc.FechaEmision, oc.FechaRecepcion,
+                     oc.ExportadoVisions, oc.NroDocVisions, oc.TipDocVisions
+            ORDER BY oc.FechaEmision DESC";
+        return await connection.QueryAsync<OrdenCompraResumen>(sql, new { ProveedorID = proveedorId });
     }
 
     public async Task<IEnumerable<OrdenCompraDetalleItem>> ObtenerDetalleAsync(int ordenCompraId)
@@ -246,31 +267,53 @@ public class OrdenesCompraService : IOrdenesCompraService
     {
         using var connection = _db.CreateConnection();
         return await connection.QueryAsync<ComparacionPrecioRow>(@"
-            WITH UltimoPrecio AS (
-                SELECT d.ArticuloID, oc.ProveedorID, d.CostoUnitario,
-                       ROW_NUMBER() OVER (PARTITION BY d.ArticuloID, oc.ProveedorID
-                                          ORDER BY oc.FechaEmision DESC, oc.OrdenCompraID DESC) AS rn
+            WITH DatosCompra AS (
+                -- Pedidos NEXO
+                SELECT d.ArticuloID,
+                       oc.ProveedorID,
+                       d.CostoUnitario,
+                       oc.FechaEmision                       AS Fecha,
+                       CAST(oc.OrdenCompraID AS VARCHAR(80)) AS DocRef
                 FROM Compras.OrdenesCompraDetalle d
                 JOIN Compras.OrdenesCompra oc ON oc.OrdenCompraID = d.OrdenCompraID
+
+                UNION ALL
+
+                -- Entradas desde Visions
+                SELECT t.ArticuloID,
+                       p.ProveedorID,
+                       ISNULL(e.CostoArticuloVisions, 0)                                           AS CostoUnitario,
+                       e.FechaEventoOrigen                                                          AS Fecha,
+                       ISNULL(e.TipDoc,'') + '|' + ISNULL(e.NroDoc,'') + '|' + ISNULL(e.NitCliente,'') AS DocRef
+                FROM Integracion.EventosEntrantes e
+                JOIN Catalogo.Tarjetas    t ON t.Referencia = e.CodigoArticuloVisions
+                JOIN Catalogo.Proveedores p ON p.NIT        = e.NitCliente
+                WHERE e.TipoEvento = 'ENTRADA_COMPRA'
+                  AND e.Procesado  = 1
+                  AND ISNULL(e.CostoArticuloVisions, 0) > 0
+            ),
+            UltimoPrecio AS (
+                SELECT ArticuloID, ProveedorID, CostoUnitario,
+                       ROW_NUMBER() OVER (PARTITION BY ArticuloID, ProveedorID ORDER BY Fecha DESC) AS rn
+                FROM DatosCompra
             )
             SELECT
                 a.ArticuloID, a.Referencia AS SKU, a.Nombre AS Articulo,
                 p.ProveedorID, p.RazonSocial AS Proveedor,
-                COUNT(DISTINCT oc.OrdenCompraID) AS TotalPedidos,
-                MIN(d.CostoUnitario)                      AS PrecioMin,
-                MAX(d.CostoUnitario)                      AS PrecioMax,
-                CAST(AVG(d.CostoUnitario) AS DECIMAL(18,4)) AS PrecioPromedio,
-                up.CostoUnitario                          AS UltimoPrecio,
-                MAX(oc.FechaEmision)                      AS UltimaCompra
-            FROM Compras.OrdenesCompraDetalle d
-            JOIN Compras.OrdenesCompra oc ON oc.OrdenCompraID = d.OrdenCompraID
-            JOIN Catalogo.Tarjetas a    ON a.ArticuloID = d.ArticuloID
-            JOIN Catalogo.Proveedores p ON p.ProveedorID = oc.ProveedorID
-            JOIN UltimoPrecio up ON up.ArticuloID = d.ArticuloID
-                                 AND up.ProveedorID = oc.ProveedorID
+                COUNT(DISTINCT dc.DocRef)                  AS TotalPedidos,
+                MIN(dc.CostoUnitario)                      AS PrecioMin,
+                MAX(dc.CostoUnitario)                      AS PrecioMax,
+                CAST(AVG(dc.CostoUnitario) AS DECIMAL(18,4)) AS PrecioPromedio,
+                up.CostoUnitario                           AS UltimoPrecio,
+                MAX(dc.Fecha)                              AS UltimaCompra
+            FROM DatosCompra dc
+            JOIN Catalogo.Tarjetas    a  ON a.ArticuloID  = dc.ArticuloID
+            JOIN Catalogo.Proveedores p  ON p.ProveedorID = dc.ProveedorID
+            JOIN UltimoPrecio up ON up.ArticuloID  = dc.ArticuloID
+                                 AND up.ProveedorID = dc.ProveedorID
                                  AND up.rn = 1
-            WHERE (@articuloId IS NULL OR d.ArticuloID  = @articuloId)
-              AND (@proveedorId IS NULL OR oc.ProveedorID = @proveedorId)
+            WHERE (@articuloId  IS NULL OR dc.ArticuloID  = @articuloId)
+              AND (@proveedorId IS NULL OR dc.ProveedorID = @proveedorId)
             GROUP BY a.ArticuloID, a.Referencia, a.Nombre, p.ProveedorID, p.RazonSocial, up.CostoUnitario
             ORDER BY a.Nombre, p.RazonSocial",
             new { articuloId, proveedorId });
@@ -315,4 +358,95 @@ public class OrdenesCompraService : IOrdenesCompraService
         }
         catch { tx.Rollback(); throw; }
     }
+
+    public async Task<EntradasVisionsPaginadasResponse> ListarEntradasVisionsAsync(int pagina = 1, int tamano = 50)
+    {
+        var offset = (pagina - 1) * tamano;
+        using var connection = _db.CreateConnection();
+
+        // SQL Server 2016-compat: CTE de documentos paginados + conteo total + lineas de esa pagina
+        const string sql = @"
+            WITH Docs AS (
+                SELECT
+                    ISNULL(TipDoc, '') AS TipDoc,
+                    ISNULL(NroDoc, '') AS NroDoc,
+                    ISNULL(NitCliente, '') AS NitProveedor,
+                    ISNULL(CentroCostoID, 0) AS CentroCostoID,
+                    MIN(FechaEventoOrigen) AS FechaDocumento,
+                    MAX(FechaProcesado) AS FechaProcesado,
+                    CAST(SUM(Cantidad * ISNULL(CostoArticuloVisions, 0)) AS DECIMAL(18,2)) AS Total,
+                    COUNT(*) OVER () AS TotalRegistros
+                FROM Integracion.EventosEntrantes
+                WHERE TipoEvento = 'ENTRADA_COMPRA' AND Procesado = 1
+                GROUP BY TipDoc, NroDoc, NitCliente, CentroCostoID
+            )
+            SELECT TipDoc, NroDoc, NitProveedor, CentroCostoID,
+                   FechaDocumento, FechaProcesado, Total, TotalRegistros
+            FROM Docs
+            ORDER BY FechaDocumento DESC
+            OFFSET @Offset ROWS FETCH NEXT @Tamano ROWS ONLY;
+
+            WITH Docs AS (
+                SELECT
+                    ISNULL(TipDoc, '') AS TipDoc,
+                    ISNULL(NroDoc, '') AS NroDoc,
+                    ISNULL(NitCliente, '') AS NitProveedor,
+                    ISNULL(CentroCostoID, 0) AS CentroCostoID
+                FROM Integracion.EventosEntrantes
+                WHERE TipoEvento = 'ENTRADA_COMPRA' AND Procesado = 1
+                GROUP BY TipDoc, NroDoc, NitCliente, CentroCostoID
+                ORDER BY MIN(FechaEventoOrigen) DESC
+                OFFSET @Offset ROWS FETCH NEXT @Tamano ROWS ONLY
+            )
+            SELECT
+                ISNULL(e.TipDoc, '') AS TipDoc,
+                ISNULL(e.NroDoc, '') AS NroDoc,
+                ISNULL(e.NitCliente, '') AS NitProveedor,
+                ISNULL(e.CentroCostoID, 0) AS CentroCostoID,
+                e.CodigoArticuloVisions AS CodigoVisions,
+                ISNULL(e.NombreArticuloVisions, '') AS NombreVisions,
+                e.Cantidad,
+                CAST(ISNULL(e.CostoArticuloVisions, 0) AS DECIMAL(18,4)) AS Costo
+            FROM Integracion.EventosEntrantes e
+            JOIN Docs d
+              ON ISNULL(e.TipDoc,'') = d.TipDoc
+             AND ISNULL(e.NroDoc,'') = d.NroDoc
+             AND ISNULL(e.NitCliente,'') = d.NitProveedor
+             AND ISNULL(e.CentroCostoID,0) = d.CentroCostoID
+            WHERE e.TipoEvento = 'ENTRADA_COMPRA' AND e.Procesado = 1;";
+
+        using var multi = await connection.QueryMultipleAsync(sql, new { Offset = offset, Tamano = tamano });
+        var headers = (await multi.ReadAsync<EntradaVisionsHeaderFlat>()).ToList();
+        var lineas  = await multi.ReadAsync<EntradaVisionsLineaFlat>();
+
+        int total = headers.FirstOrDefault()?.TotalRegistros ?? 0;
+
+        var lineasPorDoc = lineas
+            .GroupBy(l => (l.TipDoc, l.NroDoc, l.NitProveedor, l.CentroCostoID))
+            .ToDictionary(
+                g => g.Key,
+                g => g.Select(l => new EntradaVisionsLineaItem(l.CodigoVisions, l.NombreVisions, l.Cantidad, l.Costo)).ToList());
+
+        var items = headers.Select(h =>
+        {
+            var key = (h.TipDoc, h.NroDoc, h.NitProveedor, h.CentroCostoID);
+            return new EntradaVisionsDocItem(
+                h.TipDoc, h.NroDoc, h.NitProveedor, (int?)h.CentroCostoID,
+                h.FechaDocumento, h.FechaProcesado, h.Total,
+                lineasPorDoc.GetValueOrDefault(key) ?? new());
+        }).ToList();
+
+        return new EntradasVisionsPaginadasResponse(items, total);
+    }
+
+    private record EntradaVisionsHeaderFlat(
+        string TipDoc, string NroDoc, string NitProveedor,
+        int CentroCostoID, DateTime FechaDocumento, DateTime? FechaProcesado, decimal Total,
+        int TotalRegistros
+    );
+
+    private record EntradaVisionsLineaFlat(
+        string TipDoc, string NroDoc, string NitProveedor, int CentroCostoID,
+        string CodigoVisions, string NombreVisions, decimal Cantidad, decimal Costo
+    );
 }

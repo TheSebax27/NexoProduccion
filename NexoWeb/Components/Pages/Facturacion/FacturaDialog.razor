@@ -5,6 +5,7 @@
 @inject INexoApiClient ApiClient
 @inject IDialogService DialogService
 @inject NavigationManager Nav
+@inject NexoWeb.Common.Auth.ConfiguracionEmpresaState ConfiguracionEmpresa
 
 <MudDialog>
     <TitleContent>
@@ -471,6 +472,18 @@
         linea.PrecioUnitario = art?.PrecioVenta ?? 0;
         linea.UsarPrecioCatalogo = true;
         linea.UltimoPrecio = null;
+
+        if (ConfiguracionEmpresa.PreciosPorSede && _centroCostoId is > 0 && art is not null)
+        {
+            try
+            {
+                var precioCentro = await ApiClient.GetAsync<PrecioPorCentroItem>(
+                    $"api/catalogo/articulos/{art.ArticuloID}/precio-por-centro/{_centroCostoId}");
+                if (precioCentro is not null && precioCentro.PPublico > 0)
+                    linea.PrecioUnitario = precioCentro.PPublico;
+            }
+            catch { /* no crítico */ }
+        }
 
         if (art is not null && _clienteId is > 0)
         {

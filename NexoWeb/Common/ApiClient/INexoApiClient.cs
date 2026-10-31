@@ -10,6 +10,7 @@ public interface INexoApiClient
     // cualquier endpoint de NexoApi, sin que este cliente tenga que
     // conocer cada modulo de negocio uno por uno.
     Task<T?> GetAsync<T>(string ruta);
+    Task<T?> GetAsync<T>(string ruta, CancellationToken ct);
 
     // Para descargas (Excel, PDF): trae los bytes crudos ya autenticados con
     // el JWT -- un <a href> plano no puede mandar ese header.

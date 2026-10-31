@@ -334,7 +334,7 @@ public class PlanificacionService : IPlanificacionService
         using var connection = _db.CreateConnection();
 
         // PrimerDiaMesActual calculado en C# para pasarlo como parámetro.
-        var hoyMes = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        var hoyMes = new DateTime(NexoApi.Common.ColombiaClock.Today.Year, NexoApi.Common.ColombiaClock.Today.Month, 1);
 
         const string sql = @"
             WITH Consumo AS (

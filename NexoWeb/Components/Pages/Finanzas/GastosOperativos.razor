@@ -202,8 +202,8 @@ else
     private List<CentroCostoItem> _centrosCosto = new();
     private bool _cargando = true;
     private string? _errorCarga;
-    private DateTime? _desde = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
-    private DateTime? _hasta = DateTime.Today;
+    private DateTime? _desde = new DateTime(NexoWeb.Common.ColombiaClock.Today.Year, NexoWeb.Common.ColombiaClock.Today.Month, 1);
+    private DateTime? _hasta = NexoWeb.Common.ColombiaClock.Today;
     private string? _filtroCategoria;
 
     private IEnumerable<GastoItem> _gastosPorFecha =>

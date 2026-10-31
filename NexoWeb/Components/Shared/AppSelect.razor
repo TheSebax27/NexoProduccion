@@ -3,6 +3,7 @@
               Items="@items" Value="_id" ValueChanged="OnCambio"
               Style="max-width:420px" Class="mb-4" /> *@
 @typeparam TValue
+@implements IAsyncDisposable
 @inject IJSRuntime JS
 
 <div class="app-select-wrap @Class" style="@Style" @ref="_wrapRef">
@@ -27,27 +28,28 @@
     @if (_open)
     {
         <div class="app-sel-backdrop" @onclick="Close"></div>
-        <div class="app-sel-list" @ref="_listRef">
-            @if (!string.IsNullOrEmpty(Placeholder))
-            {
-                <div class="app-sel-item app-sel-item--ph" @onclick="() => Pick(default)">
-                    @Placeholder
-                </div>
-            }
-            @foreach (var item in FilteredItems)
-            {
-                bool sel = EqualityComparer<TValue?>.Default.Equals(item.ItemValue, Value);
-                <div class="app-sel-item @(sel ? "app-sel-item--active" : "")"
-                     @onclick="() => Pick(item.ItemValue)">
-                    @item.Label
-                </div>
-            }
-            @if (!FilteredItems.Any())
-            {
-                <div class="app-sel-item app-sel-item--ph" style="pointer-events:none">Sin resultados</div>
-            }
-        </div>
     }
+    @* List always rendered — JS teleports it to document.body when open to escape dialog transform context *@
+    <div class="app-sel-list" @ref="_listRef">
+        @if (!string.IsNullOrEmpty(Placeholder))
+        {
+            <div class="app-sel-item app-sel-item--ph" @onclick="() => Pick(default)">
+                @Placeholder
+            </div>
+        }
+        @foreach (var item in FilteredItems)
+        {
+            bool sel = EqualityComparer<TValue?>.Default.Equals(item.ItemValue, Value);
+            <div class="app-sel-item @(sel ? "app-sel-item--active" : "")"
+                 @onclick="() => Pick(item.ItemValue)">
+                @item.Label
+            </div>
+        }
+        @if (!FilteredItems.Any())
+        {
+            <div class="app-sel-item app-sel-item--ph" style="pointer-events:none">Sin resultados</div>
+        }
+    </div>
 </div>
 
 @code {
@@ -64,6 +66,7 @@
     private ElementReference _listRef;
     private bool _open;
     private bool _positionPending;
+    private bool _returnPending;
     private string _search = "";
 
     private string? CurrentLabel =>
@@ -82,6 +85,18 @@
             try { await JS.InvokeVoidAsync("nexoAppSelect.positionList", _wrapRef, _listRef); }
             catch { }
         }
+        else if (!_open && _returnPending)
+        {
+            _returnPending = false;
+            try { await JS.InvokeVoidAsync("nexoAppSelect.returnList", _wrapRef, _listRef); }
+            catch { }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await JS.InvokeVoidAsync("nexoAppSelect.returnList", _wrapRef, _listRef); }
+        catch { }
     }
 
     private void Open()
@@ -96,6 +111,7 @@
     {
         _search = "";
         _open = false;
+        _returnPending = true;
     }
 
     private void ToggleArrow()
@@ -116,6 +132,7 @@
     {
         _search = "";
         _open = false;
+        _returnPending = true;
         await ValueChanged.InvokeAsync(val);
     }
 }

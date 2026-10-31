@@ -55,9 +55,9 @@ public class RrhhService : IRrhhService
         using var connection = _db.CreateConnection();
 
         const string sql = @"
-            INSERT INTO Rrhh.Empleados (Nombres, Apellidos, CargoID, CentroCostoID, FechaIngreso, Telefono, Email, JefeDirectoID, TarifaHora)
+            INSERT INTO Rrhh.Empleados (Nombres, Apellidos, CargoID, CentroCostoID, FechaIngreso, Telefono, Email, JefeDirectoID, TarifaHora, TipoSangre)
             OUTPUT INSERTED.EmpleadoID
-            VALUES (@Nombres, @Apellidos, @CargoID, @CentroCostoID, @FechaIngreso, @Telefono, @Email, @JefeDirectoID, @TarifaHora)";
+            VALUES (@Nombres, @Apellidos, @CargoID, @CentroCostoID, @FechaIngreso, @Telefono, @Email, @JefeDirectoID, @TarifaHora, @TipoSangre)";
 
         return await connection.ExecuteScalarAsync<int>(sql, r);
     }
@@ -80,7 +80,7 @@ public class RrhhService : IRrhhService
                    CAST(CASE WHEN EXISTS (
                        SELECT 1 FROM Seguridad.Usuarios u WHERE u.EmpleadoID = e.EmpleadoID
                    ) THEN 1 ELSE 0 END AS BIT) AS TieneUsuario,
-                   e.TarifaHora
+                   e.TarifaHora, e.TipoSangre
             FROM Rrhh.Empleados e
             LEFT JOIN Organizacion.CentrosCosto cc ON cc.CentroCostoID = e.CentroCostoID
             LEFT JOIN Rrhh.Cargos c ON c.CargoID = e.CargoID
@@ -139,13 +139,13 @@ public class RrhhService : IRrhhService
                 UPDATE Rrhh.Empleados
                 SET Nombres = @Nombres, Apellidos = @Apellidos, CargoID = @CargoID, CentroCostoID = @CentroCostoID,
                     FechaIngreso = @FechaIngreso, Telefono = @Telefono, Email = @Email, Estado = @Estado,
-                    JefeDirectoID = @JefeDirectoID, TarifaHora = @TarifaHora
+                    JefeDirectoID = @JefeDirectoID, TarifaHora = @TarifaHora, TipoSangre = @TipoSangre
                 WHERE EmpleadoID = @EmpleadoId";
 
             await connection.ExecuteAsync(sql, new
             {
                 EmpleadoId = empleadoId,
-                r.Nombres, r.Apellidos, r.CargoID, r.CentroCostoID, r.FechaIngreso, r.Telefono, r.Email, r.Estado, r.JefeDirectoID, r.TarifaHora
+                r.Nombres, r.Apellidos, r.CargoID, r.CentroCostoID, r.FechaIngreso, r.Telefono, r.Email, r.Estado, r.JefeDirectoID, r.TarifaHora, r.TipoSangre
             }, transaction);
 
             if (actual.CargoID != r.CargoID)

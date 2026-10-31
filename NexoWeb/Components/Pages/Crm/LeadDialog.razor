@@ -45,6 +45,14 @@
                                      MinCharacters="0" MaxItems="10"
                                      Placeholder="@(_deptSeleccionado == null ? "Seleccione departamento primero" : "Buscar ciudad...")" />
                 </MudItem>
+                <MudItem xs="12" md="6">
+                    <AppSelect TValue="string?" @bind-Value="_fuenteContacto" Label="Fuente del Contacto"
+                               Items="@(new AppSelectItem<string?>[]{ new("Referido","Referido"), new("Redes Sociales","Redes Sociales"), new("Llamada en Frío","Llamada en Frio"), new("Página Web","Pagina Web"), new("Feria o Evento","Feria o Evento"), new("Otro","Otro") })" />
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <AppSelect TValue="int?" @bind-Value="_responsableId" Label="Responsable Comercial"
+                               Items="@(Empleados.Select(e => new AppSelectItem<int?>($"{e.Nombres} {e.Apellidos}", (int?)e.EmpleadoID)))" />
+                </MudItem>
             </MudGrid>
         }
         else

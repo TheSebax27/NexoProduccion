@@ -1,4 +1,4 @@
-@using NexoWeb.Common.Dtos
+﻿@using NexoWeb.Common.Dtos
 @using NexoWeb.Common.Helpers
 @inject INexoApiClient ApiClient
 @inject ISnackbar Snackbar
@@ -357,7 +357,7 @@
 
     private decimal _montoPago;
     private string _metodoPago = "EFECTIVO";
-    private DateTime? _fechaPago = DateTime.Today;
+    private DateTime? _fechaPago = NexoWeb.Common.ColombiaClock.Today;
     private string? _notasPago;
 
     private bool _hayInsuficientes => _lineasStock.Any(l => l.EsInsuficiente);
@@ -412,8 +412,11 @@
 
     private async Task CargarAsync()
     {
-        _lineas = await ApiClient.GetAsync<List<FacturaLineaItem>>($"api/facturacion/facturas/{_facturaActual.FacturaID}/lineas") ?? new();
-        _pagos = await ApiClient.GetAsync<List<PagoItem>>($"api/facturacion/facturas/{_facturaActual.FacturaID}/pagos") ?? new();
+        var tLineas = ApiClient.GetAsync<List<FacturaLineaItem>>($"api/facturacion/facturas/{_facturaActual.FacturaID}/lineas");
+        var tPagos  = ApiClient.GetAsync<List<PagoItem>>($"api/facturacion/facturas/{_facturaActual.FacturaID}/pagos");
+        await Task.WhenAll(tLineas, tPagos);
+        _lineas = tLineas.Result ?? new();
+        _pagos  = tPagos.Result  ?? new();
         _montoPago = _facturaActual.SaldoPendiente > 0 ? _facturaActual.SaldoPendiente : 0;
     }
 

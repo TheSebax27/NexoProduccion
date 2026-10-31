@@ -34,6 +34,15 @@ public class TenantMiddleware
 
         context.Items["Nexo_TenantHost"] = host;
 
+        // Endpoints sin tenant ni DB (accedidos directamente por el navegador sin X-Nexo-Host)
+        var path = context.Request.Path.Value ?? "";
+        if (path.StartsWith("/api/utils/", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/api/utils", StringComparison.OrdinalIgnoreCase))
+        {
+            await _next(context);
+            return;
+        }
+
         if (EsLocalhost(host))
         {
             // Busca la primera ConnectionString de NEXO no vacía (ignora NexoDb="" de producción).

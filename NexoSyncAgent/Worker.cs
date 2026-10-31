@@ -18,6 +18,7 @@ public class Worker : BackgroundService
     private readonly string _version;
     // Timestamp de la ultima sync de clientes exitosa (persiste durante la vida del servicio).
     private DateTime? _ultimaSyncClientes;
+    private DateTime? _ultimaSyncCombos;
     // Timestamps para el sync completo Visions → NEXO (full scan, se limita a 1 vez por hora).
     private DateTime _ultimaSyncVisionsANexoClientes   = DateTime.MinValue;
     private DateTime _ultimaSyncVisionsANexoProveedores = DateTime.MinValue;
@@ -115,13 +116,14 @@ public class Worker : BackgroundService
                 //     Corre aunque la sync esté pausada: el objetivo es limpiar antes de reanudar.
                 if (purgaRequerida && centroCostoVisions is not null)
                 {
-                    _logger.LogWarning("PURGA DE DATOS DE PRUEBA solicitada para CENTROCOSTO {CC}. Borrando NEXO_VentasExportadas y NEXO_EntradasExportadas en Visions...", centroCostoVisions);
+                    _logger.LogWarning("PURGA solicitada para CENTROCOSTO {CC}. Borrando NEXO_VentasExportadas, NEXO_EntradasExportadas y NEXO_VentasExportadasPrecios en Visions...", centroCostoVisions);
                     try
                     {
                         using var connVisions = scope.ServiceProvider.GetRequiredService<NexoSyncAgent.VisionsData.IVisionsConnectionFactory>().CreateConnection();
                         var param = new { CC = centroCostoVisions.Value };
                         await connVisions.ExecuteAsync("DELETE FROM dbo.NEXO_VentasExportadas WHERE CENTROCOSTO = @CC", param);
                         await connVisions.ExecuteAsync("DELETE FROM dbo.NEXO_EntradasExportadas WHERE CENTROCOSTO = @CC", param);
+                        await connVisions.ExecuteAsync("DELETE FROM dbo.NEXO_VentasExportadasPrecios WHERE CENTROCOSTO = @CC", param);
                         await apiClient.ResetPurgaVisionsAsync(stoppingToken);
                         _logger.LogInformation("Purga Visions completada para CENTROCOSTO {CC}.", centroCostoVisions);
                     }
@@ -241,6 +243,25 @@ public class Worker : BackgroundService
                             _logger.LogError(exAd, "Error en sync adicionales");
                     }
 
+                    // 5d. Combos NEXO ↔ Visions bidireccional.
+                    //     Va despues de adicionales: los articulos item del combo ya existen.
+                    //     Aislado: si la migracion SQL de NEXO (migration_combos_sync_v1.sql)
+                    //     aun no se ejecuto, el fallo no interrumpe el resto del ciclo.
+                    try
+                    {
+                        var tareaCombos = scope.ServiceProvider.GetRequiredService<TareaSincronizarCombos>();
+                        await tareaCombos.EjecutarAsync(_ultimaSyncCombos, stoppingToken);
+                        _ultimaSyncCombos = DateTime.Now;
+                    }
+                    catch (Exception exComb)
+                    {
+                        if (exComb.Message.Contains("Invalid object name", StringComparison.OrdinalIgnoreCase)
+                         || exComb.Message.Contains("no existe", StringComparison.OrdinalIgnoreCase))
+                            _logger.LogWarning(exComb, "Sync combos omitido (migracion SQL pendiente?)");
+                        else
+                            _logger.LogError(exComb, "Error en sync combos");
+                    }
+
                     // 6. Clientes Visions → NEXO y NEXO → Visions.
                     //    Va ANTES de ventas: cuando se exporta una venta, el cliente ya existe
                     //    en NEXO con todos sus datos (nombre, telefono, municipio, departamento).
@@ -268,7 +289,21 @@ public class Worker : BackgroundService
                     var tareaVentas = scope.ServiceProvider.GetRequiredService<TareaExportarVentas>();
                     await tareaVentas.EjecutarAsync(centroCostoVisions!.Value, stoppingToken, fechaInicioSyncVentas);
 
-                    // 7b. Entradas de inventario Visions → NEXO (MOVDETALLEE, TIPOMOV ECO).
+                    // 7b. Anulaciones: documentos ya exportados que desaparecieron de MOVDETALLES.
+                    //     Emite NOTA DEVOLUCION en NEXO para revertir el descuento de stock.
+                    //     Va inmediatamente después de ventas: si la venta acaba de llegar,
+                    //     el ciclo anterior la exportó; esta tarea la detectaría solo si desapareció.
+                    try
+                    {
+                        var tareaAnulaciones = scope.ServiceProvider.GetRequiredService<TareaDetectarAnulaciones>();
+                        await tareaAnulaciones.EjecutarAsync(centroCostoVisions!.Value, stoppingToken);
+                    }
+                    catch (Exception exAnu)
+                    {
+                        _logger.LogError(exAnu, "Error en detección de anulaciones Visions");
+                    }
+
+                    // 7c. Entradas de inventario Visions → NEXO (MOVDETALLEE, TIPOMOV ECO).
                     //     Va inmediatamente despues de ventas: mismo flujo pero en sentido entrada.
                     //     Excluye documentos que vinieron de OC de NEXO (ya tienen Kardex).
                     //     Aislado en try/catch: si la migracion SQL aun no se ejecuto en NEXO,

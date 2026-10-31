@@ -24,7 +24,9 @@ builder.Services.AddScoped<TareaSincronizarClientes>();
 builder.Services.AddScoped<TareaSincronizarProveedores>();
 builder.Services.AddScoped<TareaSincronizarPedidos>();
 builder.Services.AddScoped<TareaSincronizarAdicionales>();
+builder.Services.AddScoped<TareaSincronizarCombos>();
 builder.Services.AddScoped<TareaExportarImagenesAVisions>();
+builder.Services.AddScoped<TareaDetectarAnulaciones>();
 
 // HttpClient tipado: cada vez que alguien pida INexoApiClient, le dan un
 // NexoApiClient ya configurado con la URL base y el header de autenticacion.

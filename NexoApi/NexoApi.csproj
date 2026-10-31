@@ -36,6 +36,8 @@
 		<!-- Acceso a Datos -->
 		<PackageReference Include="ClosedXML" Version="0.105.1" />
 		<PackageReference Include="Dapper" Version="2.1.79" />
+		<PackageReference Include="DocumentFormat.OpenXml" Version="3.3.0" />
+		<PackageReference Include="HtmlAgilityPack" Version="1.13.0" />
 		<PackageReference Include="Microsoft.Data.SqlClient" Version="7.0.2" />
 
 		<!-- Autenticación y JWT -->
@@ -50,6 +52,7 @@
 		<!-- OpenAPI y Swagger alineados para soportar tu código actual sin cambios -->
 		<PackageReference Include="Microsoft.OpenApi" Version="1.6.22" />
 		<PackageReference Include="Swashbuckle.AspNetCore" Version="6.6.2" />
+		<PackageReference Include="UglyToad.PdfPig" Version="1.7.0-custom-5" />
 	</ItemGroup>
 
 </Project>

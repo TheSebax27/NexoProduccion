@@ -23,13 +23,26 @@ public record CerrarOrdenProduccionRequest(
     DateTime? FechaVencimientoPT
 );
 
+public record CostoEstimadoOp(
+    decimal CostoMateriales,
+    decimal CostoMOD,
+    int NumEmpleados,
+    decimal CostoCIF,
+    int NumMaquinas,
+    decimal CostoTotal,
+    decimal CostoUnitarioEstimado
+);
+
 // Agregar a Common/Dtos/ProduccionDtos.cs
 public record TipoProduccionItem(int TipoProduccionID, string Codigo, string Nombre);
 
 public record RecetaResumen(
     int RecetaID, int ProductoTerminadoID, string ProductoTerminado, string NombreReceta, int Version,
-    decimal CantidadRendimientoBase, string UnidadRendimiento, bool Estado
+    decimal CantidadRendimientoBase, string UnidadRendimiento, bool Estado,
+    decimal CostoEstimado
 );
+
+public record RecetasPageResponse(List<RecetaResumen> Items, int Total);
 
 public record MaquinariaRecetaInput(int MaquinariaID, decimal? HorasEstimadasPorLote, string? Notas);
 public record MaquinariaOrdenInput(int MaquinariaID, decimal? HorasReales, string? Notas);
@@ -137,3 +150,22 @@ public record DesviacionConsumoItem(
 public record EmpleadoRecetaItem(int EmpleadoID, string Nombres, string Apellidos, string? Cargo, decimal? TarifaHora, decimal? HorasEstimadasPorLote, string? Notas);
 public record EmpleadoOrdenItem(int EmpleadoID, string Nombres, string Apellidos, string? Cargo, decimal? TarifaHora, decimal? HorasReales, string? Notas);
 public record EmpleadoOrdenInput(int EmpleadoID, decimal? HorasReales, string? Notas);
+
+// ---------- Subproductos de receta y OP ----------
+
+public record SubproductoRecetaItem(
+    int SubproductoBOMID, int RecetaID, int SubproductoID, string Subproducto,
+    string? Referencia, decimal CantidadPorLoteBase, string? Unidad,
+    int? BodegaDestinoID, string? BodegaDestino, bool Activo
+);
+
+public record AgregarSubproductoRecetaRequest(
+    int SubproductoID, decimal CantidadPorLoteBase, int? BodegaDestinoID
+);
+
+public record SubproductoOpItem(
+    long SubproductoOPID, int OrdenProduccionID, int SubproductoID,
+    string Subproducto, string? Referencia,
+    decimal CantidadGenerada, string? Unidad,
+    int? LoteID, long? KardexID, DateTime FechaGeneracion
+);

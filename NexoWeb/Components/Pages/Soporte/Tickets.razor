@@ -628,7 +628,7 @@
         }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true });
 
         var result = await dlg.Result;
-        if (!result.Canceled && result.Data is CrearTicketRequest req)
+        if (result is { Canceled: false } && result.Data is CrearTicketRequest req)
         {
             await Api.PostAsync("api/soporte/tickets", req);
             Snackbar.Add("Ticket creado", Severity.Success);
@@ -645,7 +645,7 @@
         }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true });
 
         var result = await dlg.Result;
-        if (!result.Canceled && result.Data is ActualizarTicketRequest req)
+        if (result is { Canceled: false } && result.Data is ActualizarTicketRequest req)
         {
             await Api.PutAsync($"api/soporte/tickets/{t.TicketID}", req);
             Snackbar.Add("Ticket actualizado", Severity.Success);

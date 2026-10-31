@@ -1,5 +1,7 @@
+﻿using Dapper;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using NexoApi.Common.Data;
 using NexoApi.Features.Soporte.Dtos;
 using System.Security.Claims;
 
@@ -11,7 +13,13 @@ namespace NexoApi.Features.Soporte;
 public class SoporteController : ControllerBase
 {
     private readonly ISoporteService _svc;
-    public SoporteController(ISoporteService svc) => _svc = svc;
+    private readonly IDbConnectionFactory _db;
+
+    public SoporteController(ISoporteService svc, IDbConnectionFactory db)
+    {
+        _svc = svc;
+        _db = db;
+    }
 
     private int UsuarioId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
@@ -85,8 +93,52 @@ public class SoporteController : ControllerBase
     public async Task<IActionResult> ResumenNps(
         [FromQuery] DateTime? desde, [FromQuery] DateTime? hasta)
     {
-        var h = hasta ?? DateTime.Today;
+        var h = hasta ?? NexoApi.Common.ColombiaClock.Today;
         var d = desde ?? h.AddMonths(-3);
         return Ok(await _svc.ObtenerResumenNpsAsync(d, h));
+    }
+
+    [HttpPost("imagenes")]
+    [RequestSizeLimit(10 * 1024 * 1024)]
+    public async Task<IActionResult> SubirImagen(IFormFile file)
+    {
+        if (file is null || file.Length == 0) return BadRequest(new { error = "Archivo vacío." });
+        var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+        if (ext is not (".jpg" or ".jpeg" or ".png" or ".gif" or ".webp"))
+            return BadRequest(new { error = "Solo imágenes JPG, PNG, GIF o WebP." });
+
+        var contentType = ext switch
+        {
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".png"            => "image/png",
+            ".gif"            => "image/gif",
+            ".webp"           => "image/webp",
+            _                 => "application/octet-stream"
+        };
+
+        using var ms = new MemoryStream();
+        await file.CopyToAsync(ms);
+        var bytes = ms.ToArray();
+
+        var nombre = $"{Guid.NewGuid()}{ext}";
+        using var con = _db.CreateConnection();
+        await con.ExecuteAsync(
+            "INSERT INTO Soporte.Imagenes (Nombre, Contenido, ContentType) VALUES (@Nombre, @Contenido, @ContentType)",
+            new { Nombre = nombre, Contenido = bytes, ContentType = contentType });
+
+        return Ok(new { Url = $"api/soporte/imagenes/{nombre}" });
+    }
+
+    [HttpGet("imagenes/{nombre}")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ServirImagen(string nombre)
+    {
+        using var con = _db.CreateConnection();
+        var row = await con.QueryFirstOrDefaultAsync(
+            "SELECT Contenido, ContentType FROM Soporte.Imagenes WHERE Nombre = @Nombre",
+            new { Nombre = nombre });
+
+        if (row is null) return NotFound();
+        return File((byte[])row.Contenido, (string)row.ContentType);
     }
 }

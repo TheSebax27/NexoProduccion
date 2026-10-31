@@ -44,6 +44,14 @@ public class NexoApiClient : INexoApiClient
         return await respuesta.Content.ReadFromJsonAsync<T>(_jsonOpts);
     }
 
+    public async Task<T?> GetAsync<T>(string ruta, CancellationToken ct)
+    {
+        await AgregarTokenAsync();
+        var respuesta = await _http.GetAsync(ruta, ct);
+        await ValidarRespuestaAsync(respuesta);
+        return await respuesta.Content.ReadFromJsonAsync<T>(_jsonOpts, ct);
+    }
+
     public async Task<byte[]> GetBytesAsync(string ruta)
     {
         await AgregarTokenAsync();

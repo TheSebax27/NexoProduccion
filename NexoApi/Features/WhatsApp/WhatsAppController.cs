@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using NexoApi.Features.Crm.Dtos;
 using NexoApi.Features.WhatsApp.Dtos;
 
 namespace NexoApi.Features.WhatsApp;
@@ -44,6 +45,47 @@ public class WhatsAppController(IWhatsAppService svc) : ControllerBase
     {
         var result = await svc.EnviarAsync(req.Telefono, req.Mensaje);
         return result.Enviado ? Ok(result) : BadRequest(result);
+    }
+
+    // ── Numeros de negocio configurables ─────────────────────────────────────
+
+    [HttpGet("numeros")]
+    public async Task<ActionResult<IEnumerable<NumeroWhatsAppItem>>> ListarNumeros()
+        => Ok(await svc.ListarNumerosAsync());
+
+    [HttpPost("numeros")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult> CrearNumero([FromBody] CrearNumeroWhatsAppRequest req)
+    {
+        var id = await svc.CrearNumeroAsync(req);
+        return Ok(new { NumeroWAID = id });
+    }
+
+    [HttpPut("numeros/{id:int}/toggle")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult> ToggleNumero(int id)
+    {
+        await svc.ToggleNumeroAsync(id);
+        return Ok();
+    }
+
+    [HttpDelete("numeros/{id:int}")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult> EliminarNumero(int id)
+    {
+        await svc.EliminarNumeroAsync(id);
+        return Ok();
+    }
+
+    // Genera URL wa.me para abrir WhatsApp del destinatario (link directo, sin API de pago)
+    [HttpGet("link")]
+    public ActionResult<object> GenerarLink([FromQuery] string telefono, [FromQuery] string mensaje = "")
+    {
+        var num = telefono.Trim().TrimStart('+').Replace(" ", "").Replace("-", "");
+        var url = string.IsNullOrWhiteSpace(mensaje)
+            ? $"https://wa.me/{num}"
+            : $"https://wa.me/{num}?text={Uri.EscapeDataString(mensaje)}";
+        return Ok(new { url });
     }
 
     [HttpPost("enviar-masivo")]
