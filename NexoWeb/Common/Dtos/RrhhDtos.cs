@@ -167,6 +167,12 @@ public record RegistroAsistenciaItem(
     DateTime? HoraEntrada2, DateTime? HoraSalida2
 );
 
+public record ResumenMensualAsistenciaItem(
+    int EmpleadoID, string NombreCompleto,
+    int DiasTrabajados, double TotalHorasEfectivas,
+    int MinutosTardanzaTotal, int DiasConTardanza
+);
+
 // ---- Cuadrar Horario ----
 
 public record PlantillaHorarioItem(

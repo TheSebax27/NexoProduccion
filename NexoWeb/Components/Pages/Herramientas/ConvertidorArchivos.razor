@@ -1,0 +1,261 @@
+@page "/herramientas/archivos"
+@attribute [Authorize]
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@inject NexoWeb.Common.ApiClient.INexoApiClient Api
+
+<PageTitle>Convertidor de Archivos — NEXO</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="py-6">
+
+    <div class="d-flex align-center gap-3 mb-4">
+        <MudIcon Icon="@Icons.Material.Filled.SwapHoriz" Style="font-size:2rem; color:var(--mud-palette-primary)" />
+        <div>
+            <MudText Typo="Typo.h5" Class="font-weight-bold">Convertidor de Archivos</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">CSV, JSON, Excel, XML, Markdown, Base64 y más — sin internet.</MudText>
+        </div>
+    </div>
+
+    <MudPaper Elevation="0" Class="pa-5 mb-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:16px;">
+
+        <MudSelect T="string" @bind-Value="_conversion" Label="Conversión" Variant="Variant.Outlined" Class="mb-4">
+            <MudSelectItem Value="@("csv-json")">CSV → JSON</MudSelectItem>
+            <MudSelectItem Value="@("json-csv")">JSON → CSV</MudSelectItem>
+            <MudSelectItem Value="@("csv-excel")">CSV → Excel (.xlsx)</MudSelectItem>
+            <MudSelectItem Value="@("excel-csv")">Excel (.xlsx) → CSV</MudSelectItem>
+            <MudSelectItem Value="@("xml-json")">XML → JSON</MudSelectItem>
+            <MudSelectItem Value="@("json-xml")">JSON → XML</MudSelectItem>
+            <MudSelectItem Value="@("md-html")">Markdown → HTML</MudSelectItem>
+            <MudSelectItem Value="@("b64-encode")">Texto → Base64</MudSelectItem>
+            <MudSelectItem Value="@("b64-decode")">Base64 → Texto</MudSelectItem>
+            <MudSelectItem Value="@("url-encode")">URL Encode</MudSelectItem>
+            <MudSelectItem Value="@("url-decode")">URL Decode</MudSelectItem>
+        </MudSelect>
+
+        @if (_conversion is "csv-json" or "csv-excel")
+        {
+            <MudSelect T="string" @bind-Value="_delimitador" Label="Delimitador CSV" Variant="Variant.Outlined" Class="mb-4">
+                <MudSelectItem Value="@(",")">Coma (,)</MudSelectItem>
+                <MudSelectItem Value="@(";")">Punto y coma (;)</MudSelectItem>
+                <MudSelectItem Value="@("\t")">Tabulación</MudSelectItem>
+            </MudSelect>
+        }
+
+        @if (_conversion == "json-xml")
+        {
+            <MudTextField T="string" @bind-Value="_xmlRootName" Label="Nombre del elemento raíz"
+                          Variant="Variant.Outlined" Class="mb-4" HelperText="Por defecto: 'root'" />
+        }
+
+        @if (_conversion is "b64-encode" or "b64-decode" or "url-encode" or "url-decode")
+        {
+            <MudTextField T="string" @bind-Value="_textoEntrada" Label="Texto de entrada"
+                          Lines="6" Variant="Variant.Outlined" Class="mb-4" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Transform"
+                       OnClick="ConvertirTexto" Disabled="@(string.IsNullOrEmpty(_textoEntrada) || _procesando)" FullWidth="true">
+                Convertir
+            </MudButton>
+            @if (_resultado is not null)
+            {
+                <MudTextField T="string" Value="@_resultado" Label="Resultado" Lines="6"
+                              Variant="Variant.Outlined" Class="mt-4" ReadOnly="true" />
+            }
+        }
+        else
+        {
+
+        <MudFileUpload T="IBrowserFile" Accept="@AcceptPorConversion" FilesChanged="OnArchivoSeleccionado" MaximumFileCount="1">
+            <ActivatorContent>
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.UploadFile"
+                           Color="Color.Primary" FullWidth="true" Class="mb-3">
+                    @(_nombreArchivo ?? $"Seleccionar archivo ({ExtensionEsperada})")
+                </MudButton>
+            </ActivatorContent>
+        </MudFileUpload>
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Transform"
+                   OnClick="Convertir" Disabled="@(_archivoBytes is null || _procesando)" FullWidth="true">
+            @(_procesando ? "Convirtiendo..." : "Convertir y descargar")
+        </MudButton>
+
+        } @* fin bloque archivo *@
+
+    </MudPaper>
+
+    @if (_resultado is not null && _conversion is not ("b64-encode" or "b64-decode" or "url-encode" or "url-decode"))
+    {
+        <MudPaper Elevation="0" Class="pa-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:12px;">
+            <div class="d-flex justify-space-between align-center mb-2">
+                <MudText Typo="Typo.subtitle2">Vista previa (primeros 50 registros)</MudText>
+            </div>
+            <pre style="font-size:12px; overflow:auto; max-height:300px; white-space:pre-wrap; word-break:break-all;">@(_resultado.Length > 4000 ? _resultado[..4000] + "\n..." : _resultado)</pre>
+        </MudPaper>
+    }
+
+</MudContainer>
+
+@code {
+    private string  _conversion    = "csv-json";
+    private string  _delimitador   = ",";
+    private string  _xmlRootName   = "root";
+    private string  _textoEntrada  = "";
+    private string? _nombreArchivo;
+    private byte[]? _archivoBytes;
+    private bool    _procesando;
+    private string? _resultado;
+
+    private string AcceptPorConversion => _conversion switch
+    {
+        "excel-csv"  => ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "json-csv"   => ".json,application/json",
+        "json-xml"   => ".json,application/json",
+        "xml-json"   => ".xml,application/xml,text/xml",
+        "md-html"    => ".md,.markdown,text/markdown,text/plain",
+        _            => ".csv,text/csv,text/plain"
+    };
+
+    private string ExtensionEsperada => _conversion switch
+    {
+        "excel-csv"  => ".xlsx",
+        "json-csv"   => ".json",
+        "json-xml"   => ".json",
+        "xml-json"   => ".xml",
+        "md-html"    => ".md",
+        _            => ".csv"
+    };
+
+    private async Task ConvertirTexto()
+    {
+        if (string.IsNullOrEmpty(_textoEntrada)) return;
+        _procesando = true;
+        try
+        {
+            _resultado = _conversion switch
+            {
+                "b64-encode" => await JS.InvokeAsync<string>("nexoBase64Encode", _textoEntrada),
+                "b64-decode" => await JS.InvokeAsync<string>("nexoBase64Decode", _textoEntrada),
+                "url-encode" => await JS.InvokeAsync<string>("nexoUrlEncode", _textoEntrada),
+                "url-decode" => await JS.InvokeAsync<string>("nexoUrlDecode", _textoEntrada),
+                _ => ""
+            };
+            Snackbar.Add("Conversión completada.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add($"Error: {ex.Message}", Severity.Error); }
+        finally { _procesando = false; }
+    }
+
+    private async Task OnArchivoSeleccionado(IBrowserFile archivo)
+    {
+        _resultado     = null;
+        _nombreArchivo = archivo.Name;
+        using var ms = new System.IO.MemoryStream();
+        await archivo.OpenReadStream(maxAllowedSize: 50 * 1024 * 1024).CopyToAsync(ms);
+        _archivoBytes = ms.ToArray();
+    }
+
+    private async Task Convertir()
+    {
+        if (_archivoBytes is null) return;
+        _procesando = true;
+        _resultado  = null;
+
+        try
+        {
+            switch (_conversion)
+            {
+                case "csv-json":
+                {
+                    var csvText = System.Text.Encoding.UTF8.GetString(_archivoBytes);
+                    var json    = await JS.InvokeAsync<string>("nexoCSVtoJSON", csvText, _delimitador);
+                    _resultado  = json;
+                    var nombreSalida = System.IO.Path.GetFileNameWithoutExtension(_nombreArchivo) + ".json";
+                    await DescargarTexto(json, nombreSalida, "application/json");
+                    break;
+                }
+                case "json-csv":
+                {
+                    var jsonText = System.Text.Encoding.UTF8.GetString(_archivoBytes);
+                    var csv     = await JS.InvokeAsync<string>("nexoJSONtoCSV", jsonText, _delimitador);
+                    _resultado  = csv;
+                    var nombreSalida = System.IO.Path.GetFileNameWithoutExtension(_nombreArchivo) + ".csv";
+                    await DescargarTexto(csv, nombreSalida, "text/csv");
+                    break;
+                }
+                case "csv-excel":
+                {
+                    var base64Csv  = Convert.ToBase64String(_archivoBytes);
+                    var nombreBase = System.IO.Path.GetFileNameWithoutExtension(_nombreArchivo ?? "archivo");
+                    var respuesta  = await Api.PostAsync<object, ConversionArchivoResponse>(
+                        "api/herramientas/convertir/csv-excel",
+                        new { Base64 = base64Csv, Nombre = nombreBase, Delimitador = _delimitador });
+                    if (respuesta is not null)
+                    {
+                        await JS.InvokeVoidAsync("nexoDescargarArchivo",
+                            respuesta.Nombre,
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            respuesta.Base64);
+                        _resultado = $"Excel generado: {respuesta.Nombre}";
+                    }
+                    break;
+                }
+                case "excel-csv":
+                {
+                    var base64Excel = Convert.ToBase64String(_archivoBytes);
+                    var nombreBase  = System.IO.Path.GetFileNameWithoutExtension(_nombreArchivo ?? "archivo");
+                    var respuesta   = await Api.PostAsync<object, ConversionArchivoResponse>(
+                        "api/herramientas/convertir/excel-csv",
+                        new { Base64 = base64Excel, Nombre = nombreBase });
+                    if (respuesta is not null)
+                    {
+                        _resultado = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(respuesta.Base64));
+                        await DescargarTexto(_resultado, respuesta.Nombre, "text/csv");
+                    }
+                    break;
+                }
+                case "xml-json":
+                {
+                    var xmlText = System.Text.Encoding.UTF8.GetString(_archivoBytes);
+                    var json    = await JS.InvokeAsync<string>("nexoXMLtoJSON", xmlText);
+                    _resultado  = json;
+                    var nombreSalida = System.IO.Path.GetFileNameWithoutExtension(_nombreArchivo) + ".json";
+                    await DescargarTexto(json, nombreSalida, "application/json");
+                    break;
+                }
+                case "json-xml":
+                {
+                    var jsonText = System.Text.Encoding.UTF8.GetString(_archivoBytes);
+                    var xml     = await JS.InvokeAsync<string>("nexoJSONtoXML", jsonText, _xmlRootName);
+                    _resultado  = xml;
+                    var nombreSalida = System.IO.Path.GetFileNameWithoutExtension(_nombreArchivo) + ".xml";
+                    await DescargarTexto(xml, nombreSalida, "application/xml");
+                    break;
+                }
+                case "md-html":
+                {
+                    var mdText   = System.Text.Encoding.UTF8.GetString(_archivoBytes);
+                    var body     = await JS.InvokeAsync<string>("nexoMarkdownToHTML", mdText);
+                    var html     = $"<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><style>body{{font-family:sans-serif;max-width:800px;margin:2rem auto;line-height:1.6}}</style></head><body>{body}</body></html>";
+                    _resultado   = html;
+                    var nombreSalida = System.IO.Path.GetFileNameWithoutExtension(_nombreArchivo) + ".html";
+                    await DescargarTexto(html, nombreSalida, "text/html");
+                    break;
+                }
+            }
+
+            Snackbar.Add("Archivo convertido correctamente.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally { _procesando = false; }
+    }
+
+    private async Task DescargarTexto(string texto, string nombre, string mime)
+    {
+        var base64 = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(texto));
+        await JS.InvokeVoidAsync("nexoDescargarArchivo", nombre, mime, base64);
+    }
+
+    private record ConversionArchivoResponse(string Nombre, string Base64);
+}

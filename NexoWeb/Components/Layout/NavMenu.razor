@@ -21,12 +21,16 @@
                     Class="nexo-nav-item nexo-nav-item--root">Business Intelligence</MudNavLink>
     }
 
-    @* Grupos colapsables en el orden del usuario *@
-    @foreach (var key in GruposOrdenados)
+    @* Grupos colapsables en el orden del usuario, con separadores de sección *@
+    @foreach (var (key, seccionHeader) in GruposConSecciones)
     {
+        @if (seccionHeader is not null)
+        {
+            <div class="nexo-nav-section-header">@seccionHeader</div>
+        }
         @if (key == "ventas")
         {
-            @if (Modulos.EsVisible("OPERACIONES") || Modulos.EsVisible("CRM.CLIENTES") || Modulos.EsVisible("CRM.COTIZACIONES") || Modulos.EsVisible("FINANZAS.GASTOS"))
+            @if (Modulos.EsVisible("OPERACIONES") || Modulos.EsVisible("CRM.CLIENTES") || Modulos.EsVisible("FINANZAS.GASTOS"))
             {
                 <MudNavGroup Title="Comercial"
                              Icon="@Icons.Material.Filled.PointOfSale"
@@ -78,7 +82,7 @@
                 <MudNavGroup Title="CRM"
                              Icon="@Icons.Material.Filled.Groups"
                              Class="nexo-nav-group">
-                    @if (Modulos.EsVisible("CRM.PIPELINE") || Modulos.EsVisible("CRM.LEADS") || Modulos.EsVisible("CRM.OPORTUNIDADES"))
+                    @if (Modulos.EsVisible("CRM.PIPELINE"))
                     {
                         <MudNavLink Href="/crm/pipeline"
                                     Icon="@Icons.Material.Filled.TrendingUp"
@@ -113,6 +117,40 @@
                         <MudNavLink Href="/conocimiento"
                                     Icon="@Icons.Material.Filled.MenuBook"
                                     Class="nexo-nav-item">Base de Conocimiento</MudNavLink>
+                    }
+                </MudNavGroup>
+            }
+        }
+        else if (key == "marketplace")
+        {
+            @if (Modulos.EsVisible("MARKETPLACE"))
+            {
+                <MudNavGroup Title="Marketplace"
+                             Icon="@Icons.Material.Filled.Storefront"
+                             Class="nexo-nav-group">
+                    <MudNavLink Href="/marketplace"
+                                Icon="@Icons.Material.Filled.Dashboard"
+                                Class="nexo-nav-item">Dashboard</MudNavLink>
+                    @if (Modulos.EsVisible("MARKETPLACE.PEDIDOS"))
+                    {
+                        <MudNavLink Href="/marketplace/pedidos"
+                                    Icon="@Icons.Material.Filled.ShoppingBag"
+                                    Class="nexo-nav-item">Pedidos Online</MudNavLink>
+                    }
+                    @if (Modulos.EsVisible("MARKETPLACE.PRODUCTOS"))
+                    {
+                        <MudNavLink Href="/marketplace/productos"
+                                    Icon="@Icons.Material.Filled.Inventory2"
+                                    Class="nexo-nav-item">Productos Tienda</MudNavLink>
+                    }
+                    @if (Modulos.EsVisible("MARKETPLACE.CONFIG"))
+                    {
+                        <MudNavLink Href="/marketplace/cupones"
+                                    Icon="@Icons.Material.Filled.Discount"
+                                    Class="nexo-nav-item">Cupones</MudNavLink>
+                        <MudNavLink Href="/marketplace/configuracion"
+                                    Icon="@Icons.Material.Filled.Tune"
+                                    Class="nexo-nav-item">Configuración</MudNavLink>
                     }
                 </MudNavGroup>
             }
@@ -319,6 +357,70 @@
                 </MudNavGroup>
             }
         }
+        else if (key == "herramientas")
+        {
+            @if (Modulos.EsVisible("HERRAMIENTAS"))
+            {
+                <MudNavGroup Title="Herramientas"
+                             Icon="@Icons.Material.Filled.Build"
+                             Class="nexo-nav-group">
+                    <MudNavLink Href="/documentos"
+                                Icon="@Icons.Material.Filled.Description"
+                                Class="nexo-nav-item">Contratos y Docs</MudNavLink>
+                    <MudNavLink Href="/herramientas/etiquetas"
+                                Icon="@Icons.Material.Filled.QrCode2"
+                                Class="nexo-nav-item">Etiquetas QR + Barcode</MudNavLink>
+                    <MudNavLink Href="/herramientas/qr"
+                                Icon="@Icons.Material.Filled.QrCode"
+                                Class="nexo-nav-item">Generador QR</MudNavLink>
+                    <MudNavLink Href="/herramientas/powerbi"
+                                Icon="@Icons.Material.Filled.BarChart"
+                                Class="nexo-nav-item">Power BI</MudNavLink>
+                    <MudNavLink Href="/herramientas/imagenes"
+                                Icon="@Icons.Material.Filled.Image"
+                                Class="nexo-nav-item">Convertidor de Imágenes</MudNavLink>
+                    <MudNavLink Href="/herramientas/fondo"
+                                Icon="@Icons.Material.Filled.AutoFixHigh"
+                                Class="nexo-nav-item">Quitar Fondo</MudNavLink>
+                    <MudNavLink Href="/herramientas/audio"
+                                Icon="@Icons.Material.Filled.AudioFile"
+                                Class="nexo-nav-item">Convertidor de Audio</MudNavLink>
+                    <MudNavLink Href="/herramientas/archivos"
+                                Icon="@Icons.Material.Filled.SwapHoriz"
+                                Class="nexo-nav-item">Convertidor de Archivos</MudNavLink>
+                    <MudNavLink Href="/herramientas/texto-audio"
+                                Icon="@Icons.Material.Filled.RecordVoiceOver"
+                                Class="nexo-nav-item">Texto a Audio</MudNavLink>
+                    <MudNavLink Href="/herramientas/audio-texto"
+                                Icon="@Icons.Material.Filled.Mic"
+                                Class="nexo-nav-item">Audio a Texto</MudNavLink>
+                    <MudNavLink Href="/herramientas/ocr"
+                                Icon="@Icons.Material.Filled.DocumentScanner"
+                                Class="nexo-nav-item">OCR</MudNavLink>
+                    <MudNavLink Href="/herramientas/pdf"
+                                Icon="@Icons.Material.Filled.PictureAsPdf"
+                                Class="nexo-nav-item">Herramientas PDF</MudNavLink>
+                    <MudNavLink Href="/herramientas/barcode-lector"
+                                Icon="@Icons.Material.Filled.QrCodeScanner"
+                                Class="nexo-nav-item">Lector de Códigos</MudNavLink>
+                    <MudNavLink Href="/herramientas/hash"
+                                Icon="@Icons.Material.Filled.Fingerprint"
+                                Class="nexo-nav-item">Hash de Archivo</MudNavLink>
+                    <MudNavLink Href="/herramientas/json"
+                                Icon="@Icons.Material.Filled.DataObject"
+                                Class="nexo-nav-item">Formateador JSON</MudNavLink>
+                    <MudNavLink Href="/herramientas/diff"
+                                Icon="@Icons.Material.Filled.Compare"
+                                Class="nexo-nav-item">Diff de Texto</MudNavLink>
+                    <MudNavLink Href="/herramientas/contrasenas"
+                                Icon="@Icons.Material.Filled.Password"
+                                Class="nexo-nav-item">Generador de Contraseñas</MudNavLink>
+                    <MudNavLink Href="/herramientas/imagenes-lote"
+                                Icon="@Icons.Material.Filled.PhotoLibrary"
+                                Class="nexo-nav-item">Comprimir Imágenes</MudNavLink>
+                </MudNavGroup>
+            }
+        }
         else if (key == "admin")
         {
             <AuthorizeView Roles="Administracion">
@@ -359,7 +461,7 @@
 
     private static readonly List<string> _ordenDefault = new()
     {
-        "ventas", "crm", "catalogo", "produccion", "inventario", "planificacion", "rrhh", "reportes", "admin"
+        "ventas", "crm", "marketplace", "catalogo", "produccion", "inventario", "planificacion", "rrhh", "reportes", "herramientas", "admin"
     };
 
     private IEnumerable<string> GruposOrdenados
@@ -371,6 +473,40 @@
                 return _ordenDefault;
             var restantes = _ordenDefault.Except(preferido);
             return preferido.Concat(restantes);
+        }
+    }
+
+    private static readonly Dictionary<string, string> _seccionPorGrupo = new()
+    {
+        ["catalogo"]    = "Operaciones",
+        ["produccion"]  = "Operaciones",
+        ["inventario"]  = "Operaciones",
+        ["ventas"]        = "Comercial",
+        ["crm"]           = "Comercial",
+        ["marketplace"]   = "Comercial",
+        ["planificacion"] = "Comercial",
+        ["reportes"]      = "Comercial",
+        ["rrhh"]        = "Personas",
+        ["herramientas"] = "Configuración",
+        ["admin"]       = "Configuración",
+    };
+
+    private IEnumerable<(string Key, string? SectionHeader)> GruposConSecciones
+    {
+        get
+        {
+            string? seccionActual = null;
+            foreach (var key in GruposOrdenados)
+            {
+                var seccion = _seccionPorGrupo.TryGetValue(key, out var s) ? s : null;
+                string? encabezado = null;
+                if (seccion != seccionActual)
+                {
+                    seccionActual = seccion;
+                    encabezado = seccion;
+                }
+                yield return (key, encabezado);
+            }
         }
     }
 

@@ -1,0 +1,86 @@
+@page "/herramientas/diff"
+@attribute [Authorize]
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Diff de Texto — NEXO</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.False" Class="py-6" Style="max-width:1000px">
+
+    <div class="d-flex align-center gap-3 mb-4">
+        <MudIcon Icon="@Icons.Material.Filled.Compare" Style="font-size:2rem; color:var(--mud-palette-primary)" />
+        <div>
+            <MudText Typo="Typo.h5" Class="font-weight-bold">Diff de Texto</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Compara dos versiones de un texto y resalta los cambios.</MudText>
+        </div>
+    </div>
+
+    <MudGrid Class="mb-4">
+        <MudItem xs="12" md="6">
+            <MudPaper Elevation="0" Class="pa-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:12px;">
+                <MudText Typo="Typo.subtitle2" Class="mb-2">Texto original (A)</MudText>
+                <MudTextField T="string" @bind-Value="_textoA" Lines="14" Variant="Variant.Outlined" FullWidth="true"
+                              Placeholder="Pega aquí el texto original..." Style="font-family:var(--n-font-mono); font-size:0.8rem;" />
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudPaper Elevation="0" Class="pa-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:12px;">
+                <MudText Typo="Typo.subtitle2" Class="mb-2">Texto modificado (B)</MudText>
+                <MudTextField T="string" @bind-Value="_textoB" Lines="14" Variant="Variant.Outlined" FullWidth="true"
+                              Placeholder="Pega aquí el texto modificado..." Style="font-family:var(--n-font-mono); font-size:0.8rem;" />
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    <div class="d-flex gap-2 mb-4">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Compare"
+                   OnClick="Comparar" Disabled="@(_procesando || string.IsNullOrEmpty(_textoA) || string.IsNullOrEmpty(_textoB))">
+            @(_procesando ? "Comparando..." : "Comparar")
+        </MudButton>
+        <MudButton Variant="Variant.Outlined" OnClick="Limpiar">Limpiar</MudButton>
+    </div>
+
+    @if (_diffHtml is not null)
+    {
+        <MudPaper Elevation="0" Class="pa-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:12px;">
+            <div class="d-flex justify-space-between align-center mb-3">
+                <MudText Typo="Typo.subtitle2">Diferencias</MudText>
+                <div class="d-flex gap-2">
+                    <span class="status-pill status-ok">+@_inserciones inserciones</span>
+                    <span class="status-pill status-crit">-@_eliminaciones eliminaciones</span>
+                </div>
+            </div>
+            <div style="font-family:var(--n-font-mono); font-size:0.8rem; line-height:1.6; white-space:pre-wrap; word-break:break-all;">
+                @((MarkupString)_diffHtml)
+            </div>
+        </MudPaper>
+    }
+
+</MudContainer>
+
+@code {
+    private string  _textoA     = "";
+    private string  _textoB     = "";
+    private bool    _procesando;
+    private string? _diffHtml;
+    private int     _inserciones;
+    private int     _eliminaciones;
+
+    private async Task Comparar()
+    {
+        _procesando = true; _diffHtml = null;
+        try
+        {
+            var result = await JS.InvokeAsync<DiffResultado>("nexoDiffTexto", _textoA, _textoB);
+            _diffHtml     = result.Html;
+            _inserciones  = result.Inserciones;
+            _eliminaciones = result.Eliminaciones;
+        }
+        catch (Exception ex) { Snackbar.Add($"Error: {ex.Message}", Severity.Error); }
+        finally { _procesando = false; }
+    }
+
+    private void Limpiar() { _textoA = ""; _textoB = ""; _diffHtml = null; }
+
+    private record DiffResultado(string Html, int Inserciones, int Eliminaciones);
+}

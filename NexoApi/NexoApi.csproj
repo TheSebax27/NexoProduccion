@@ -34,6 +34,7 @@
 
 	<ItemGroup>
 		<!-- Acceso a Datos -->
+		<PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.0" />
 		<PackageReference Include="ClosedXML" Version="0.105.1" />
 		<PackageReference Include="Dapper" Version="2.1.79" />
 		<PackageReference Include="DocumentFormat.OpenXml" Version="3.3.0" />
@@ -53,6 +54,24 @@
 		<PackageReference Include="Microsoft.OpenApi" Version="1.6.22" />
 		<PackageReference Include="Swashbuckle.AspNetCore" Version="6.6.2" />
 		<PackageReference Include="UglyToad.PdfPig" Version="1.7.0-custom-5" />
+
+		<!-- Transcripción de audio (Whisper local) + procesamiento de audio -->
+		<PackageReference Include="Whisper.net" Version="1.7.3" />
+		<PackageReference Include="Whisper.net.Runtime" Version="1.7.3" />
+		<PackageReference Include="NAudio" Version="2.2.1" />
+	</ItemGroup>
+
+	<!-- Modelo Whisper bundleado: descarga ggml-tiny.bin una vez y colócalo en NexoApi/models/.
+	     Se copia al output y al publish automáticamente. -->
+	<ItemGroup Condition="Exists('models\ggml-tiny.bin')">
+		<Content Include="models\ggml-tiny.bin">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+			<CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+			<Link>models\ggml-tiny.bin</Link>
+		</Content>
+	</ItemGroup>
+
+	<ItemGroup>
 	</ItemGroup>
 
 </Project>

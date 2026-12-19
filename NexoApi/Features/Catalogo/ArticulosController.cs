@@ -377,6 +377,29 @@ public class ArticulosController : ControllerBase
         }
     }
 
+    [HttpPost("{id:int}/generar-variantes")]
+    [Authorize(Roles = "Administracion,Inventario")]
+    public async Task<ActionResult<GenerarVariantesResponse>> GenerarVariantes(int id, GenerarVariantesRequest request)
+    {
+        try
+        {
+            var resultado = await _service.GenerarVariantesAsync(id, request);
+            return Ok(resultado);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { error = ex.Message });
+        }
+    }
+
+    [HttpGet("textil/ejes")]
+    public async Task<ActionResult<IEnumerable<VarianteEjeItem>>> ListarEjesVariante()
+        => Ok(await _service.ListarEjesVarianteAsync());
+
+    [HttpGet("textil/ejes/{ejeId:int}/opciones")]
+    public async Task<ActionResult<IEnumerable<VarianteOpcionItem>>> ListarOpcionesEje(int ejeId)
+        => Ok(await _service.ListarOpcionesEjeAsync(ejeId));
+
     // ── Precios por sede/centro de costo ──────────────────────────────────────
 
     [HttpGet("{id:int}/precios-por-centro")]

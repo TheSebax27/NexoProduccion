@@ -1,0 +1,105 @@
+@page "/herramientas/barcode-lector"
+@attribute [Authorize]
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Lector de Código de Barras — NEXO</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="py-6">
+
+    <div class="d-flex align-center gap-3 mb-4">
+        <MudIcon Icon="@Icons.Material.Filled.QrCodeScanner" Style="font-size:2rem; color:var(--mud-palette-primary)" />
+        <div>
+            <MudText Typo="Typo.h5" Class="font-weight-bold">Lector de Código de Barras</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Lee QR, EAN-13, Code 128, PDF417 y más desde cualquier imagen.</MudText>
+        </div>
+    </div>
+
+    <MudPaper Elevation="0" Class="pa-5 mb-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:16px;">
+
+        <MudFileUpload T="IBrowserFile" Accept="image/*" FilesChanged="OnArchivoSeleccionado" MaximumFileCount="1">
+            <ActivatorContent>
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.UploadFile"
+                           Color="Color.Primary" FullWidth="true" Class="mb-3">
+                    @(_nombreArchivo ?? "Seleccionar imagen")
+                </MudButton>
+            </ActivatorContent>
+        </MudFileUpload>
+
+        @if (_previewSrc is not null)
+        {
+            <div class="d-flex justify-center mb-4">
+                <img src="@_previewSrc" style="max-width:100%; max-height:220px; border-radius:8px; object-fit:contain;" />
+            </div>
+        }
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.QrCodeScanner"
+                   OnClick="Leer" Disabled="@(_base64 is null || _procesando)" FullWidth="true">
+            @(_procesando ? "Leyendo..." : "Leer código")
+        </MudButton>
+
+    </MudPaper>
+
+    @if (_resultado is not null)
+    {
+        <MudPaper Elevation="0" Class="pa-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:12px;">
+            <div class="d-flex align-center gap-2 mb-2">
+                <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
+                <MudText Typo="Typo.subtitle2">Código detectado — formato: @_resultado.Formato</MudText>
+            </div>
+            <MudTextField T="string" Value="@_resultado.Texto" ReadOnly="true"
+                          Variant="Variant.Outlined" FullWidth="true" Class="mb-2"
+                          Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy"
+                          OnAdornmentClick="CopiarResultado" />
+        </MudPaper>
+    }
+    else if (_sinResultado)
+    {
+        <MudAlert Severity="Severity.Warning">No se detectó ningún código en la imagen. Prueba con una imagen más nítida o con mejor contraste.</MudAlert>
+    }
+
+</MudContainer>
+
+@code {
+    private string? _nombreArchivo;
+    private string? _previewSrc;
+    private string? _base64;
+    private string? _mime;
+    private bool    _procesando;
+    private bool    _sinResultado;
+    private BarcodeResultado? _resultado;
+
+    private async Task OnArchivoSeleccionado(IBrowserFile archivo)
+    {
+        _resultado = null; _sinResultado = false;
+        _mime = archivo.ContentType; _nombreArchivo = archivo.Name;
+        using var ms = new System.IO.MemoryStream();
+        await archivo.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024).CopyToAsync(ms);
+        _base64 = Convert.ToBase64String(ms.ToArray());
+        _previewSrc = $"data:{_mime};base64,{_base64}";
+    }
+
+    private async Task Leer()
+    {
+        if (_base64 is null) return;
+        _procesando = true; _resultado = null; _sinResultado = false;
+        try
+        {
+            _resultado = await JS.InvokeAsync<BarcodeResultado>("nexoLeerCodigoBarras", _base64, _mime);
+        }
+        catch (JSException ex) when (ex.Message.Contains("NotFoundException") || ex.Message.Contains("No MultiFormat"))
+        {
+            _sinResultado = true;
+        }
+        catch (Exception ex) { Snackbar.Add($"Error al leer código: {ex.Message}", Severity.Error); }
+        finally { _procesando = false; }
+    }
+
+    private async Task CopiarResultado()
+    {
+        if (_resultado is not null)
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _resultado.Texto);
+    }
+
+    private record BarcodeResultado(string Texto, string Formato);
+}

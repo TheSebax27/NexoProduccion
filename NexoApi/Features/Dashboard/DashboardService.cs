@@ -48,6 +48,9 @@ public interface IDashboardService
 
     // Tab Inventario BI
     Task<MovimientosInventarioPeriodo> ObtenerMovimientosInventarioPeriodoAsync(DateTime desde, DateTime hasta);
+
+    // Tab Cotizaciones BI
+    Task<ResumenCotizacionesPeriodo> ObtenerResumenCotizacionesPeriodoAsync(DateTime desde, DateTime hasta);
 }
 
 public class DashboardService : IDashboardService
@@ -60,6 +63,9 @@ public class DashboardService : IDashboardService
         _db = db;
         _cache = cache;
     }
+
+    // Fix §20.30: Dapper no soporta ValueTuple en QuerySingleAsync
+    private record MovResumen(decimal TotalEntradas, decimal TotalSalidas);
 
     public async Task<IEnumerable<PlanVsRealPunto>> ObtenerPlanVsRealAsync(DateTime desde, DateTime hasta)
     {
@@ -221,30 +227,49 @@ public class DashboardService : IDashboardService
             FROM Kardex.KardexMovimientos km
             WHERE km.Fecha >= @Desde AND km.Fecha < @Hasta";
 
-        var mov = await connection.QuerySingleAsync<(decimal TotalEntradas, decimal TotalSalidas)>(
+        var mov = await connection.QuerySingleAsync<MovResumen>(
             sqlMov, new { Desde = desde, Hasta = hasta.AddDays(1) });
 
-        // Valor actual del stock
+        // Valor del stock al cierre del período (Kardex acumulado hasta @Hasta)
         const string sqlValor = @"
-            SELECT ISNULL(SUM(ValorTotal), 0)
-            FROM Inventario.vw_StockConsolidado";
-        var valorActual = await connection.ExecuteScalarAsync<decimal>(sqlValor);
+            SELECT ISNULL(SUM(km.Cantidad * km.CostoUnitario), 0)
+            FROM Kardex.KardexMovimientos km
+            WHERE km.Fecha <= @Hasta";
+        var valorActual = await connection.ExecuteScalarAsync<decimal>(sqlValor,
+            new { Hasta = hasta.AddDays(1) });
 
-        // Top 10 artículos por valor de stock actual
+        // Top 10 artículos por movimiento en el período
         const string sqlTop = @"
             SELECT TOP 10
-                v.ArticuloID,
-                v.SKU,
-                v.Articulo,
-                v.Bodega,
-                SUM(v.CantidadActual)          AS CantidadActual,
-                SUM(v.ValorTotal)              AS ValorTotal
-            FROM Inventario.vw_StockConsolidado v
-            WHERE v.CantidadActual > 0
-            GROUP BY v.ArticuloID, v.SKU, v.Articulo, v.Bodega
-            ORDER BY SUM(v.ValorTotal) DESC";
+                k.ArticuloID,
+                a.Referencia AS SKU,
+                a.Nombre     AS Articulo,
+                b.Nombre     AS Bodega,
+                SUM(ABS(k.Cantidad))                     AS CantidadActual,
+                SUM(ABS(k.Cantidad) * k.CostoUnitario)   AS ValorTotal
+            FROM Kardex.KardexMovimientos k
+            JOIN Catalogo.Tarjetas a  ON a.ArticuloID = k.ArticuloID
+            JOIN Inventario.Bodegas b ON b.BodegaID   = k.BodegaID
+            WHERE k.Fecha >= @Desde AND k.Fecha < @Hasta
+            GROUP BY k.ArticuloID, a.Referencia, a.Nombre, b.Nombre
+            ORDER BY SUM(ABS(k.Cantidad) * k.CostoUnitario) DESC";
 
-        var top = (await connection.QueryAsync<StockArticuloResumen>(sqlTop)).ToList();
+        var top = (await connection.QueryAsync<StockArticuloResumen>(sqlTop,
+            new { Desde = desde, Hasta = hasta.AddDays(1) })).ToList();
+
+        // Desglose diario de entradas y salidas
+        const string sqlDiario = @"
+            SELECT
+                CAST(km.Fecha AS DATE)                                                               AS Fecha,
+                ISNULL(SUM(CASE WHEN km.Cantidad > 0 THEN  km.Cantidad ELSE 0 END), 0)              AS Entradas,
+                ISNULL(SUM(CASE WHEN km.Cantidad < 0 THEN ABS(km.Cantidad) ELSE 0 END), 0)          AS Salidas
+            FROM Kardex.KardexMovimientos km
+            WHERE km.Fecha >= @Desde AND km.Fecha < @Hasta
+            GROUP BY CAST(km.Fecha AS DATE)
+            ORDER BY CAST(km.Fecha AS DATE)";
+
+        var diarios = (await connection.QueryAsync<MovimientoDiaItem>(sqlDiario,
+            new { Desde = desde, Hasta = hasta.AddDays(1) })).ToList();
 
         // Artículos con stock negativo (señal del bug de cotizaciones)
         const string sqlNeg = @"
@@ -263,7 +288,7 @@ public class DashboardService : IDashboardService
         var negativos = (await connection.QueryAsync<StockArticuloResumen>(sqlNeg)).ToList();
 
         return new MovimientosInventarioPeriodo(
-            mov.TotalEntradas, mov.TotalSalidas, valorActual, top, negativos);
+            mov.TotalEntradas, mov.TotalSalidas, valorActual, top, negativos, diarios);
     }
 
     public async Task<ResumenFacturacionItem> ObtenerResumenFacturacionAsync(DateTime desde, DateTime hasta)
@@ -294,10 +319,12 @@ public class DashboardService : IDashboardService
                 UNION ALL
 
                 SELECT
-                    SUM(ISNULL(ee.Cantidad, 0) * ISNULL(ee.PrecioArticuloVisions, 0)) AS TotalEmitido,
-                    SUM(ISNULL(ee.Cantidad, 0) * ISNULL(ee.PrecioArticuloVisions, 0)) AS TotalCobrado,
+                    SUM(ISNULL(ee.Cantidad, 0) * ISNULL(ee.PrecioArticuloVisions, 0)
+                        * CASE WHEN ee.TipDoc = 'NOTA DEVOLUCION' THEN -1 ELSE 1 END) AS TotalEmitido,
+                    SUM(ISNULL(ee.Cantidad, 0) * ISNULL(ee.PrecioArticuloVisions, 0)
+                        * CASE WHEN ee.TipDoc = 'NOTA DEVOLUCION' THEN -1 ELSE 1 END) AS TotalCobrado,
                     0 AS SaldoPendiente,
-                    1 AS Docs
+                    CASE WHEN ee.TipDoc = 'NOTA DEVOLUCION' THEN -1 ELSE 1 END AS Docs
                 FROM Integracion.EventosEntrantes ee
                 WHERE ee.TipDoc IS NOT NULL
                   AND ee.TipDoc <> 'COTIZACION'
@@ -336,8 +363,10 @@ public class DashboardService : IDashboardService
                 SELECT YEAR(CAST(ee.FechaEventoOrigen AS DATE)) AS Anio,
                        MONTH(CAST(ee.FechaEventoOrigen AS DATE)) AS Mes,
                        DATENAME(MONTH, ee.FechaEventoOrigen) AS NombreMes,
-                       SUM(ISNULL(ee.Cantidad,0) * ISNULL(ee.PrecioArticuloVisions,0)) AS TotalFacturado,
-                       SUM(ISNULL(ee.Cantidad,0) * ISNULL(ee.PrecioArticuloVisions,0)) AS TotalCobrado
+                       SUM(ISNULL(ee.Cantidad,0) * ISNULL(ee.PrecioArticuloVisions,0)
+                           * CASE WHEN ee.TipDoc = 'NOTA DEVOLUCION' THEN -1 ELSE 1 END) AS TotalFacturado,
+                       SUM(ISNULL(ee.Cantidad,0) * ISNULL(ee.PrecioArticuloVisions,0)
+                           * CASE WHEN ee.TipDoc = 'NOTA DEVOLUCION' THEN -1 ELSE 1 END) AS TotalCobrado
                 FROM Integracion.EventosEntrantes ee
                 WHERE ee.TipDoc IS NOT NULL
                   AND ee.TipDoc <> 'COTIZACION'
@@ -378,8 +407,9 @@ public class DashboardService : IDashboardService
                 -- Visions EventosEntrantes
                 SELECT ISNULL(ee.NitCliente, 'SIN-NIT')     AS NIT,
                        ISNULL(ee.NombreCliente, 'Sin nombre') AS NombreCliente,
-                       ISNULL(ee.Cantidad, 0) * ISNULL(ee.PrecioArticuloVisions, 0) AS Importe,
-                       1 AS Docs
+                       ISNULL(ee.Cantidad, 0) * ISNULL(ee.PrecioArticuloVisions, 0)
+                           * CASE WHEN ee.TipDoc = 'NOTA DEVOLUCION' THEN -1 ELSE 1 END AS Importe,
+                       CASE WHEN ee.TipDoc = 'NOTA DEVOLUCION' THEN -1 ELSE 1 END AS Docs
                 FROM Integracion.EventosEntrantes ee
                 WHERE ee.TipDoc IS NOT NULL
                   AND ee.TipDoc <> 'COTIZACION'
@@ -410,25 +440,26 @@ public class DashboardService : IDashboardService
                 FROM Facturacion.FacturaLineas fl
                 JOIN Facturacion.Facturas f ON f.FacturaID  = fl.FacturaID
                 JOIN Catalogo.Tarjetas a    ON a.ArticuloID = fl.ArticuloID
-                WHERE f.VisionsConfirmado = 0 AND f.Fecha >= @Desde AND f.Fecha <= @Hasta
+                WHERE f.VisionsConfirmado = 0 AND f.Fecha >= @Desde AND f.Fecha < @Hasta
 
                 UNION ALL
 
                 -- Visions EventosEntrantes
                 SELECT ee.CodigoArticuloVisions AS SKU,
                        ISNULL(ee.NombreArticuloVisions, ee.CodigoArticuloVisions) AS Nombre,
-                       ABS(ISNULL(ee.Cantidad, 0))                                               AS Cantidad,
-                       ABS(ISNULL(ee.Cantidad, 0)) * ISNULL(ee.PrecioArticuloVisions, 0)         AS Importe
+                       ABS(ISNULL(ee.Cantidad, 0)) * CASE WHEN ee.TipDoc = 'NOTA DEVOLUCION' THEN -1 ELSE 1 END AS Cantidad,
+                       ABS(ISNULL(ee.Cantidad, 0)) * ISNULL(ee.PrecioArticuloVisions, 0)
+                           * CASE WHEN ee.TipDoc = 'NOTA DEVOLUCION' THEN -1 ELSE 1 END AS Importe
                 FROM Integracion.EventosEntrantes ee
                 WHERE ee.TipDoc IS NOT NULL
                   AND ee.TipDoc <> 'COTIZACION'
-                  AND CAST(ee.FechaEventoOrigen AS DATE) >= @Desde
-                  AND CAST(ee.FechaEventoOrigen AS DATE) <= @Hasta
+                  AND ee.FechaEventoOrigen >= @Desde
+                  AND ee.FechaEventoOrigen < @Hasta
             ) src
             LEFT JOIN Catalogo.Tarjetas a2 ON a2.Referencia = src.SKU
             GROUP BY src.SKU
             ORDER BY TotalFacturado DESC";
-        return await connection.QueryAsync<TopArticuloItem>(sql, new { Top = top, Desde = desde.Date, Hasta = hasta.Date });
+        return await connection.QueryAsync<TopArticuloItem>(sql, new { Top = top, Desde = desde.Date, Hasta = hasta.Date.AddDays(1) });
     }
 
     public async Task<IEnumerable<MargenArticuloItem>> ObtenerMargenPorArticuloAsync(DateTime desde, DateTime hasta, int top = 20)
@@ -462,8 +493,8 @@ public class DashboardService : IDashboardService
             ),
             Ventas AS (
                 SELECT fl.ArticuloID,
-                       SUM(ABS(fl.Cantidad))                    AS CantidadVendida,
-                       SUM(ABS(fl.Cantidad) * fl.PrecioUnitario) AS TotalFacturado
+                       SUM(ABS(fl.Cantidad) * CASE WHEN f.TipDoc = 'NOTA DEVOLUCION' THEN -1 ELSE 1 END) AS CantidadVendida,
+                       SUM(ABS(fl.Cantidad) * fl.PrecioUnitario * CASE WHEN f.TipDoc = 'NOTA DEVOLUCION' THEN -1 ELSE 1 END) AS TotalFacturado
                 FROM Facturacion.FacturaLineas fl
                 JOIN Facturacion.Facturas f ON f.FacturaID = fl.FacturaID
                 WHERE f.Fecha >= @Desde AND f.Fecha <= @Hasta
@@ -527,6 +558,7 @@ public class DashboardService : IDashboardService
                 LEFT JOIN (SELECT FacturaID, SUM(Cantidad * PrecioUnitario) AS Total
                            FROM Facturacion.FacturaLineas GROUP BY FacturaID) fl ON fl.FacturaID = f.FacturaID
                 WHERE f.Fecha >= @Desde
+                  AND f.TipDoc <> 'NOTA DEVOLUCION'
                 GROUP BY YEAR(f.Fecha), MONTH(f.Fecha)
             )
             SELECT a.Anio, a.Mes,
@@ -812,5 +844,61 @@ public class DashboardService : IDashboardService
             GROUP BY cc.CentroCostoID, cc.Nombre
             ORDER BY TotalVentasNeto DESC",
             new { ArticuloID = articuloId, Desde = desde, Hasta = hasta });
+    }
+
+    public async Task<ResumenCotizacionesPeriodo> ObtenerResumenCotizacionesPeriodoAsync(DateTime desde, DateTime hasta)
+    {
+        // Fuente: Integracion.EventosEntrantes con TipDoc='COTIZACION' (Visions)
+        // No hay FK a Facturas, así que conversión y días promedio no son calculables.
+        using var connection = _db.CreateConnection();
+        var p = new { Desde = desde, Hasta = hasta.AddDays(1) };
+
+        // porEstado: agrupamos por TipDoc fijo 'COTIZACION' — no hay estados en Visions
+        var porEstado = (await connection.QueryAsync<CotizacionPorEstadoItem>(@"
+            SELECT
+                'COTIZACION' AS Estado,
+                COUNT(DISTINCT NroDoc) AS Cantidad,
+                ISNULL(SUM(ISNULL(ee.Cantidad,0) * ISNULL(ee.PrecioArticuloVisions,0)), 0) AS Monto
+            FROM Integracion.EventosEntrantes ee
+            WHERE ee.TipDoc = 'COTIZACION'
+              AND ee.FechaEventoOrigen >= @Desde
+              AND ee.FechaEventoOrigen <  @Hasta", p)).ToList();
+
+        var total      = porEstado.Sum(e => e.Cantidad);
+        var montoTotal = porEstado.Sum(e => e.Monto);
+
+        var porMes = (await connection.QueryAsync<CotizacionPorMesItem>(@"
+            SELECT
+                YEAR(ee.FechaEventoOrigen)  AS Anio,
+                MONTH(ee.FechaEventoOrigen) AS Mes,
+                ''                          AS NombreMes,
+                COUNT(DISTINCT ee.NroDoc)   AS Cotizaciones,
+                0                           AS Convertidas,
+                ISNULL(SUM(ISNULL(ee.Cantidad,0) * ISNULL(ee.PrecioArticuloVisions,0)), 0) AS MontoCotizado,
+                CAST(0 AS DECIMAL(18,2))    AS MontoConvertido
+            FROM Integracion.EventosEntrantes ee
+            WHERE ee.TipDoc = 'COTIZACION'
+              AND ee.FechaEventoOrigen >= @Desde
+              AND ee.FechaEventoOrigen <  @Hasta
+            GROUP BY YEAR(ee.FechaEventoOrigen), MONTH(ee.FechaEventoOrigen)
+            ORDER BY YEAR(ee.FechaEventoOrigen), MONTH(ee.FechaEventoOrigen)", p)).ToList();
+
+        var topClientes = (await connection.QueryAsync<TopClienteCotizacionItem>(@"
+            SELECT TOP 5
+                0                           AS ClienteID,
+                ISNULL(ee.NombreCliente,'(sin nombre)') AS Cliente,
+                COUNT(DISTINCT ee.NroDoc)   AS Cotizaciones,
+                ISNULL(SUM(ISNULL(ee.Cantidad,0) * ISNULL(ee.PrecioArticuloVisions,0)), 0) AS MontoTotal,
+                CAST(0 AS DECIMAL(18,2))    AS MontoConvertido
+            FROM Integracion.EventosEntrantes ee
+            WHERE ee.TipDoc = 'COTIZACION'
+              AND ee.FechaEventoOrigen >= @Desde
+              AND ee.FechaEventoOrigen <  @Hasta
+              AND ee.NombreCliente IS NOT NULL
+            GROUP BY ee.NombreCliente
+            ORDER BY SUM(ISNULL(ee.Cantidad,0) * ISNULL(ee.PrecioArticuloVisions,0)) DESC", p)).ToList();
+
+        return new ResumenCotizacionesPeriodo(
+            total, montoTotal, 0m, 0m, 0.0, porEstado, porMes, topClientes);
     }
 }

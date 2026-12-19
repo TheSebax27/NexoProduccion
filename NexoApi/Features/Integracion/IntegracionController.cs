@@ -674,4 +674,13 @@ public class IntegracionController : ControllerBase
         await _combos.EliminarComboVisionsAsync(codigoVisions);
         return Ok(new { mensaje = "Combo inactivado." });
     }
+
+    /// <summary>Agente sincroniza InventarioStock con TARJETA.EXISTENCIAS de Visions (post-purge).</summary>
+    [HttpPost("stock/sincronizar-visions")]
+    [Authorize(AuthenticationSchemes = ApiKeyAuthenticationHandler.SchemeName)]
+    public async Task<ActionResult<SincronizarStockDesdeVisionsResponse>> SincronizarStockDesdeVisions([FromBody] SincronizarStockDesdeVisionsRequest request)
+    {
+        var actualizados = await _service.SincronizarStockDesdeVisionsAsync(CentroCostoDelAgente, request.Items);
+        return Ok(new SincronizarStockDesdeVisionsResponse(actualizados));
+    }
 }

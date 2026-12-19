@@ -1,0 +1,178 @@
+@using NexoWeb.Common.Dtos
+@using NexoWeb.Common.ApiClient
+@inject INexoApiClient Api
+@inject ISnackbar Snackbar
+
+<MudDialog Style="min-width:min(680px,95vw); max-width:min(900px,98vw)">
+    <TitleContent>
+        <div class="d-flex align-center" style="gap:8px">
+            <MudIcon Icon="@Icons.Material.Filled.AdminPanelSettings" Color="Color.Primary" />
+            <MudText Typo="Typo.h6">Permisos efectivos — @NombreUsuario</MudText>
+        </div>
+    </TitleContent>
+
+    <DialogContent>
+        @if (_cargando)
+        {
+            <div class="d-flex justify-center pa-6">
+                <MudProgressCircular Indeterminate Color="Color.Primary" />
+            </div>
+        }
+        else
+        {
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-3 d-block">
+                Vista combinada de visibilidad y acciones que el usuario tiene realmente.
+                <b>Fuente</b>: <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">usuario</MudChip>
+                override individual &nbsp;|&nbsp;
+                <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">rol</MudChip>
+                configuracion del rol &nbsp;|&nbsp;
+                <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">default</MudChip>
+                herencia implicita
+            </MudText>
+
+            @* Cabecera *@
+            <div class="pef-header">
+                <span class="pef-col-modulo">Módulo</span>
+                <span class="pef-col-vis">Visible</span>
+                @foreach (var a in _accionCols)
+                {
+                    <span class="pef-col-acc">@a</span>
+                }
+            </div>
+
+            @foreach (var seccion in _secciones)
+            {
+                var mods = _items.Where(m => seccion.Match(m.Codigo)).OrderBy(m => m.Nombre).ToList();
+                if (mods.Count == 0) continue;
+
+                <div class="pef-seccion-label">@seccion.Label</div>
+
+                @foreach (var mod in mods)
+                {
+                    <div class="pef-row">
+                        <span class="pef-col-modulo">
+                            <MudText Typo="Typo.body2">@mod.Nombre</MudText>
+                            @if (mod.FuenteVis != "default")
+                            {
+                                <MudChip T="string" Size="Size.Small"
+                                         Color="@(mod.FuenteVis == "usuario" ? Color.Warning : Color.Primary)"
+                                         Variant="Variant.Outlined"
+                                         Style="font-size:0.6rem; height:16px; margin-left:4px">
+                                    @mod.FuenteVis
+                                </MudChip>
+                            }
+                        </span>
+                        <span class="pef-col-vis">
+                            <MudIcon Icon="@(mod.Visible ? Icons.Material.Filled.Visibility : Icons.Material.Filled.VisibilityOff)"
+                                     Size="Size.Small"
+                                     Color="@(mod.Visible ? Color.Success : Color.Error)" />
+                        </span>
+                        @foreach (var a in _accionCols)
+                        {
+                            var tiene = GetAccion(mod, a);
+                            <span class="pef-col-acc">
+                                @if (!mod.AccionesConfiguradas)
+                                {
+                                    <MudTooltip Text="Sin restricciones (default allow)">
+                                        <MudIcon Icon="@Icons.Material.Filled.AllInclusive"
+                                                 Size="Size.Small" Color="Color.Secondary"
+                                                 Style="opacity:0.4" />
+                                    </MudTooltip>
+                                }
+                                else
+                                {
+                                    <MudIcon Icon="@(tiene ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Cancel)"
+                                             Size="Size.Small"
+                                             Color="@(tiene ? Color.Success : Color.Error)" />
+                                }
+                            </span>
+                        }
+                    </div>
+                }
+            }
+        }
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="@(() => MudDialog.Cancel())">Cerrar</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<style>
+    .pef-header {
+        display:flex; align-items:center; padding:4px 8px;
+        background:var(--mud-palette-background-grey); border-radius:6px;
+        margin-bottom:4px; font-size:0.72rem; font-weight:700;
+        text-transform:uppercase; letter-spacing:.05em;
+        color:var(--mud-palette-text-secondary);
+    }
+    .pef-seccion-label {
+        padding:10px 8px 2px; font-size:.68rem; font-weight:700;
+        text-transform:uppercase; letter-spacing:.07em;
+        color:var(--mud-palette-primary);
+    }
+    .pef-row {
+        display:flex; align-items:center; padding:3px 8px; border-radius:6px;
+    }
+    .pef-row:hover { background:var(--mud-palette-background-grey); }
+    .pef-col-modulo { flex:1; min-width:0; display:flex; align-items:center; gap:4px; }
+    .pef-col-vis { width:52px; text-align:center; }
+    .pef-col-acc { width:60px; text-align:center; }
+</style>
+
+@code {
+    [CascadingParameter] private MudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public int    UsuarioId    { get; set; }
+    [Parameter] public string NombreUsuario { get; set; } = "";
+
+    private static readonly string[] _accionCols = ["Leer", "Crear", "Editar", "Eliminar", "Aprobar"];
+    private List<PermisoEfectivoItem> _items = [];
+    private bool _cargando = true;
+
+    private record Seccion(string Label, Func<string, bool> Match);
+    private static readonly List<Seccion> _secciones =
+    [
+        new("Comercial", c =>
+            c == "OPERACIONES.FACTURACION" || c == "OPERACIONES.DESPACHOS" ||
+            c == "CRM.CLIENTES" || c == "FINANZAS.GASTOS"),
+        new("CRM & Marketing", c =>
+            c.StartsWith("CRM.") && c != "CRM.CLIENTES" ||
+            c.StartsWith("FORMULARIOS.") || c.StartsWith("SOPORTE.")),
+        new("Catálogo", c =>
+            c.StartsWith("CATALOGO.") &&
+            c != "CATALOGO.BODEGAS" && c != "CATALOGO.CENTROSCOSTO" && c != "CATALOGO.CENTROSTRABAJO"),
+        new("Producción",   c => c.StartsWith("PRODUCCION.") && c != "PRODUCCION.SOBRANTES"),
+        new("Inventario",   c => c.StartsWith("INVENTARIO.")),
+        new("Planificación",c => c.StartsWith("PLANIFICACION.")),
+        new("Herramientas", c => c.StartsWith("HERRAMIENTAS.")),
+        new("RRHH", c =>
+            c == "RRHH.EMPLEADOS" || c == "RRHH.TIEMPO" ||
+            c == "RRHH.COMPENSACION" || c == "RRHH.ESTRUCTURA"),
+        new("Administración", c => c == "RRHH.USUARIOS" || c.StartsWith("ADMIN.")),
+        new("BI", c => c == "BI"),
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _items = await Api.GetAsync<List<PermisoEfectivoItem>>(
+                $"api/seguridad/usuarios/{UsuarioId}/permisos-efectivos") ?? [];
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _cargando = false; }
+    }
+
+    private static bool GetAccion(PermisoEfectivoItem m, string accion) => accion switch
+    {
+        "Leer"     => m.Leer,
+        "Crear"    => m.Crear,
+        "Editar"   => m.Editar,
+        "Eliminar" => m.Eliminar,
+        "Aprobar"  => m.Aprobar,
+        _          => false,
+    };
+}
+
+@* ── Badge de fuente ─────────────────────────────────────────────────────────── *@
+@* Como componente local inline *@

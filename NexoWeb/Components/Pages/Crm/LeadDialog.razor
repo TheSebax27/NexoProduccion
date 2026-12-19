@@ -482,6 +482,13 @@
         var nombreFinal = NombreCompleto;
         var tipoCliente = _tipoPersona == "Natural" ? "Persona Natural" : "Empresa";
 
+        // Si el catálogo no resolvió la selección (ej.: catálogo vacío al abrir),
+        // preservar los valores originales del Lead para no pisar datos existentes con null.
+        var codigoDeptFinal = _deptSeleccionado?.Codigo ?? Lead?.CodigoDept;
+        var codigoMuniFinal = _muniSeleccionado?.CodigoMuni ?? Lead?.CodigoMuni;
+        var deptNombreFinal = _deptSeleccionado?.Nombre ?? Lead?.Departamento;
+        var muniNombreFinal = _muniSeleccionado?.NombreMuni ?? Lead?.Ciudad;
+
         object resultado = EsEdicion
             ? new ActualizarLeadRequest(
                 nombreFinal, _empresa, _telefono, _email,
@@ -490,8 +497,8 @@
                 _tipoIdentificacion,
                 _primerNombre?.Trim(), _segundoNombre?.Trim(),
                 _primerApellido?.Trim(), _segundoApellido?.Trim(),
-                _deptSeleccionado?.Nombre, _muniSeleccionado?.NombreMuni,
-                _deptSeleccionado?.Codigo, _muniSeleccionado?.CodigoMuni, _dv)
+                deptNombreFinal, muniNombreFinal,
+                codigoDeptFinal, codigoMuniFinal, _dv)
             : new CrearLeadRequest(
                 nombreFinal, _empresa, _telefono, _email,
                 _fuenteContacto, _notas, _responsableId,

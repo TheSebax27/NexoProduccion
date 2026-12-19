@@ -119,7 +119,6 @@
             code == "OPERACIONES"              ||
             code == "OPERACIONES.FACTURACION"  ||
             code == "OPERACIONES.DESPACHOS"    ||
-            code == "CRM.COTIZACIONES"         ||
             code == "CRM.CLIENTES"             ||
             code == "FINANZAS"                 ||
             code == "FINANZAS.GASTOS"),
@@ -128,14 +127,16 @@
             (code == "CRM" || code.StartsWith("CRM.") ||
              code == "FORMULARIOS" || code.StartsWith("FORMULARIOS.") ||
              code == "SOPORTE"     || code.StartsWith("SOPORTE.")) &&
-            code != "CRM.COTIZACIONES" &&
-            code != "CRM.CLIENTES"),
+            code != "CRM.COTIZACIONES" && code != "CRM.CLIENTES" &&
+            code != "CRM.ACTIVIDADES" && code != "CRM.LEADS" && code != "CRM.OPORTUNIDADES"),
 
         new("catalogo", "Catálogo", Icons.Material.Outlined.Category, code =>
-            code == "CATALOGO" || code.StartsWith("CATALOGO.")),
+            (code == "CATALOGO" || code.StartsWith("CATALOGO.")) &&
+            code != "CATALOGO.BODEGAS" && code != "CATALOGO.CENTROSCOSTO" && code != "CATALOGO.CENTROSTRABAJO"),
 
         new("produccion", "Producción", Icons.Material.Outlined.PrecisionManufacturing, code =>
-            code == "PRODUCCION" || code.StartsWith("PRODUCCION.")),
+            (code == "PRODUCCION" || code.StartsWith("PRODUCCION.")) &&
+            code != "PRODUCCION.SOBRANTES"),
 
         new("inventario", "Inventario", Icons.Material.Outlined.Warehouse, code =>
             code == "INVENTARIO" || code.StartsWith("INVENTARIO.")),
@@ -143,12 +144,13 @@
         new("planificacion", "Planificación", Icons.Material.Outlined.CalendarMonth, code =>
             code == "PLANIFICACION" || code.StartsWith("PLANIFICACION.")),
 
-        new("documentos", "Herramientas", Icons.Material.Outlined.Build, code =>
-            code == "DOCUMENTOS" || code.StartsWith("DOCUMENTOS.")),
+        new("herramientas", "Herramientas", Icons.Material.Outlined.Build, code =>
+            code == "HERRAMIENTAS" || code.StartsWith("HERRAMIENTAS.")),
+
 
         new("rrhh", "RRHH", Icons.Material.Outlined.Badge, code =>
-            (code == "RRHH" || code.StartsWith("RRHH.")) &&
-            code != "RRHH.USUARIOS"),
+            code == "RRHH" || code == "RRHH.EMPLEADOS" || code == "RRHH.TIEMPO" ||
+            code == "RRHH.COMPENSACION" || code == "RRHH.ESTRUCTURA"),
 
         new("admin", "Administración", Icons.Material.Outlined.AdminPanelSettings, code =>
             code == "RRHH.USUARIOS" || code.StartsWith("ADMIN.")),

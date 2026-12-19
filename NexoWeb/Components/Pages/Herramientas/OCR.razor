@@ -1,0 +1,132 @@
+@page "/herramientas/ocr"
+@attribute [Authorize]
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@implements IDisposable
+
+<PageTitle>OCR — NEXO</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="py-6">
+
+    <div class="d-flex align-center gap-3 mb-4">
+        <MudIcon Icon="@Icons.Material.Filled.DocumentScanner" Style="font-size:2rem; color:var(--mud-palette-primary)" />
+        <div>
+            <MudText Typo="Typo.h5" Class="font-weight-bold">OCR — Extraer Texto de Imagen</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Lee texto de fotos, capturas y documentos escaneados. Procesamiento local.</MudText>
+        </div>
+    </div>
+
+    <MudPaper Elevation="0" Class="pa-5 mb-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:16px;">
+
+        <MudSelect T="string" @bind-Value="_idioma" Label="Idioma del documento" Variant="Variant.Outlined" Class="mb-4">
+            <MudSelectItem Value="@("spa")">Español</MudSelectItem>
+            <MudSelectItem Value="@("eng")">Inglés</MudSelectItem>
+            <MudSelectItem Value="@("por")">Portugués</MudSelectItem>
+            <MudSelectItem Value="@("fra")">Francés</MudSelectItem>
+            <MudSelectItem Value="@("spa+eng")">Español + Inglés (mixto)</MudSelectItem>
+        </MudSelect>
+
+        <MudFileUpload T="IBrowserFile" Accept="image/*" FilesChanged="OnArchivoSeleccionado" MaximumFileCount="1">
+            <ActivatorContent>
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.UploadFile"
+                           Color="Color.Primary" FullWidth="true" Class="mb-3">
+                    @(_nombreArchivo ?? "Seleccionar imagen")
+                </MudButton>
+            </ActivatorContent>
+        </MudFileUpload>
+
+        @if (_previewSrc is not null)
+        {
+            <div class="d-flex justify-center mb-4">
+                <img src="@_previewSrc" style="max-width:100%; max-height:200px; border-radius:8px; object-fit:contain;" />
+            </div>
+        }
+
+        @if (_procesando)
+        {
+            <div class="mb-3">
+                <MudText Typo="Typo.body2" Class="mb-1">Reconociendo texto... @_progreso%</MudText>
+                <MudProgressLinear Value="@_progreso" Color="Color.Primary" Rounded="true" Size="Size.Medium" />
+            </div>
+        }
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.TextFields"
+                   OnClick="Procesar" Disabled="@(_base64 is null || _procesando)" FullWidth="true">
+            @(_procesando ? "Reconociendo..." : "Extraer texto")
+        </MudButton>
+
+        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block text-center">
+            Primera ejecución descarga ~10 MB del modelo de idioma. Las siguientes usan caché.
+        </MudText>
+
+    </MudPaper>
+
+    @if (_texto is not null)
+    {
+        <MudPaper Elevation="0" Class="pa-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:12px;">
+            <div class="d-flex justify-space-between align-center mb-2">
+                <MudText Typo="Typo.subtitle2">Texto extraído @(_confianza > 0 ? $"(confianza: {_confianza}%)" : "")</MudText>
+                <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ContentCopy"
+                           OnClick="CopiarTexto">Copiar</MudButton>
+            </div>
+            <MudTextField T="string" @bind-Value="_texto" Lines="12" ReadOnly="false"
+                          Variant="Variant.Outlined" FullWidth="true" />
+        </MudPaper>
+    }
+
+</MudContainer>
+
+@code {
+    private string? _nombreArchivo;
+    private string? _previewSrc;
+    private string? _base64;
+    private string? _mime;
+    private string  _idioma    = "spa";
+    private bool    _procesando;
+    private int     _progreso;
+    private string? _texto;
+    private int     _confianza;
+    private DotNetObjectReference<OCR>? _dotnetRef;
+    private bool _disposed;
+
+    protected override void OnInitialized() => _dotnetRef = DotNetObjectReference.Create(this);
+
+    [JSInvokable]
+    public void OnProgreso(int pct) { if (!_disposed) { _progreso = pct; InvokeAsync(StateHasChanged); } }
+
+    private async Task OnArchivoSeleccionado(IBrowserFile archivo)
+    {
+        _texto = null;
+        _mime = archivo.ContentType;
+        _nombreArchivo = archivo.Name;
+        using var ms = new System.IO.MemoryStream();
+        await archivo.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024).CopyToAsync(ms);
+        _base64 = Convert.ToBase64String(ms.ToArray());
+        _previewSrc = $"data:{_mime};base64,{_base64}";
+    }
+
+    private async Task Procesar()
+    {
+        if (_base64 is null) return;
+        _procesando = true; _progreso = 0; _texto = null;
+        try
+        {
+            var result = await JS.InvokeAsync<OcrResultado>("nexoOCR", _base64, _mime, _idioma, _dotnetRef);
+            _texto = result.Texto;
+            _confianza = result.Confianza;
+            Snackbar.Add("Texto extraído correctamente.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add($"Error: {ex.Message}", Severity.Error); }
+        finally { _procesando = false; }
+    }
+
+    private async Task CopiarTexto()
+    {
+        if (_texto is not null)
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _texto);
+    }
+
+    private record OcrResultado(string Texto, int Confianza);
+
+    public void Dispose() { _disposed = true; _dotnetRef?.Dispose(); }
+}

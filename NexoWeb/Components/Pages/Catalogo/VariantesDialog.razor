@@ -1,0 +1,190 @@
+@using NexoWeb.Common.Dtos
+@inject INexoApiClient ApiClient
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.GridView" Class="mr-2" />
+            Generar variantes — @NombrePadre
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        @if (_cargando)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" />
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Class="mb-4" Color="Color.Secondary">
+                Se creará un artículo independiente por cada combinación marcada. Cada uno tendrá su propio SKU y se sincronizará con Visions como producto separado.
+            </MudText>
+
+            <MudGrid>
+                @* Eje 1 (Talla) *@
+                @if (_ejes.Count > 0)
+                {
+                    <MudItem xs="12" sm="6">
+                        <MudText Typo="Typo.subtitle2" Class="mb-2">@_ejes[0].Nombre</MudText>
+                        <div class="variantes-chips">
+                            @foreach (var op in _opciones.Where(o => o.EjeID == _ejes[0].EjeID))
+                            {
+                                var selec = _selEje1.Contains(op.OpcionID);
+                                <MudChip T="string"
+                                         Color="@(selec ? Color.Primary : Color.Default)"
+                                         Variant="@(selec ? Variant.Filled : Variant.Outlined)"
+                                         OnClick="@(() => ToggleOpcion(_selEje1, op.OpcionID))"
+                                         Class="mb-1 cursor-pointer">
+                                    @op.Valor
+                                </MudChip>
+                            }
+                        </div>
+                    </MudItem>
+                }
+
+                @* Eje 2 (Color) *@
+                @if (_ejes.Count > 1)
+                {
+                    <MudItem xs="12" sm="6">
+                        <MudText Typo="Typo.subtitle2" Class="mb-2">@_ejes[1].Nombre</MudText>
+                        <div class="variantes-chips">
+                            @foreach (var op in _opciones.Where(o => o.EjeID == _ejes[1].EjeID))
+                            {
+                                var selec = _selEje2.Contains(op.OpcionID);
+                                <MudChip T="string"
+                                         Color="@(selec ? Color.Secondary : Color.Default)"
+                                         Variant="@(selec ? Variant.Filled : Variant.Outlined)"
+                                         OnClick="@(() => ToggleOpcion(_selEje2, op.OpcionID))"
+                                         Class="mb-1 cursor-pointer">
+                                    @op.Valor
+                                </MudChip>
+                            }
+                        </div>
+                    </MudItem>
+                }
+
+                @* Precio *@
+                <MudItem xs="12" sm="6">
+                    <MudNumericField T="decimal?" @bind-Value="_precio"
+                                     Label="Precio público (opcional)"
+                                     Format="N0" Culture="@System.Globalization.CultureInfo.GetCultureInfo("es-CO")"
+                                     Adornment="Adornment.Start" AdornmentText="$"
+                                     Variant="Variant.Outlined" />
+                </MudItem>
+            </MudGrid>
+
+            @* Vista previa de la matriz *@
+            @if (_selEje1.Count > 0 || _selEje2.Count > 0)
+            {
+                <MudDivider Class="my-4" />
+                <MudText Typo="Typo.subtitle2" Class="mb-2">
+                    Vista previa — @CombinacionesCount variante@(CombinacionesCount != 1 ? "s" : "") a crear
+                </MudText>
+                <div class="variantes-preview">
+                    @foreach (var etiqueta in ObtenerEtiquetas())
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">
+                            @($"{ReferenciaPadre}-{etiqueta.Codigo}")
+                            <span class="ml-1 variantes-preview__label">@etiqueta.Label</span>
+                        </MudChip>
+                    }
+                </div>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancelar">Cancelar</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   Disabled="@(_guardando || CombinacionesCount == 0)"
+                   OnClick="GenerarAsync">
+            @(_guardando ? "Generando..." : $"Crear {CombinacionesCount} variante{(CombinacionesCount != 1 ? "s" : "")}")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+<style>
+    .variantes-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+    .variantes-preview { display: flex; flex-wrap: wrap; gap: 6px; }
+    .variantes-preview__label { color: var(--mud-palette-text-secondary); }
+</style>
+
+@code {
+    [CascadingParameter] MudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public int ArticuloPadreID { get; set; }
+    [Parameter] public string NombrePadre { get; set; } = "";
+    [Parameter] public string ReferenciaPadre { get; set; } = "";
+
+    private bool _cargando = true;
+    private bool _guardando;
+    private decimal? _precio;
+
+    private List<VarianteEjeItem> _ejes = new();
+    private List<VarianteOpcionItem> _opciones = new();
+    private HashSet<int> _selEje1 = new();
+    private HashSet<int> _selEje2 = new();
+
+    private int CombinacionesCount
+    {
+        get
+        {
+            if (_selEje1.Count == 0 && _selEje2.Count == 0) return 0;
+            if (_selEje1.Count == 0) return _selEje2.Count;
+            if (_selEje2.Count == 0) return _selEje1.Count;
+            return _selEje1.Count * _selEje2.Count;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _ejes    = await ApiClient.GetAsync<List<VarianteEjeItem>>("api/catalogo/articulos/textil/ejes") ?? new();
+            var ops1 = _ejes.Count > 0 ? await ApiClient.GetAsync<List<VarianteOpcionItem>>($"api/catalogo/articulos/textil/ejes/{_ejes[0].EjeID}/opciones") ?? new() : new List<VarianteOpcionItem>();
+            var ops2 = _ejes.Count > 1 ? await ApiClient.GetAsync<List<VarianteOpcionItem>>($"api/catalogo/articulos/textil/ejes/{_ejes[1].EjeID}/opciones") ?? new() : new List<VarianteOpcionItem>();
+            _opciones = ops1.Concat(ops2).ToList();
+        }
+        finally { _cargando = false; }
+    }
+
+    private void ToggleOpcion(HashSet<int> set, int id)
+    {
+        if (!set.Remove(id)) set.Add(id);
+        StateHasChanged();
+    }
+
+    private IEnumerable<(string Codigo, string Label)> ObtenerEtiquetas()
+    {
+        var e1 = _selEje1.Count > 0 ? _opciones.Where(o => _selEje1.Contains(o.OpcionID)).ToList() : new();
+        var e2 = _selEje2.Count > 0 ? _opciones.Where(o => _selEje2.Contains(o.OpcionID)).ToList() : new();
+
+        if (e1.Count == 0 && e2.Count == 0) yield break;
+        if (e1.Count == 0) { foreach (var o in e2) yield return ($"{o.Codigo}", o.Valor); yield break; }
+        if (e2.Count == 0) { foreach (var o in e1) yield return ($"{o.Codigo}", o.Valor); yield break; }
+        foreach (var o1 in e1)
+        foreach (var o2 in e2)
+            yield return ($"{o1.Codigo}-{o2.Codigo}", $"{o1.Valor} | {o2.Valor}");
+    }
+
+    private async Task GenerarAsync()
+    {
+        _guardando = true;
+        try
+        {
+            var request = new GenerarVariantesRequest(
+                _selEje1.ToArray(),
+                _selEje2.ToArray(),
+                _precio);
+            var resultado = await ApiClient.PostAsync<GenerarVariantesRequest, GenerarVariantesResponse>(
+                $"api/catalogo/articulos/{ArticuloPadreID}/generar-variantes", request);
+            Snackbar.Add($"{resultado?.Creadas ?? 0} variantes creadas.", Severity.Success);
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally { _guardando = false; }
+    }
+
+    private void Cancelar() => MudDialog.Cancel();
+}

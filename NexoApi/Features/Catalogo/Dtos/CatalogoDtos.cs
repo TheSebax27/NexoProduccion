@@ -95,10 +95,12 @@ public record ArticuloItem(
     string? IvaSiNo, short? IvaValor, string? IvaDescripcion,
     short? Iva2, string? IvaDescripcion2,
     int TipoArticuloID = 0,
-    List<StockPorCC>? StockPorCentros = null
+    List<StockPorCC>? StockPorCentros = null,
+    int? ArticuloPadreID = null,
+    int VariantesCount = 0
 )
 {
-    // Constructor secundario para Dapper: las 36 columnas SQL sin StockPorCentros
+    // Constructor secundario para Dapper: columnas SQL sin StockPorCentros
     public ArticuloItem(
         int ArticuloID, string Referencia, string Nombre, string? Descripcion,
         string TipoArticulo, decimal CostoPromedio, decimal StockMinimo, decimal PuntoReorden,
@@ -114,14 +116,17 @@ public record ArticuloItem(
         decimal? Peso,
         string? IvaSiNo, short? IvaValor, string? IvaDescripcion,
         short? Iva2, string? IvaDescripcion2,
-        int TipoArticuloID)
+        int TipoArticuloID,
+        int? ArticuloPadreID,
+        int VariantesCount)
         : this(ArticuloID, Referencia, Nombre, Descripcion, TipoArticulo, CostoPromedio,
                StockMinimo, PuntoReorden, Estado, Existencias, DiasVidaUtil, Fracciones,
                TieneImagen, Fracciona, PrecioVentaUnidad, Costo,
                PPublico, PBodega, PCredito, UPublico, UBodega, UCredito,
                MarcaCodigo, MarcaNombre, GrupoMenorCodigo, GrupoMenorNombre,
                GrupoMayorCodigo, GrupoMayorNombre, PresentacionCodigo, PresentacionNombre,
-               Peso, IvaSiNo, IvaValor, IvaDescripcion, Iva2, IvaDescripcion2, TipoArticuloID, null) { }
+               Peso, IvaSiNo, IvaValor, IvaDescripcion, Iva2, IvaDescripcion2,
+               TipoArticuloID, null, ArticuloPadreID, VariantesCount) { }
 
     // Helpers para uso en dialogs de despacho/factura
     public bool EsFraccionado => Fracciones is > 0;
@@ -146,6 +151,12 @@ public record ImportarExcelResult(int Creados, int Actualizados, int Errores, Li
 // de forma independiente: ArticuloPadreID solo afecta la UI de NEXO, no Visions.
 public record VarianteItem(int ArticuloID, string Referencia, string Nombre, string? NombreVariante, bool Estado, decimal Existencias);
 public record CrearVarianteRequest(string? NombreVariante, string? Referencia, string? Nombre);
+public record GenerarVariantesRequest(int[] OpcionesEje1Ids, int[] OpcionesEje2Ids, decimal? PPublico);
+public record GenerarVariantesResponse(int Creadas, List<VarianteItem> Variantes);
+
+// ---------- Textil: ejes y opciones de variantes ----------
+public record VarianteEjeItem(int EjeID, string Nombre, int Orden);
+public record VarianteOpcionItem(int OpcionID, int EjeID, string Valor, string Codigo, int Orden, bool Activo);
 
 public record ResumenTipoItem(string Tipo, int Cantidad);
 public record ArticulosPaginadosResponse(List<ArticuloItem> Items, int Total, int Pagina, int Tamano, List<ResumenTipoItem>? ResumenTipos = null);

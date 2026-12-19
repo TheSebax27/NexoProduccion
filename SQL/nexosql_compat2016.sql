@@ -176,6 +176,10 @@ CREATE TABLE [catalogo].[Tarjetas](
 	[FechaModificacion] [datetime] NULL,
 	[ArticuloPadreID] [int] NULL,
 	[NombreVariante] [nvarchar](100) NULL,
+	[ImagenUrl] [nvarchar](500) NULL,
+	[TallaOpcionID] [int] NULL,
+	[ColorOpcionID] [int] NULL,
+	[VisibleTienda] [bit] NOT NULL CONSTRAINT [DF_Tarjetas_VisibleTienda] DEFAULT (0),
 PRIMARY KEY CLUSTERED 
 (
 	[ArticuloID] ASC
@@ -4643,7 +4647,7 @@ ALTER TABLE [Facturacion].[FacturaLineas]  WITH CHECK ADD  CONSTRAINT [CK_Factur
 GO
 ALTER TABLE [Facturacion].[FacturaLineas] CHECK CONSTRAINT [CK_FacturaLineas_ArticuloOCombo]
 GO
-ALTER TABLE [Facturacion].[Facturas]  WITH CHECK ADD  CONSTRAINT [CK_Facturas_TipDoc] CHECK  (([TipDoc]='SEPARADOS' OR [TipDoc]='REMISION' OR [TipDoc]='PERDIDA INVENTARIO' OR [TipDoc]='ORDEN COMPRA' OR [TipDoc]='NOTA DEVOLUCION' OR [TipDoc]='NOTA DEBITO' OR [TipDoc]='GARANTIA' OR [TipDoc]='FACTURA' OR [TipDoc]='EGRESO' OR [TipDoc]='DEVOLUCION PROVEEDOR'))
+ALTER TABLE [Facturacion].[Facturas]  WITH CHECK ADD  CONSTRAINT [CK_Facturas_TipDoc] CHECK  (([TipDoc]='SEPARADOS' OR [TipDoc]='REMISION' OR [TipDoc]='PERDIDA INVENTARIO' OR [TipDoc]='ORDEN COMPRA' OR [TipDoc]='NOTA DEVOLUCION' OR [TipDoc]='NOTA DEBITO' OR [TipDoc]='GARANTIA' OR [TipDoc]='FACTURA' OR [TipDoc]='EGRESO' OR [TipDoc]='DEVOLUCION PROVEEDOR' OR [TipDoc]='TIQUETE' OR [TipDoc]='ENTREGA' OR [TipDoc]='COTIZACION'))
 GO
 ALTER TABLE [Facturacion].[Facturas] CHECK CONSTRAINT [CK_Facturas_TipDoc]
 GO
@@ -7712,6 +7716,12 @@ GO
 SET IDENTITY_INSERT [Seguridad].[Roles] OFF
 GO
 
+-- ── Crm.Clientes (cliente sistema: CONSUMIDOR FINAL) ─────────────────────────
+IF NOT EXISTS (SELECT 1 FROM [Crm].[Clientes] WHERE [NIT] = 'CF-SYS')
+    INSERT INTO [Crm].[Clientes] ([Nombre],[NIT],[TipoPersona],[TipoCliente],[FuenteContacto],[Estado])
+    VALUES (N'CONSUMIDOR FINAL', N'CF-SYS', N'Natural', N'CLIENTE', N'SISTEMA', 1)
+GO
+
 -- ── Seguridad.Usuarios (cuenta de sistema) ───────────────────────────────────
 IF NOT EXISTS (SELECT 1 FROM [Seguridad].[Usuarios] WHERE [Username] = 'sistema.sync')
     INSERT INTO [Seguridad].[Usuarios]
@@ -8157,6 +8167,9 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Cotizaciones_Estado_Va
 GO
 
 -- Crm.CotizacionLineas
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Crm.CotizacionLineas') AND name = 'ComboID')
+    ALTER TABLE Crm.CotizacionLineas ADD ComboID INT NULL;
+GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_CotizacionLineas_CotizacionID' AND object_id = OBJECT_ID('Crm.CotizacionLineas'))
     CREATE NONCLUSTERED INDEX IX_CotizacionLineas_CotizacionID ON Crm.CotizacionLineas (CotizacionID) INCLUDE (ArticuloID, Cantidad, PrecioUnitario);
 GO
@@ -8537,6 +8550,37 @@ IF NOT EXISTS (SELECT 1 FROM Seguridad.Modulos WHERE Codigo = 'RRHH.ESTRUCTURA')
     VALUES ('RRHH.ESTRUCTURA', 'Estructura', '/rrhh/estructura',
             (SELECT ModuloID FROM Seguridad.Modulos WHERE Codigo = 'RRHH'), NULL, 88, 0);
 
+-- Produccion: Sobrantes (workspace dentro de Ordenes)
+IF NOT EXISTS (SELECT 1 FROM Seguridad.Modulos WHERE Codigo = 'PRODUCCION.SOBRANTES')
+    INSERT INTO Seguridad.Modulos (Codigo, Nombre, Ruta, ModuloPadreID, Icono, Orden, EsGrupo)
+    VALUES ('PRODUCCION.SOBRANTES', 'Sobrantes', '/produccion/sobrantes',
+            (SELECT ModuloID FROM Seguridad.Modulos WHERE Codigo = 'PRODUCCION'), NULL, 56, 0);
+
+-- Herramientas
+IF NOT EXISTS (SELECT 1 FROM Seguridad.Modulos WHERE Codigo = 'HERRAMIENTAS')
+    INSERT INTO Seguridad.Modulos (Codigo, Nombre, Ruta, ModuloPadreID, Icono, Orden, EsGrupo)
+    VALUES ('HERRAMIENTAS', 'Herramientas', NULL, NULL, 'Build', 90, 1);
+
+IF NOT EXISTS (SELECT 1 FROM Seguridad.Modulos WHERE Codigo = 'HERRAMIENTAS.CONTRATOS')
+    INSERT INTO Seguridad.Modulos (Codigo, Nombre, Ruta, ModuloPadreID, Icono, Orden, EsGrupo)
+    VALUES ('HERRAMIENTAS.CONTRATOS', 'Contratos y Docs', '/documentos',
+            (SELECT ModuloID FROM Seguridad.Modulos WHERE Codigo = 'HERRAMIENTAS'), NULL, 91, 0);
+
+IF NOT EXISTS (SELECT 1 FROM Seguridad.Modulos WHERE Codigo = 'HERRAMIENTAS.ETIQUETAS')
+    INSERT INTO Seguridad.Modulos (Codigo, Nombre, Ruta, ModuloPadreID, Icono, Orden, EsGrupo)
+    VALUES ('HERRAMIENTAS.ETIQUETAS', 'Etiquetas QR + Barcode', '/herramientas/etiquetas',
+            (SELECT ModuloID FROM Seguridad.Modulos WHERE Codigo = 'HERRAMIENTAS'), NULL, 92, 0);
+
+IF NOT EXISTS (SELECT 1 FROM Seguridad.Modulos WHERE Codigo = 'HERRAMIENTAS.QR')
+    INSERT INTO Seguridad.Modulos (Codigo, Nombre, Ruta, ModuloPadreID, Icono, Orden, EsGrupo)
+    VALUES ('HERRAMIENTAS.QR', 'Generador QR', '/herramientas/qr',
+            (SELECT ModuloID FROM Seguridad.Modulos WHERE Codigo = 'HERRAMIENTAS'), NULL, 93, 0);
+
+IF NOT EXISTS (SELECT 1 FROM Seguridad.Modulos WHERE Codigo = 'HERRAMIENTAS.POWERBI')
+    INSERT INTO Seguridad.Modulos (Codigo, Nombre, Ruta, ModuloPadreID, Icono, Orden, EsGrupo)
+    VALUES ('HERRAMIENTAS.POWERBI', 'Power BI', '/herramientas/powerbi',
+            (SELECT ModuloID FROM Seguridad.Modulos WHERE Codigo = 'HERRAMIENTAS'), NULL, 94, 0);
+
 -- Eliminar modulo obsoleto
 DELETE FROM Seguridad.PermisoModuloUsuario
 WHERE ModuloID = (SELECT ModuloID FROM Seguridad.Modulos WHERE Codigo = 'OPERACIONES.MOVIMIENTOS');
@@ -8793,4 +8837,227 @@ CREATE TABLE Rrhh.ConfigComision (
 );
 GO
 
+-- ============================================================
+-- SP: Integracion.sp_PurgarVentasTestVisions
+-- Purga completa de datos de prueba/reproceso en NEXO.
+-- NOTA: NO resetea PurgaVisionsRequerida — el agente lo hace
+-- en Worker.cs via ResetPurgaVisionsAsync, despues de limpiar
+-- NEXO_VentasExportadas en Visions. Resetear aqui causaba que
+-- el agente nunca limpiara Visions y saltara registros 2024+.
+-- ============================================================
+CREATE OR ALTER PROCEDURE Integracion.sp_PurgarVentasTestVisions
+    @CentroCostoID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    -- Seguridad: tablas globales (Tarjetas, Clientes, Kardex) no tienen filtro por CC.
+    -- Solo purgar si hay un único CC activo para no borrar datos de otros CCs.
+    IF (SELECT COUNT(DISTINCT CentroCostoID) FROM Integracion.AgentesSync WHERE Activo = 1) > 1
+    BEGIN
+        RAISERROR('sp_PurgarVentasTestVisions: hay mas de un CentroCosto activo. No se puede purgar datos globales (Tarjetas, Clientes, Kardex). Desactivar los otros CCs primero.', 16, 1);
+        RETURN;
+    END;
+
+    BEGIN TRANSACTION;
+
+    IF OBJECT_ID('Kardex.KardexMovimientos',          'U') IS NOT NULL EXEC('DELETE FROM Kardex.KardexMovimientos');
+    IF OBJECT_ID('Kardex.BajasInventarioPerdidas',    'U') IS NOT NULL EXEC('DELETE FROM Kardex.BajasInventarioPerdidas');
+    IF OBJECT_ID('Kardex.TraspasosDetalle',           'U') IS NOT NULL EXEC('DELETE FROM Kardex.TraspasosDetalle');
+    IF OBJECT_ID('Kardex.Traspasos',                  'U') IS NOT NULL EXEC('DELETE FROM Kardex.Traspasos');
+
+    IF OBJECT_ID('Logistica.DespachoDetalle', 'U') IS NOT NULL EXEC('DELETE FROM Logistica.DespachoDetalle');
+    IF OBJECT_ID('Logistica.Despachos',       'U') IS NOT NULL EXEC('DELETE FROM Logistica.Despachos');
+
+    IF OBJECT_ID('Planificacion.DemandaProyectada', 'U') IS NOT NULL EXEC('DELETE FROM Planificacion.DemandaProyectada');
+    IF OBJECT_ID('Proyectos.Costos',                'U') IS NOT NULL EXEC('DELETE FROM Proyectos.Costos');
+
+    IF OBJECT_ID('Marketing.ComboItems', 'U') IS NOT NULL EXEC('DELETE FROM Marketing.ComboItems');
+    IF OBJECT_ID('Marketing.Combos',     'U') IS NOT NULL EXEC('DELETE FROM Marketing.Combos');
+
+    IF OBJECT_ID('Produccion.OrdenMaquinaria',          'U') IS NOT NULL EXEC('DELETE FROM Produccion.OrdenMaquinaria');
+    IF OBJECT_ID('Produccion.OrdenEmpleado',            'U') IS NOT NULL EXEC('DELETE FROM Produccion.OrdenEmpleado');
+    IF OBJECT_ID('Produccion.OrdenesProduccionConsumo', 'U') IS NOT NULL EXEC('DELETE FROM Produccion.OrdenesProduccionConsumo');
+    DELETE FROM Produccion.OrdenesProduccion;
+
+    DELETE FROM Crm.EjecucionesAutomatizacion;
+    DELETE FROM Crm.Actividades;
+    DELETE FROM Crm.CotizacionLineas;
+    DELETE FROM Crm.Cotizaciones;
+    DELETE FROM Crm.NotasLead;
+    DELETE FROM Crm.Interacciones;
+    DELETE FROM Crm.Contactos;
+    DELETE FROM Crm.ClienteDocumentos;
+    DELETE FROM Crm.LineasCredito;
+    DELETE FROM Crm.Oportunidades;
+    DELETE FROM Crm.Leads;
+
+    DELETE dl FROM Facturacion.DevolucionLineas dl
+        JOIN Facturacion.Devoluciones d ON d.DevolucionID = dl.DevolucionID
+        JOIN Facturacion.Facturas f ON f.FacturaID = d.FacturaID WHERE f.CentroCostoID = @CentroCostoID;
+    DELETE d FROM Facturacion.Devoluciones d
+        JOIN Facturacion.Facturas f ON f.FacturaID = d.FacturaID WHERE f.CentroCostoID = @CentroCostoID;
+    DELETE p FROM Facturacion.Pagos p
+        JOIN Facturacion.Facturas f ON f.FacturaID = p.FacturaID WHERE f.CentroCostoID = @CentroCostoID;
+    IF OBJECT_ID('Facturacion.FacturasExportadasVisions','U') IS NOT NULL
+        EXEC('DELETE fev FROM Facturacion.FacturasExportadasVisions fev JOIN Facturacion.Facturas f ON f.FacturaID = fev.FacturaID WHERE f.CentroCostoID = ' + @CentroCostoID);
+    DELETE fl FROM Facturacion.FacturaLineas fl
+        JOIN Facturacion.Facturas f ON f.FacturaID = fl.FacturaID WHERE f.CentroCostoID = @CentroCostoID;
+    DELETE FROM Facturacion.Facturas WHERE CentroCostoID = @CentroCostoID;
+
+    DELETE FROM Crm.Clientes;
+
+    DELETE FROM Compras.OrdenesCompraDetalle;
+    DELETE FROM Compras.OrdenesCompra;
+
+    IF OBJECT_ID('Marketing.Campanas', 'U') IS NOT NULL EXEC('DELETE FROM Marketing.Campanas');
+
+    DELETE FROM Integracion.EventosEntrantes WHERE CentroCostoID = @CentroCostoID;
+    DELETE FROM Integracion.EventosSalientes WHERE CentroCostoID = @CentroCostoID;
+    IF OBJECT_ID('Integracion.PendientesLimpiezaVisions',  'U') IS NOT NULL EXEC('DELETE FROM Integracion.PendientesLimpiezaVisions');
+    IF OBJECT_ID('Integracion.InventarioReportadoVisions', 'U') IS NOT NULL EXEC('DELETE FROM Integracion.InventarioReportadoVisions');
+
+    DELETE s FROM Inventario.InventarioStock s
+        WHERE s.BodegaID IN (
+            SELECT BodegaVentaVisionsID FROM Organizacion.CentrosCosto
+            WHERE CentroCostoID = @CentroCostoID AND BodegaVentaVisionsID IS NOT NULL);
+    IF OBJECT_ID('Inventario.Lotes', 'U') IS NOT NULL
+        EXEC('DELETE l FROM Inventario.Lotes l JOIN Inventario.InventarioStock s ON s.StockID = l.StockID WHERE s.BodegaID IN (SELECT BodegaVentaVisionsID FROM Organizacion.CentrosCosto WHERE CentroCostoID = ' + @CentroCostoID + ' AND BodegaVentaVisionsID IS NOT NULL)');
+
+    DELETE FROM Integracion.MapeoArticulos;
+    IF OBJECT_ID('Catalogo.ArticuloAdicionales', 'U') IS NOT NULL EXEC('DELETE FROM Catalogo.ArticuloAdicionales');
+    IF OBJECT_ID('Catalogo.ArticuloEsAdicional', 'U') IS NOT NULL EXEC('DELETE FROM Catalogo.ArticuloEsAdicional');
+    IF OBJECT_ID('Auditoria.HistorialPrecios',   'U') IS NOT NULL EXEC('DELETE FROM Auditoria.HistorialPrecios');
+    IF OBJECT_ID('Catalogo.ArticuloProveedor',   'U') IS NOT NULL EXEC('DELETE FROM Catalogo.ArticuloProveedor');
+    DELETE FROM Catalogo.Tarjetas;
+
+    DELETE FROM Catalogo.Proveedores;
+
+    COMMIT TRANSACTION;
+
+    SELECT 1 AS PurgaCompletada;
+END;
+GO
+
+-- ============================================================
+-- Query inline: Dashboard > Tab Inventario > Entradas/Salidas diarias
+-- Usado en: DashboardService.ObtenerMovimientosInventarioPeriodoAsync
+-- Parámetros: @Desde datetime2, @Hasta datetime2 (Hasta ya lleva +1 día desde C#)
+-- ============================================================
+-- SELECT
+--     CAST(km.Fecha AS DATE)                                                          AS Fecha,
+--     ISNULL(SUM(CASE WHEN km.Cantidad > 0 THEN  km.Cantidad ELSE 0 END), 0)         AS Entradas,
+--     ISNULL(SUM(CASE WHEN km.Cantidad < 0 THEN ABS(km.Cantidad) ELSE 0 END), 0)     AS Salidas
+-- FROM Kardex.KardexMovimientos km
+-- WHERE km.Fecha >= @Desde AND km.Fecha < @Hasta
+-- GROUP BY CAST(km.Fecha AS DATE)
+-- ORDER BY CAST(km.Fecha AS DATE)
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Seguridad.Usuarios') AND name = 'SoloVerAsignados')
+    ALTER TABLE Seguridad.Usuarios ADD SoloVerAsignados bit NOT NULL DEFAULT 0;
+GO
+
 PRINT 'nexosql_compat2016.sql ejecutado correctamente (estructura + seeds).';
+
+
+-- ============================================================
+-- Fase 2 Seguridad: Permisos granulares por accion (nov 2026)
+-- PermisosAccion: restricciones por rol (opt-in; sin filas = default allow)
+-- PermisosAccionUsuario: override por usuario (Permitido puede ser 0=denegar)
+-- ============================================================
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE object_id = OBJECT_ID('Seguridad.PermisosAccion'))
+    CREATE TABLE Seguridad.PermisosAccion (
+        PermisoAccionID  INT IDENTITY(1,1) PRIMARY KEY,
+        ModuloID         INT NOT NULL
+            REFERENCES Seguridad.Modulos(ModuloID) ON DELETE CASCADE,
+        RolID            INT NOT NULL
+            REFERENCES Seguridad.Roles(RolID)    ON DELETE CASCADE,
+        Accion           NVARCHAR(20) NOT NULL
+            CONSTRAINT CK_PermisosAccion_Accion
+            CHECK (Accion IN ('Leer','Crear','Editar','Eliminar','Aprobar')),
+        CONSTRAINT UQ_PermisosAccion UNIQUE (ModuloID, RolID, Accion)
+    );
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE object_id = OBJECT_ID('Seguridad.PermisosAccionUsuario'))
+    CREATE TABLE Seguridad.PermisosAccionUsuario (
+        PermisoAccionUsuarioID INT IDENTITY(1,1) PRIMARY KEY,
+        ModuloID         INT NOT NULL
+            REFERENCES Seguridad.Modulos(ModuloID) ON DELETE CASCADE,
+        UsuarioID        INT NOT NULL
+            REFERENCES Seguridad.Usuarios(UsuarioID) ON DELETE CASCADE,
+        Accion           NVARCHAR(20) NOT NULL
+            CONSTRAINT CK_PermisosAccionUsuario_Accion
+            CHECK (Accion IN ('Leer','Crear','Editar','Eliminar','Aprobar')),
+        Permitido        BIT NOT NULL DEFAULT 1,
+        CONSTRAINT UQ_PermisosAccionUsuario UNIQUE (ModuloID, UsuarioID, Accion)
+    );
+GO
+
+-- Seed Administracion: todas las acciones en todos los modulos hoja
+IF EXISTS (SELECT 1 FROM sys.tables WHERE object_id = OBJECT_ID('Seguridad.PermisosAccion'))
+   AND NOT EXISTS (SELECT 1 FROM Seguridad.PermisosAccion pa
+                   JOIN Seguridad.Roles r ON r.RolID = pa.RolID
+                   WHERE r.Nombre = 'Administracion')
+BEGIN
+    INSERT INTO Seguridad.PermisosAccion (ModuloID, RolID, Accion)
+    SELECT m.ModuloID, r.RolID, a.Accion
+    FROM Seguridad.Modulos m
+    CROSS JOIN Seguridad.Roles r
+    CROSS JOIN (VALUES ('Leer'),('Crear'),('Editar'),('Eliminar'),('Aprobar')) AS a(Accion)
+    WHERE r.Nombre = 'Administracion'
+      AND m.EsGrupo = 0;
+END
+GO
+
+
+-- ============================================================
+-- FASE 3: Auditoria de cambios en permisos
+-- ============================================================
+IF NOT EXISTS (
+    SELECT 1 FROM sys.objects
+    WHERE object_id = OBJECT_ID(N'Seguridad.AuditoriaPermisos') AND type = 'U'
+)
+BEGIN
+    CREATE TABLE Seguridad.AuditoriaPermisos (
+        AuditoriaID   INT            NOT NULL IDENTITY(1,1) PRIMARY KEY,
+        UsuarioID     INT            NULL,
+        Accion        NVARCHAR(80)   NOT NULL,
+        EntidadTipo   NVARCHAR(40)   NOT NULL,
+        EntidadID     INT            NULL,
+        Detalle       NVARCHAR(500)  NULL,
+        IP            NVARCHAR(45)   NULL,
+        FechaHora     DATETIME2      NOT NULL DEFAULT GETDATE(),
+        CONSTRAINT FK_AuditoriaPermisos_Usuario
+            FOREIGN KEY (UsuarioID) REFERENCES Seguridad.Usuarios(UsuarioID)
+            ON DELETE SET NULL
+    );
+    CREATE INDEX IX_AudPerm_FechaHora  ON Seguridad.AuditoriaPermisos (FechaHora DESC);
+    CREATE INDEX IX_AudPerm_UsuarioID  ON Seguridad.AuditoriaPermisos (UsuarioID);
+    CREATE INDEX IX_AudPerm_EntidadID  ON Seguridad.AuditoriaPermisos (EntidadTipo, EntidadID);
+END
+
+
+-- ============================================================================
+-- TokenVersiones: invalidacion de JWT al cambiar permisos
+-- ============================================================================
+IF NOT EXISTS (
+    SELECT 1 FROM sys.objects
+    WHERE object_id = OBJECT_ID(N'Seguridad.TokenVersiones') AND type = 'U'
+)
+BEGIN
+    CREATE TABLE Seguridad.TokenVersiones (
+        UsuarioID           INT       NOT NULL PRIMARY KEY,
+        Version             INT       NOT NULL DEFAULT 1,
+        FechaActualizacion  DATETIME2 NOT NULL DEFAULT GETDATE(),
+        CONSTRAINT FK_TokenVersiones_Usuario
+            FOREIGN KEY (UsuarioID) REFERENCES Seguridad.Usuarios(UsuarioID)
+            ON DELETE CASCADE
+    );
+    -- Seed: registrar version 1 para todos los usuarios existentes
+    INSERT INTO Seguridad.TokenVersiones (UsuarioID, Version)
+    SELECT UsuarioID, 1 FROM Seguridad.Usuarios;
+END

@@ -84,6 +84,13 @@ public class FacturacionController : ControllerBase
     public async Task<ActionResult<int>> StockFallidoCount()
         => Ok(await _service.ContarStockFallidoAsync());
 
+    [HttpPost("facturas/descontar-stock-pendientes")]
+    public async Task<ActionResult> DescontarStockPendientes()
+    {
+        var (procesadas, fallidas) = await _service.DescontarStockPendientesAsync(UsuarioActualId);
+        return Ok(new { procesadas, fallidas });
+    }
+
     [HttpPost("facturas/{id:int}/descontar-stock")]
     public async Task<ActionResult> DescontarStock(int id)
     {

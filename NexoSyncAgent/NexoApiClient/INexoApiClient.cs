@@ -73,6 +73,9 @@ public interface INexoApiClient
     // Notifica a NEXO que las tablas de dedup de Visions ya fueron limpiadas
     Task ResetPurgaVisionsAsync(CancellationToken ct);
 
+    // Sincroniza InventarioStock con TARJETA.EXISTENCIAS de Visions
+    Task<int> SincronizarStockDesdeVisionsAsync(IReadOnlyList<StockArticuloVisions> items, CancellationToken ct);
+
     // Reproceso de datos maestros
     Task ActualizarProgresoReprocesoAsync(int procesados, int totalEstimado, string estado, CancellationToken ct);
     Task ResetBanderasReprocesoAsync(CancellationToken ct);

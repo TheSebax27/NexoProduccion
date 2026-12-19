@@ -97,4 +97,51 @@ public class SeguridadController : ControllerBase
         await _svc.EliminarRolAsync(rolId);
         return Ok(new { mensaje = "Rol eliminado." });
     }
+
+    // ── Acciones por rol ─────────────────────────────────────────────────────
+
+    [HttpGet("api/seguridad/roles/{rolId:int}/acciones")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult<IEnumerable<ModuloAccionesItem>>> AccionesRol(int rolId)
+        => Ok(await _svc.ListarAccionesRolAsync(rolId));
+
+    [HttpPut("api/seguridad/roles/{rolId:int}/acciones")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult> ActualizarAccionesRol(int rolId, ActualizarAccionesRolRequest request)
+    {
+        await _svc.ActualizarAccionesRolAsync(rolId, request.Items);
+        return Ok(new { mensaje = "Acciones de rol actualizadas." });
+    }
+
+    // ── Auditoria ────────────────────────────────────────────────────────────
+
+    [HttpGet("api/seguridad/auditoria")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult<IEnumerable<AuditoriaPermisoItem>>> ListarAuditoria(
+        [FromQuery] int? rolId,
+        [FromQuery] int? usuarioId,
+        [FromQuery] int top = 50)
+        => Ok(await _svc.ListarAuditoriaAsync(rolId, usuarioId, top));
+
+    // ── Permisos efectivos ────────────────────────────────────────────────────
+
+    [HttpGet("api/seguridad/usuarios/{usuarioId:int}/permisos-efectivos")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult<IEnumerable<PermisoEfectivoItem>>> PermisosEfectivos(int usuarioId)
+        => Ok(await _svc.ObtenerPermisosEfectivosAsync(usuarioId));
+
+    // ── Plantillas ────────────────────────────────────────────────────────────
+
+    [HttpGet("api/seguridad/plantillas")]
+    [Authorize(Roles = "Administracion")]
+    public ActionResult<IEnumerable<PlantillaRolItem>> ListarPlantillas()
+        => Ok(_svc.ListarPlantillas());
+
+    [HttpPost("api/seguridad/roles/{rolId:int}/aplicar-plantilla")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult> AplicarPlantilla(int rolId, AplicarPlantillaRequest request)
+    {
+        await _svc.AplicarPlantillaAsync(rolId, request.PlantillaId);
+        return Ok(new { mensaje = "Plantilla aplicada." });
+    }
 }

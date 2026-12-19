@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using NexoApi.Common;
+using NexoApi.Common.Security;
 using NexoApi.Features.Produccion.Dtos;
 
 namespace NexoApi.Features.Produccion;
@@ -55,6 +56,7 @@ public class OrdenesProduccionController : ControllerBase
 
     [HttpPost]
     [Authorize]
+    [RequiereAccion("PRODUCCION.ORDENES", "Crear")]
     public async Task<ActionResult> Crear(CrearOrdenProduccionRequest request)
     {
         var id = await _service.CrearAsync(request, UsuarioActualId);
@@ -73,6 +75,7 @@ public class OrdenesProduccionController : ControllerBase
     /// <summary>Solo permitido mientras la orden esta en estado Planificada (aun no se descuenta stock).</summary>
     [HttpPut("{id:int}")]
     [Authorize]
+    [RequiereAccion("PRODUCCION.ORDENES", "Editar")]
     public async Task<ActionResult> Actualizar(int id, ActualizarOrdenProduccionRequest request)
     {
         await _service.ActualizarAsync(id, request);
@@ -81,7 +84,7 @@ public class OrdenesProduccionController : ControllerBase
 
     /// <summary>Solo permitido mientras la orden esta en estado Planificada. No se borra fisicamente, queda como Cancelada.</summary>
     [HttpPost("{id:int}/cancelar")]
-    [Authorize]
+    [Authorize(Roles = "Administracion,Jefes")]
     public async Task<ActionResult> Cancelar(int id)
     {
         await _service.CancelarAsync(id);
@@ -89,7 +92,7 @@ public class OrdenesProduccionController : ControllerBase
     }
 
     [HttpPost("{id:int}/liberar")]
-    [Authorize]
+    [Authorize(Roles = "Administracion,Jefes")]
     public async Task<ActionResult> Liberar(int id)
     {
         await _service.LiberarAsync(id, UsuarioActualId);
@@ -97,7 +100,7 @@ public class OrdenesProduccionController : ControllerBase
     }
 
     [HttpPost("{id:int}/iniciar")]
-    [Authorize]
+    [Authorize(Roles = "Administracion,Jefes")]
     public async Task<ActionResult> Iniciar(int id)
     {
         await _service.IniciarAsync(id, UsuarioActualId);
@@ -118,7 +121,7 @@ public class OrdenesProduccionController : ControllerBase
         => Ok(await _service.GetCostoEstimadoAsync(id, cantidad));
 
     [HttpPost("{id:int}/cerrar")]
-    [Authorize]
+    [Authorize(Roles = "Administracion,Jefes")]
     public async Task<ActionResult> Cerrar(int id, CerrarOrdenProduccionRequest request)
     {
         var (costoUnitarioReal, loteId) = await _service.CerrarAsync(id, request, UsuarioActualId);
@@ -171,7 +174,7 @@ public class OrdenesProduccionController : ControllerBase
         => Ok(await _service.ListarSubproductosRecetaAsync(recetaId));
 
     [HttpPost("recetas/{recetaId:int}/subproductos")]
-    [Authorize(Roles = "Administracion,Produccion")]
+    [Authorize(Roles = "Administracion,Jefes")]
     public async Task<ActionResult> AgregarSubproductoReceta(int recetaId, AgregarSubproductoRecetaRequest request)
     {
         var id = await _service.AgregarSubproductoRecetaAsync(recetaId, request);
@@ -179,7 +182,7 @@ public class OrdenesProduccionController : ControllerBase
     }
 
     [HttpDelete("recetas/subproductos/{subproductoBomId:int}")]
-    [Authorize(Roles = "Administracion,Produccion")]
+    [Authorize(Roles = "Administracion,Jefes")]
     public async Task<ActionResult> EliminarSubproductoReceta(int subproductoBomId)
     {
         await _service.EliminarSubproductoRecetaAsync(subproductoBomId);

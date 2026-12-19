@@ -57,6 +57,17 @@
   margin-bottom: 2px !important;
 }
 
+/* Encabezados de sección (Operaciones / Comercial / Personas / Configuración) */
+.nexo-nav-section-header {
+  padding: 10px 16px 2px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mud-palette-text-disabled);
+  user-select: none;
+}
+
 /* ── Ítem de navegación (sub-ítem dentro del grupo) ──────────── */
 ::deep .mud-nav-link.nexo-nav-item {
   display: flex !important;

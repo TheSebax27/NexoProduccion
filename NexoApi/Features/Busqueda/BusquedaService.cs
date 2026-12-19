@@ -240,6 +240,20 @@ public class BusquedaService : IBusquedaService
                 "/logistica/despachos")));
         }
 
+        if (usuario.IsInRole("Administracion") || usuario.IsInRole("Jefes") || usuario.IsInRole("Empleados"))
+        {
+            const string sqlEventos = @"
+                SELECT TOP (@Max) e.EventoID, e.Titulo, e.TipoEvento, CAST(e.FechaInicio AS DATE) AS Fecha
+                FROM Calendario.Eventos e
+                WHERE e.Activo = 1 AND e.Titulo LIKE @Patron
+                ORDER BY e.FechaInicio DESC";
+            var eventos = await connection.QueryAsync<EventoCalendarioBusqueda>(
+                sqlEventos, new { Patron = patron, Max = MaxPorCategoria });
+            resultados.AddRange(eventos.Select(e => new ResultadoBusqueda(
+                "Evento", e.Titulo, $"{e.TipoEvento} · {e.Fecha:dd/MM/yyyy}",
+                "/planificacion/calendario")));
+        }
+
         return resultados;
     }
 
@@ -255,4 +269,5 @@ public class BusquedaService : IBusquedaService
     private record FacturaBusqueda(int FacturaID, string Cliente);
     private record ProyectoBusqueda(string Nombre, string Estado, string? Cliente);
     private record DespachoBusqueda(int DespachoID, string Cliente, string Estado);
+    private record EventoCalendarioBusqueda(int EventoID, string Titulo, string TipoEvento, DateOnly Fecha);
 }

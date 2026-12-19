@@ -1,4 +1,4 @@
-# NEXO ERP — Guía de Contexto para Claude
+﻿# NEXO ERP — Guía de Contexto para Claude
 
 Este archivo es la fuente principal de contexto del proyecto. Léelo antes de cualquier tarea.
 
@@ -342,12 +342,66 @@ Usuario → POST /api/auth/login
 
 ### Roles del sistema
 
-| Rol | Acceso |
+Roles canonicos (unicos que existen en instalaciones base):
+
+| Rol | Acceso general |
 |---|---|
-| `Administrador` | Acceso total. Gestión de usuarios, catálogos, clientes, proveedores. |
-| `SupervisorPlanta` | Producción, recetas, inventario (sin bajas), kardex. |
-| `Bodeguero` | Inventario, bajas, traspasos, compras, kardex. |
-| `Operario` | Solo órdenes de producción (vista limitada). |
+| `Administracion` | Acceso total. Gestion de usuarios, roles, configuracion, integracion Visions. |
+| `Jefes` | Produccion (liberar/iniciar/cerrar OPs), RRHH supervision, CRM completo, inventario. |
+| `Empleados` | Operacion diaria: facturas, despachos, traspasos, ordenes de compra, kiosco RRHH. |
+| `Subempleados` | Acceso reducido; solo lectura en la mayoria de modulos. |
+
+**Roles opcionales (en codigo, NO creados por defecto):**
+`RRHH`, `Ventas`, `Produccion` aparecen en `[Authorize(Roles="...")]` de ComisionesController
+y OrdenesProduccionController. Si se crean en Seguridad.Roles y se asignan, activan esos endpoints.
+
+**Regla para nuevos roles:** arrancan con todos los modulos ocultos (Visible=0).
+El administrador activa explicitamente los modulos que necesita (ver SeguridadService.CrearRolAsync).
+
+### Sistema de permisos granulares (Fases 2 y 3, nov 2026)
+
+**Tablas:**
+- `Seguridad.PermisosAccion (PermisoAccionID, ModuloID, RolID, Accion)` — restriccion opt-in por accion
+- `Seguridad.PermisosAccionUsuario (PermisoAccionUsuarioID, ModuloID, UsuarioID, Accion, Permitido)` — override por usuario
+- `Seguridad.AuditoriaPermisos (AuditoriaID, UsuarioID, Accion, EntidadTipo, EntidadID, Detalle, IP, FechaHora)` — log de cambios
+
+**Logica de acciones (default-allow opt-in):**
+- Si un modulo NO tiene filas en `PermisosAccion` para el rol: todas las acciones estan permitidas (default allow).
+- Si tiene al menos una fila: solo las acciones listadas son permitidas para ese rol.
+- Override de usuario (`PermisosAccionUsuario`) tiene prioridad sobre la config del rol.
+- Helper inyectable: `IAccionesAuthService.TieneAccionAsync(ClaimsPrincipal, moduloCodigo, accion)`.
+
+**Plantillas predefinidas (estaticas en SeguridadService):**
+`comercial`, `bodega`, `produccion_op`, `solo_lectura`
+
+**Endpoints Phase 3:**
+- `GET api/seguridad/auditoria?rolId=&usuarioId=&top=` — historial de cambios
+- `GET api/seguridad/usuarios/{id}/permisos-efectivos` — vista combinada de visibilidad+acciones por usuario
+- `GET api/seguridad/plantillas` — lista plantillas disponibles
+- `POST api/seguridad/roles/{id}/aplicar-plantilla` — aplica plantilla (body: `{ plantillaId }`)
+
+**UI:** `GestionRoles.razor` tiene 3 tabs: Roles, Override por usuario (con boton "Permisos efectivos"), Auditoria.
+Dialogs: `ConfigModulosRolDialog`, `ConfigAccionesRolDialog`, `PermisosEfectivosDialog`.
+Al crear un rol desde `CrearEditarRolDialog`, se puede elegir una plantilla que se aplica automaticamente.
+
+**[Implementado] Gaps de seguridad adicionales (nov 2026):**
+
+*Gap A — Ghost roles eliminados:* `ComisionesController` y `OrdenesProduccionController` ya no usan roles fantasma (`RRHH`, `Ventas`, `Produccion`). Mapeo: `RRHH/Ventas → Jefes/Empleados`, `Produccion → Jefes`.
+
+*Gap C — Attribute `[RequiereAccion]`:* `NexoApi/Common/Security/RequiereAccionAttribute.cs` — `TypeFilterAttribute` que resuelve `IAccionesAuthService` via DI. Aplicado en:
+- `OrdenesProduccionController.Crear` → `("PRODUCCION.ORDENES","Crear")`
+- `OrdenesProduccionController.Actualizar` → `("PRODUCCION.ORDENES","Editar")`
+- `LogisticaController.CrearDespacho` → `("OPERACIONES.DESPACHOS","Crear")`
+- `LogisticaController.ConfirmarEntrega` → `("OPERACIONES.DESPACHOS","Aprobar")`
+- `LogisticaController.AnularDespacho` → `("OPERACIONES.DESPACHOS","Eliminar")`
+
+*Gap F — Invalidacion de JWT obsoletos:* Tabla `Seguridad.TokenVersiones (UsuarioID PK, Version INT, FechaActualizacion DATETIME2)`. Claim `tv` en el JWT. `TokenVersionMiddleware` valida el claim contra DB (cache 30 s). `ITokenVersionService` / `TokenVersionService` en `NexoApi/Common/Security/`. Cuando admin cambia permisos de rol/usuario, `SeguridadService` llama `IncrementarPorRolAsync`/`IncrementarAsync` → tokens anteriores quedan inválidos en ≤30 s. JWT sin claim `tv` (tokens viejos) siguen funcionando hasta su expiración natural (retrocompat).
+
+**SQL pendiente de ejecutar en producción:**
+```sql
+-- Solo si aún no se ejecutó la migration de AuditoriaPermisos: ejecutar primero esa parte.
+-- Luego ejecutar el bloque de TokenVersiones al final de nexosql_compat2016.sql.
+```
 
 ### Primer usuario
 
@@ -745,6 +799,8 @@ NexoWeb/Components/Pages/MiModulo/
 Worker service que corre como servicio de Windows. Lee eventos pendientes de `Integracion.EventosSalientes` y los envía a Visions, y también recibe eventos de Visions y los procesa en NEXO vía `Integracion.sp_ProcesarEventoEntrante`.
 
 Se autentica en NexoApi usando el header `X-Api-Key` (SHA256 del API key almacenado en `Integracion.AgentesSync`).
+
+**Clientes/Proveedores: Visions manda (noviembre 2026)**: el agente nunca hace empuje masivo NEXO -> `dbo.USUARIOS` sobre NITs existentes. Clientes: delta por `Crm.Clientes.FechaModificacion`; con `desde=null` (primera vez o 'Reprocesar clientes') lee Visions primero y solo inserta NITs faltantes. Proveedores: huella SHA-256 por NIT, solo actualiza Visions si el proveedor cambio en NEXO. El estado vive en `sync-state.json` junto al exe (`SyncStateStore.cs`); si se borra, vuelve al modo solo-insertar. Defaults (TIPOID, NITVERIFICA calculado, PAIS, placeholders) solo se escriben al insertar o si Visions tiene el campo vacio. Detalle en `mapeo_nexo_visions.txt` seccion CLIENTES BIDIRECCIONAL.
 
 **Config UI (agosto 2026)**: en `Catalogo > Centros de Costo` (`CentroCostoDialog.razor`, solo modo edición), el Administrador puede:
 - Activar `TieneVisions` (switch "Este cliente tiene Visions") + `IdentificadorClienteVisions` (campo numérico, etiqueta "Código CENTROCOSTO en Visions") + `BodegaVentaVisionsID` (`MudSelect`, bodegas de ese mismo Centro de Costo). Estos 3 campos solo se guardan/envían si `TieneVisions=true` (si se desactiva, se limpian a `null` en el request).
@@ -2240,13 +2296,13 @@ Módulo en `Features/Facturacion/` — `DevolucionController`, `DevolucionServic
 
 ### Problema
 Visions genera dos eventos `TipoEvento='VENTA'` para una misma venta cuando existe flujo ENTREGA?FACTURA:
-- ENTREGA (fecha entrega f�sica) ? NEXO procesaba y descontaba stock
-- FACTURA (fecha facturaci�n, 1 d�a despu�s) ? NEXO volv�a a descontar stock
+- ENTREGA (fecha entrega f�sica) ? NEXO procesaba y descontaba stock
+- FACTURA (fecha facturaci�n, 1 d�a despu�s) ? NEXO volv�a a descontar stock
 
-Resultado: stock doble-decrementado para esas referencias. Detectado comparando reporte Visions "RPREFERENCIASVENDIDAS" vs `EventosEntrantes`: REF 473 (+1 ud) y REF 630 (+2 uds) en el per�odo 29/09�29/10/2026.
+Resultado: stock doble-decrementado para esas referencias. Detectado comparando reporte Visions "RPREFERENCIASVENDIDAS" vs `EventosEntrantes`: REF 473 (+1 ud) y REF 630 (+2 uds) en el per�odo 29/09�29/10/2026.
 
-### Fix en c�digo (`IntegracionService.cs` ~l�nea 260)
-Cuando llega `TipDoc='FACTURA'`: verificar si existe `ENTREGA` procesada del mismo art�culo en �3 d�as.
+### Fix en c�digo (`IntegracionService.cs` ~l�nea 260)
+Cuando llega `TipDoc='FACTURA'`: verificar si existe `ENTREGA` procesada del mismo art�culo en �3 d�as.
 - Si existe ? marcar FACTURA como procesada sin descontar stock (ENTREGA ya lo hizo)
 - Si no existe ? procesar FACTURA normalmente (venta directa sin ENTREGA previa)
 
@@ -2265,12 +2321,175 @@ if (esCotizacion || facturaConEntregaPrevia) { /* solo Procesado=1, sin stock */
 ```
 
 ### Patch BD
-`SQL/patch_revertir_factura_entrega_duplicada.sql` � **pendiente ejecutar en producci�n**
+`SQL/patch_revertir_factura_entrega_duplicada.sql` � **pendiente ejecutar en producci�n**
 - Revierte Kardex de las 2 FACTURAs duplicadas (REF 473: 1 ud, REF 630: 2 uds)
-- Suma 3 unidades a `InventarioStock` de los art�culos afectados
+- Suma 3 unidades a `InventarioStock` de los art�culos afectados
 
 ### Nota sobre precios
 `PrecioArticuloVisions` en `EventosEntrantes` es precio snapshot al momento del evento.
 Si Visions aplica descuento o cambia precio en la factura final, NEXO NO recibe ese cambio
 (el trigger solo dispara en INSERT de MOVDETALLES, no en UPDATE de precios).
-Diferencia detectada en comparativo: $17.7M entre total PDF Visions y total NEXO para per�odo 29/09�29/10/2026 � causa normal, no bug.
+Diferencia detectada en comparativo: $17.7M entre total PDF Visions y total NEXO para per�odo 29/09�29/10/2026 � causa normal, no bug.
+
+## 59. Dashboard BI � Tab Inventario fix + Tab Cotizaciones nuevo (noviembre 2026)
+
+### 59.1 � Fix Tab Inventario: fecha no filtraba articulos top
+
+`sqlTop` en `DashboardService.cs` consultaba `Inventario.vw_StockConsolidado` (snapshot sin filtro de fecha).
+Reemplazado por query directo a `Kardex.KardexMovimientos` filtrado por `@Desde`/`@Hasta`.
+Los top articulos ahora reflejan el periodo seleccionado, no el stock actual total.
+
+Nuevos DTOs en ambos `DashboardDtos.cs` (Api y Web):
+- `MovimientoDiaItem(DateTime Fecha, decimal Entradas, decimal Salidas)` � un punto por dia
+- `MovimientosInventarioPeriodo` ampliado con `List<MovimientoDiaItem> MovimientosDiarios`
+
+Nuevo endpoint `GET api/dashboard/movimientos-inventario` acepta `DateTime? desde, DateTime?
+ hasta` (nullable con defaults de 30 dias � corregido en code review, ver 59.3).
+
+Nuevo grafico de barras diario Entradas/Salidas en el tab Inventario del Dashboard.
+
+### 59.2 � Tab Cotizaciones (nuevo, indice 7) � Reportes pasa a indice 8
+
+Tab completo de BI para cotizaciones. Lazy load en `OnTabChangedAsync(index == 7)`.
+
+**Endpoint:** `GET api/dashboard/cotizaciones?desde=&hasta=`
+**Metodo servicio:** `ObtenerResumenCotizacionesPeriodoAsync(DateTime desde, DateTime hasta)`
+
+**DTOs nuevos** (en ambos `DashboardDtos.cs`):
+```csharp
+record CotizacionPorEstadoItem(string Estado, int Cantidad, decimal Monto)
+record CotizacionPorMesItem(int Anio, int Mes, string NombreMes, int Cotizaciones, int Convertidas, decimal MontoCotizado, decimal MontoConvertido)
+record TopClienteCotizacionItem(int ClienteID, string Cliente, int Cotizaciones, decimal MontoTotal, decimal MontoConvertido)
+record ResumenCotizacionesPeriodo(int Total, decimal MontoTotal, decimal MontoConvertido, decimal TasaConversionPct, double DiasPromedioConversion, List<CotizacionPorEstadoItem> PorEstado, List<CotizacionPorMesItem> PorMes, List<TopClienteCotizacionItem> TopClientes)
+```
+
+**Contenido del tab:**
+- 5 KPI cards: Total, Monto cotizado, Monto convertido (verde), Tasa conversion % (morado), Dias promedio conversion
+- Grafico de barras: Cotizadas vs Convertidas por mes (`_seriesCotMes` / `_labelsCotMes`)
+- Grafico donut: Estado del pipeline (por `PorEstado`)
+- MudTable: Top 5 clientes con columnas Cliente / Cotizaciones / Monto total / Convertido / % Conv.
+- Date pickers `_cotDesde` / `_cotHasta` + boton Filtrar (`OnRangoCotCambiadoAsync`)
+
+**Indices de tab en `OnTabChangedAsync`:**
+General=0, Facturacion=1, Produccion=2, CRM=3, Inventario=4, Financiero=5, Sedes=6, Cotizaciones=7 (nuevo), Reportes=8.
+
+### 59.3 � Bugs corregidos en code review (misma sesion)
+
+1. **DashboardService.cs ~linea 227** � `QuerySingleAsync<(decimal, decimal)>` violaba �20.30 (Dapper+ValueTuple).
+   Fix: `private record MovResumen(decimal TotalEntradas, decimal TotalSalidas)` dentro de la clase;
+   usar `QuerySingleAsync<MovResumen>` como tipo.
+
+2. **ObtenerResumenCotizacionesPeriodoAsync** � 3 queries escalares redundantes (`total`, `montoTotal`,
+   `montoConvertido`) hacian round-trip extra cuando los valores ya estaban en `porEstado`.
+   Fix: derivar los 3 valores de `porEstado.Sum()` en C# despues de cargar la lista.
+
+3. **DashboardController `movimientos-inventario`** � parametros `DateTime desde, hasta` no-nullable
+   causaban `DateTime.MinValue` si se llamaba sin query params.
+   Fix: `DateTime? desde, DateTime? hasta` con defaults igual que el endpoint `cotizaciones`.
+
+4. **Labels de meses** � `DATENAME(month, ...)` devuelve nombres en ingles si SQL Server tiene collation
+   en ingles. Fix: calcular abreviaturas en C# con `new DateTime(m.Anio, m.Mes, 1).ToString("MMM", CultureInfo("es-CO"))`.
+
+5. **Propiedades computadas en Razor** � `_seriesCotMes`, `_labelsMovInvDiario` etc. eran propiedades `=>`
+   que creaban listas nuevas en cada render de Blazor. Fix: convertir a campos planos; poblarlos
+   una vez en `CargarTabCotizacionesAsync` / `CargarMovimientosInvAsync`.
+
+## 60. Dashboard BI � correcciones post-deploy (noviembre 2026)
+
+### 60.1 � Fix Cotizaciones SQL: columna Total no existe en Crm.Cotizaciones
+
+`Crm.Cotizaciones` no tiene columna `Total`. Los 3 queries de `ObtenerResumenCotizacionesPeriodoAsync`
+usaban `c.Total` y fallaban con 500 (error interno). Fix: cada query usa un CTE `CotTot` que calcula
+`ISNULL(SUM(l.Cantidad * l.PrecioUnitario), 0)` haciendo LEFT JOIN con `Crm.CotizacionLineas`.
+
+Esquema real `Crm.Cotizaciones`: CotizacionID, ClienteID, OportunidadID, Fecha, ValidoHasta,
+Estado, Notas, FacturaID, FechaCreacion, UsuarioID, CentroCostoID � SIN columna Total.
+Esquema real `Crm.CotizacionLineas`: LineaID, CotizacionID, ArticuloID, Cantidad, PrecioUnitario.
+
+### 60.2 � Tab Reportes eliminado del Dashboard
+
+El `<MudTabPanel Text="Reportes">` fue eliminado completamente de Dashboard.razor.
+El Dashboard ahora termina en Cotizaciones (indice 7). La ruta `/reportes` sigue existiendo como pagina independiente.
+
+### 60.3 � Pickers de Inventario: layout fijo + Actualizar como unico trigger
+
+Los `MudDatePicker` de Inventario estaban estir�ndose en el contenedor flex.
+Fix: cada picker envuelto en `<div style="width:165px;flex-shrink:0">`.
+El `DateChanged` solo asigna el valor (`d => _invDesde = d ?? _invDesde`); el reload solo ocurre al
+hacer clic en el boton "Actualizar". NO usar @bind-Date en MudDatePicker en esta version de MudBlazor
+-- genera error CS1503 (EventCallback<DateTime> incompatible).
+
+### 60.4 � KPI "Stock al Cierre del Per�odo" filtrable por fecha
+
+`sqlValor` en `ObtenerMovimientosInventarioPeriodoAsync` ya no lee `Inventario.vw_StockConsolidado`
+(snapshot invariante). Ahora calcula:
+```sql
+SELECT ISNULL(SUM(km.Cantidad * km.CostoUnitario), 0)
+FROM Kardex.KardexMovimientos km
+WHERE km.Fecha <= @Hasta
+```
+Esto da el valor acumulado neto del stock al cierre del periodo seleccionado.
+KPI renombrado de "Valor Total de Stock" a "Stock al Cierre del Per�odo".
+No requiere cambio de esquema -- solo logica C#/SQL.
+## �61 � Plan de mejoras noviembre 2026 (7 gaps)
+
+### 61.1 � Resumen asistencia mensual consolidado (Gap #1)
+
+Nuevo endpoint GET api/rrhh/asistencia/resumen-mensual?a�o=&mes=&empleadoId= y DTO ResumenMensualAsistenciaItem
+(EmpleadoID, NombreCompleto, DiasTrabajados, TotalHorasEfectivas, MinutosTardanzaTotal, DiasConTardanza).
+Asistencia.razor reorganizado con dos tabs: "Registros" y "Resumen Mensual".
+El resumen incluye fila de totales al pie de la tabla.
+Mismo guard de seguridad que el listado: empleados no-Admin solo ven sus propios datos.
+
+### 61.2 � Export Excel asistencia (Gap #2)
+
+ExportService.cs ampliado con dos metodos:
+- GenerarExcelAsistencia � 9 columnas, celdas con tardanza >0 en amber #D97706.
+- GenerarExcelResumenAsistencia � 5 columnas, nombre de hoja en espa�ol via es-CO CultureInfo.
+
+Nuevos endpoints en AsistenciaController.cs:
+- GET api/rrhh/asistencia/exportar � registros con filtros de empleado y rango de fechas.
+- GET api/rrhh/asistencia/resumen-mensual/exportar � resumen del mes.
+
+ExportButton.razor integrado en ambos tabs de Asistencia.razor.
+
+### 61.3 � Filtro SoloVerAsignados en CRM (Gap #3)
+
+Nueva columna Seguridad.Usuarios.SoloVerAsignados bit NOT NULL DEFAULT 0.
+Migration: 
+exosql_compat2016.sql (idempotente con IF NOT EXISTS sys.columns).
+Claim SoloVerAsignados=true emitido en JWT solo cuando es verdadero (tokens compactos).
+CrmController.cs agrega helper ForzarResponsable() que fuerza esponsableId = UsuarioActualId
+en los 5 endpoints de listado (Clientes, ClientesPaginados, Leads, Oportunidades, Pipeline).
+Toggle visible en UsuarioDialog.razor solo en modo edicion, con tooltip explicativo.
+
+### 61.4 � Separadores de seccion en menu lateral (Gap #4)
+
+NavMenu.razor agrega headers de seccion (Operaciones / Comercial / Personas / Configuracion)
+como <div class="nexo-nav-section-header">. Implementado via GruposConSecciones (IEnumerable
+de tuples Key+SectionHeader) que preserva el orden de preferencia del usuario e inyecta el header
+solo cuando cambia la seccion. CSS en NavMenu.razor.css.
+
+### 61.5 � Generar Factura desde Despacho (Gap #5)
+
+Despachos.razor carga combos activos (pi/marketing/combos) en OnInitializedAsync.
+Nuevo boton "Facturar" en despachos ENTREGADO (lista y cards).
+GenerarFacturaDesdeDespachoAsync(DespachoItem d) abre FacturaDialog pre-relleno con
+ClienteIdPre, ClienteNombrePre, CentroCostoIdPre y CombosActivos del despacho.
+Requiere @using NexoWeb.Components.Pages.Facturacion en Despachos.razor.
+
+### 61.6 � Buscador global ampliado (Gap #6)
+
+BusquedaService.cs agrega indexacion de Calendario.Eventos (titulo LIKE @patron)
+para roles Admin+Jefes+Empleados. Resultado enlaza a /planificacion/calendario.
+Privado record EventoCalendarioBusqueda(int EventoID, string Titulo, string TipoEvento, DateOnly Fecha).
+
+### 61.7 � Campana de notificaciones ampliada (Gap #7)
+
+NotificacionesService.cs agrega dos nuevas categorias:
+- **F � Contratos RRHH por vencer** (<=30 dias): Rrhh.Contratos JOIN Rrhh.Empleados, rol Admin+Jefes.
+  Enlaza a /rrhh/empleados.
+- **G � Despachos sin confirmar entrega** (>3 dias en DESPACHADO): Logistica.Despachos, rol Admin+Empleados.
+  Enlaza a /logistica/despachos.
+Siguen el mismo patron de agregacion por categoria (un item con conteo + hasta 3 nombres, no fila por fila).
+

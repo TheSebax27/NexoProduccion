@@ -51,6 +51,11 @@ public interface ICatalogoService
     // Variantes
     Task<IEnumerable<VarianteItem>> ListarVariantesAsync(int padreId);
     Task<int> CrearVarianteAsync(int padreId, CrearVarianteRequest request);
+    Task<GenerarVariantesResponse> GenerarVariantesAsync(int padreId, GenerarVariantesRequest request);
+
+    // Textil: ejes y opciones
+    Task<IEnumerable<VarianteEjeItem>> ListarEjesVarianteAsync();
+    Task<IEnumerable<VarianteOpcionItem>> ListarOpcionesEjeAsync(int ejeId);
 
     // Catalogo: Iva (calca de dbo.IVA de Visions)
     Task<IEnumerable<IvaItem>> ListarIvasAsync();
@@ -364,7 +369,8 @@ public class CatalogoService : ICatalogoService
             LEFT JOIN Catalogo.GrupoMayor gmay ON gmay.Codigo = gm.GrupoMayor
             LEFT JOIN Catalogo.Presentacion p ON p.Codigo = a.PresentacionCodigo
             " + stkJoin + @"
-            WHERE (@TipoArticuloId IS NULL OR a.TipoArticuloID = @TipoArticuloId)
+            WHERE a.ArticuloPadreID IS NULL
+              AND (@TipoArticuloId IS NULL OR a.TipoArticuloID = @TipoArticuloId)
               AND (@Texto IS NULL OR a.Nombre LIKE '%' + @Texto + '%' OR a.Referencia LIKE '%' + @Texto + '%')
               AND (@Estado IS NULL OR a.Estado = @Estado)
               AND (@CentroCostoId IS NULL OR EXISTS (
@@ -389,7 +395,10 @@ public class CatalogoService : ICatalogoService
                    gm.GrupoMayor AS GrupoMayorCodigo, gmay.Nombre AS GrupoMayorNombre,
                    a.PresentacionCodigo, p.Presentacion AS PresentacionNombre,
                    a.Peso, a.IvaSiNo, a.IvaValor, a.IvaDescripcion,
-                   a.Iva2, a.IvaDescripcion2, a.TipoArticuloID " + sqlBase + @"
+                   a.Iva2, a.IvaDescripcion2, a.TipoArticuloID,
+                   a.ArticuloPadreID,
+                   (SELECT COUNT(*) FROM Catalogo.Tarjetas v WHERE v.ArticuloPadreID = a.ArticuloID) AS VariantesCount
+                   " + sqlBase + @"
             ORDER BY a.Nombre
             OFFSET @Offset ROWS FETCH NEXT @Tamano ROWS ONLY",
             new { TipoArticuloId = tipoArticuloId, Texto = texto, Estado = estado, CentroCostoId = centroCostoId, Offset = offset, Tamano = tamano },
@@ -1238,23 +1247,68 @@ public class CatalogoService : ICatalogoService
             new { Barras = barras, ArticuloId = articuloId });
     }
 
-    public async Task<int> CrearVarianteAsync(int padreId, CrearVarianteRequest r)
+    public async Task<GenerarVariantesResponse> GenerarVariantesAsync(int padreId, GenerarVariantesRequest r)
     {
         using var connection = _db.CreateConnection();
+        connection.Open();
+        using var tx = connection.BeginTransaction();
 
-        var padre = await connection.QuerySingleOrDefaultAsync<dynamic>(
-            "SELECT Referencia, Nombre, Descripcion, TipoArticuloID, StockMinimo, PuntoReorden, " +
-            "DiasVidaUtil, Fracciona, PrecioVentaUnidad, Costo, PPublico, PBodega, PCredito, " +
-            "UPublico, UBodega, UCredito, MarcaCodigo, GrupoMenorCodigo, PresentacionCodigo, " +
-            "Peso, IvaSiNo, IvaValor, IvaDescripcion, Iva2, IvaDescripcion2 " +
-            "FROM Catalogo.Tarjetas WHERE ArticuloID = @PadreId",
-            new { PadreId = padreId })
-            ?? throw new KeyNotFoundException($"Artículo padre {padreId} no encontrado.");
+        try
+        {
+            var opcionesEje1 = r.OpcionesEje1Ids.Length > 0
+                ? (await connection.QueryAsync<VarianteOpcionItem>(
+                    "SELECT OpcionID, EjeID, Valor, Codigo, Orden, Activo FROM Textil.VarianteOpciones WHERE OpcionID IN @Ids AND Activo = 1",
+                    new { Ids = r.OpcionesEje1Ids }, tx)).ToList()
+                : new List<VarianteOpcionItem>();
 
-        var referencia = r.Referencia ?? ($"{padre.Referencia}-V{DateTime.Now:MMddHHmm}");
-        var nombre     = r.Nombre     ?? (string)padre.Nombre;
+            var opcionesEje2 = r.OpcionesEje2Ids.Length > 0
+                ? (await connection.QueryAsync<VarianteOpcionItem>(
+                    "SELECT OpcionID, EjeID, Valor, Codigo, Orden, Activo FROM Textil.VarianteOpciones WHERE OpcionID IN @Ids AND Activo = 1",
+                    new { Ids = r.OpcionesEje2Ids }, tx)).ToList()
+                : new List<VarianteOpcionItem>();
 
-        return await connection.ExecuteScalarAsync<int>(@"
+            var padre = await connection.QuerySingleOrDefaultAsync<dynamic>(
+                "SELECT Referencia, Nombre, Descripcion, TipoArticuloID, StockMinimo, PuntoReorden, " +
+                "DiasVidaUtil, Fracciona, PrecioVentaUnidad, Costo, PPublico, PBodega, PCredito, " +
+                "UPublico, UBodega, UCredito, MarcaCodigo, GrupoMenorCodigo, PresentacionCodigo, " +
+                "Peso, IvaSiNo, IvaValor, IvaDescripcion, Iva2, IvaDescripcion2 " +
+                "FROM Catalogo.Tarjetas WHERE ArticuloID = @PadreId",
+                new { PadreId = padreId }, tx)
+                ?? throw new KeyNotFoundException($"Artículo padre {padreId} no encontrado.");
+
+            IEnumerable<(string Ref, string Etiqueta)> combinaciones =
+                opcionesEje2.Count == 0 && opcionesEje1.Count == 0
+                    ? Enumerable.Empty<(string, string)>()
+                : opcionesEje2.Count == 0
+                    ? opcionesEje1.Select(o => ($"{padre.Referencia}-{o.Codigo}", o.Valor))
+                : opcionesEje1.Count == 0
+                    ? opcionesEje2.Select(o => ($"{padre.Referencia}-{o.Codigo}", o.Valor))
+                : from o1 in opcionesEje1
+                  from o2 in opcionesEje2
+                  select ($"{padre.Referencia}-{o1.Codigo}-{o2.Codigo}", $"{o1.Valor} | {o2.Valor}");
+
+            var creadas = new List<VarianteItem>();
+            foreach (var (refVariante, etiqueta) in combinaciones)
+            {
+                var id = await InsertVarianteCoreAsync(connection, tx, padreId, padre, refVariante, (string)padre.Nombre, etiqueta, r.PPublico);
+                creadas.Add(new VarianteItem(id, refVariante, (string)padre.Nombre, etiqueta, true, 0));
+            }
+
+            tx.Commit();
+            return new GenerarVariantesResponse(creadas.Count, creadas);
+        }
+        catch
+        {
+            tx.Rollback();
+            throw;
+        }
+    }
+
+    private static async Task<int> InsertVarianteCoreAsync(
+        System.Data.IDbConnection conn, System.Data.IDbTransaction tx,
+        int padreId, dynamic padre, string referencia, string nombre, string etiqueta, decimal? pPublico)
+    {
+        return await conn.ExecuteScalarAsync<int>(@"
             INSERT INTO Catalogo.Tarjetas
                 (Referencia, Nombre, Descripcion, TipoArticuloID, StockMinimo, PuntoReorden,
                  DiasVidaUtil, Fracciona, PrecioVentaUnidad, Costo, PPublico, PBodega, PCredito,
@@ -1277,7 +1331,7 @@ public class CatalogoService : ICatalogoService
                 Fracciona = (object?)padre.Fracciona ?? "SI",
                 PrecioVentaUnidad = (object?)padre.PrecioVentaUnidad ?? DBNull.Value,
                 Costo = (object?)padre.Costo ?? DBNull.Value,
-                PPublico = (object?)padre.PPublico ?? DBNull.Value,
+                PPublico = pPublico.HasValue ? (object)pPublico.Value : (object?)padre.PPublico ?? DBNull.Value,
                 PBodega = (object?)padre.PBodega ?? DBNull.Value,
                 PCredito = (object?)padre.PCredito ?? DBNull.Value,
                 UPublico = (object?)padre.UPublico ?? DBNull.Value,
@@ -1293,7 +1347,42 @@ public class CatalogoService : ICatalogoService
                 Iva2 = (object?)padre.Iva2 ?? DBNull.Value,
                 IvaDescripcion2 = (object?)padre.IvaDescripcion2 ?? DBNull.Value,
                 ArticuloPadreID = padreId,
-                NombreVariante = (object?)r.NombreVariante ?? DBNull.Value
-            });
+                NombreVariante = (object?)etiqueta ?? DBNull.Value
+            }, tx);
+    }
+
+    public async Task<IEnumerable<VarianteEjeItem>> ListarEjesVarianteAsync()
+    {
+        using var connection = _db.CreateConnection();
+        return await connection.QueryAsync<VarianteEjeItem>(
+            "SELECT EjeID, Nombre, Orden FROM Textil.VarianteEjes WHERE Activo = 1 ORDER BY Orden");
+    }
+
+    public async Task<IEnumerable<VarianteOpcionItem>> ListarOpcionesEjeAsync(int ejeId)
+    {
+        using var connection = _db.CreateConnection();
+        return await connection.QueryAsync<VarianteOpcionItem>(
+            "SELECT OpcionID, EjeID, Valor, Codigo, Orden, Activo FROM Textil.VarianteOpciones WHERE EjeID = @EjeId AND Activo = 1 ORDER BY Orden",
+            new { EjeId = ejeId });
+    }
+
+    public async Task<int> CrearVarianteAsync(int padreId, CrearVarianteRequest r)
+    {
+        using var connection = _db.CreateConnection();
+
+        var padre = await connection.QuerySingleOrDefaultAsync<dynamic>(
+            "SELECT Referencia, Nombre, Descripcion, TipoArticuloID, StockMinimo, PuntoReorden, " +
+            "DiasVidaUtil, Fracciona, PrecioVentaUnidad, Costo, PPublico, PBodega, PCredito, " +
+            "UPublico, UBodega, UCredito, MarcaCodigo, GrupoMenorCodigo, PresentacionCodigo, " +
+            "Peso, IvaSiNo, IvaValor, IvaDescripcion, Iva2, IvaDescripcion2 " +
+            "FROM Catalogo.Tarjetas WHERE ArticuloID = @PadreId",
+            new { PadreId = padreId })
+            ?? throw new KeyNotFoundException($"Artículo padre {padreId} no encontrado.");
+
+        var referencia = r.Referencia ?? $"{padre.Referencia}-V{DateTime.Now:MMddHHmm}";
+        var nombre     = r.Nombre     ?? (string)padre.Nombre;
+        var etiqueta   = r.NombreVariante ?? nombre;
+
+        return await InsertVarianteCoreAsync(connection, null!, padreId, padre, referencia, nombre, etiqueta, null);
     }
 }

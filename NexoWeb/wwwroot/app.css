@@ -92,12 +92,25 @@
   --n-shadow-md: 0 4px 16px rgba(26,28,46,0.08), 0 2px 4px rgba(26,28,46,0.04);
   --n-shadow-lg: 0 8px 32px rgba(26,28,46,0.10), 0 2px 8px rgba(26,28,46,0.05);
 
-  --n-radius:    14px;
-  --n-radius-sm: 8px;
-  --n-radius-lg: 20px;
-  --n-radius-xl: 24px;
+  --n-radius:    4px;
+  --n-radius-sm: 4px;
+  --n-radius-lg: 6px;
+  --n-radius-xl: 8px;
 
-  --n-font: 'Mango Dream', 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  /* Dec 2026: acento funcional azul (#2563EB) — reemplaza morado en botones,
+     inputs, selects y estados activos de contenido. El morado se mantiene
+     en sidebar/topbar (gradient backgrounds) para no alterar la estética. */
+  --n-accent:          #2563EB;
+  --n-accent-d:        #1D4ED8;
+  --n-accent-bg:       #EFF6FF;
+  --n-accent-border:   rgba(37,99,235,0.20);
+  --n-accent-glow:     0 4px 14px rgba(37,99,235,0.22);
+  --n-accent-bg-dark:  rgba(37,99,235,0.14);
+
+  /* Fuente mono para datos numéricos */
+  --n-font-mono: 'IBM Plex Mono', 'JetBrains Mono', monospace;
+
+  --n-font: 'Inter', 'Plus Jakarta Sans', system-ui, sans-serif;
 
   /* Topbar height — usado en calc() de contenido principal */
   --n-topbar-height: 68px;
@@ -246,7 +259,7 @@ html, body {
   width: 4px !important;
   height: 1.4rem !important;
   border-radius: 4px !important;
-  background: var(--n-purple-grad) !important;
+  background: var(--n-accent) !important;
   flex-shrink: 0 !important;
 }
 
@@ -274,7 +287,7 @@ html, body {
   width: 4px;
   height: 2.25rem;
   border-radius: 4px;
-  background: linear-gradient(180deg, var(--n-purple) 0%, var(--n-purple-d) 100%);
+  background: var(--n-accent);
   flex-shrink: 0;
 }
 .nexo-page-hero__module {
@@ -282,7 +295,7 @@ html, body {
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--n-purple);
+  color: var(--n-accent);
   margin: 0 0 0.1rem;
 }
 .nexo-page-hero__title {
@@ -342,13 +355,22 @@ html, body {
 
 .mud-table-body .mud-table-cell {
   font-size: 0.875rem !important;
-  padding: 12px 18px !important;
+  padding: 7px 14px !important;
   color: var(--n-text-1) !important;
   border-bottom: 1px solid rgba(232,233,239,0.6) !important;
 }
 
+/* Dense override para .nexo-table: encabezados y celdas ultra-compactos */
+.nexo-table .mud-table-head .mud-table-cell {
+  padding: 8px 12px !important;
+}
+.nexo-table .mud-table-body .mud-table-cell {
+  padding: 6px 12px !important;
+  font-size: 0.8125rem !important;
+}
+
 .mud-table-body .mud-table-row:hover {
-  background-color: var(--n-purple-xl) !important;
+  background-color: var(--n-accent-bg) !important;
   transition: background-color 0.15s ease !important;
 }
 
@@ -383,30 +405,29 @@ html, body {
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
 }
 
-/* Primary */
+/* Primary — azul funcional */
 .mud-button-filled-primary {
-  background: var(--n-purple-grad) !important;
-  box-shadow: var(--n-purple-glow) !important;
+  background: var(--n-accent) !important;
+  box-shadow: var(--n-accent-glow) !important;
   color: #FFFFFF !important;
 }
 .mud-button-filled-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #6B4BEE 0%, #4B2FE0 100%) !important;
-  box-shadow: 0 6px 20px rgba(124,92,255,0.38) !important;
+  background: var(--n-accent-d) !important;
+  box-shadow: 0 6px 20px rgba(37,99,235,0.32) !important;
   transform: translateY(-1px) !important;
 }
 .mud-button-filled-primary:active:not(:disabled) {
   transform: translateY(0) !important;
 }
 
-/* Success — también usa morado (botones de acción principal en páginas) */
+/* Success */
 .mud-button-filled-success {
-  background: var(--n-purple-grad) !important;
-  box-shadow: var(--n-purple-glow) !important;
+  background: var(--n-success) !important;
+  box-shadow: 0 4px 14px rgba(22,163,74,0.22) !important;
   color: #FFFFFF !important;
 }
 .mud-button-filled-success:hover:not(:disabled) {
-  background: linear-gradient(135deg, #6B4BEE 0%, #4B2FE0 100%) !important;
-  box-shadow: 0 6px 20px rgba(124,92,255,0.38) !important;
+  background: #15803D !important;
   transform: translateY(-1px) !important;
 }
 
@@ -454,11 +475,11 @@ html, body {
   border-width: 1.5px !important;
 }
 .mud-button-outlined-primary {
-  border-color: var(--n-purple) !important;
-  color: var(--n-purple) !important;
+  border-color: var(--n-accent) !important;
+  color: var(--n-accent) !important;
 }
 .mud-button-outlined-primary:hover:not(:disabled) {
-  background: var(--n-purple-xl) !important;
+  background: var(--n-accent-bg) !important;
 }
 
 /* Disabled */
@@ -496,8 +517,8 @@ html, body {
   border-color: var(--n-border-2) !important;
 }
 .mud-input-outlined.mud-input-outlined-focused .mud-input-outlined-border {
-  border-color: var(--n-purple) !important;
-  box-shadow: 0 0 0 3px rgba(124,92,255,0.10) !important;
+  border-color: var(--n-accent) !important;
+  box-shadow: 0 0 0 3px rgba(37,99,235,0.10) !important;
 }
 .mud-input-label {
   font-size: 0.85rem !important;
@@ -559,7 +580,7 @@ html, body {
 .mud-picker-datepicker-toolbar,
 .mud-picker-timepicker-toolbar,
 .mud-picker-toolbar {
-  background: var(--n-purple-grad) !important;
+  background: var(--n-accent) !important;
   padding: 1rem 1.25rem !important;
   display: flex !important;
   flex-direction: column !important;
@@ -616,7 +637,7 @@ html, body {
 }
 .mud-picker-nav-button-prev,
 .mud-picker-nav-button-next {
-  color: var(--n-purple) !important;
+  color: var(--n-accent) !important;
 }
 
 /* Fila de letras de días de la semana (D L M M J V S) */
@@ -636,34 +657,34 @@ html, body {
   transition: background-color 0.15s ease !important;
 }
 .mud-picker .mud-day:hover {
-  background: var(--n-purple-xl) !important;
+  background: var(--n-accent-bg) !important;
 }
 .mud-picker .mud-day.mud-current {
-  border: 1.5px solid var(--n-purple) !important;
-  color: var(--n-purple) !important;
+  border: 1.5px solid var(--n-accent) !important;
+  color: var(--n-accent) !important;
   font-weight: 700 !important;
 }
 .mud-picker .mud-day.mud-selected {
-  background: var(--n-purple-grad) !important;
+  background: var(--n-accent) !important;
   color: #FFFFFF !important;
   font-weight: 700 !important;
-  box-shadow: var(--n-purple-glow) !important;
+  box-shadow: var(--n-accent-glow) !important;
 }
 .mud-picker .mud-range-selection {
-  background: var(--n-purple-xl) !important;
+  background: var(--n-accent-bg) !important;
 }
 .mud-picker .mud-day.mud-range-start-selected,
 .mud-picker .mud-day.mud-range-end-selected {
-  background: var(--n-purple-grad) !important;
+  background: var(--n-accent) !important;
   color: #FFFFFF !important;
   border-radius: 50% !important;
-  box-shadow: var(--n-purple-glow) !important;
+  box-shadow: var(--n-accent-glow) !important;
 }
 
 /* Selectores de mes/año (vista alterna) */
 .mud-picker-year-container .mud-picker-year.mud-picker-year-selected,
 .mud-picker-month.mud-picker-month-selected {
-  color: var(--n-purple) !important;
+  color: var(--n-accent) !important;
   font-weight: 800 !important;
 }
 
@@ -682,7 +703,7 @@ html, body {
 
 /* ── MudProgressCircular ────────────────────────────────────── */
 .mud-progress-circular-svg .mud-progress-circular-circle {
-  stroke: var(--n-purple) !important;
+  stroke: var(--n-accent) !important;
 }
 
 /* ── MudDivider ─────────────────────────────────────────────── */
@@ -889,7 +910,7 @@ a, .btn-link { color: var(--n-purple); }
   background: rgba(255,255,255,0.04) !important;
 }
 #nexo-app-root.nexo-tema-oscuro .mud-table-body .mud-table-row:hover {
-  background-color: rgba(124,92,255,0.16) !important;
+  background-color: rgba(37,99,235,0.16) !important;
 }
 #nexo-app-root.nexo-tema-oscuro .mud-table-striped .mud-table-body .mud-table-row:nth-child(odd) {
   background-color: rgba(255,255,255,0.025) !important;
@@ -1081,12 +1102,12 @@ a, .btn-link { color: var(--n-purple); }
   user-select: none;
 }
 .nexo-settings-nav-item:hover {
-  background: rgba(124,92,255,0.07);
+  background: var(--n-accent-bg);
   color: var(--n-text-1);
 }
 .nexo-settings-nav-item.ns-active {
-  background: rgba(124,92,255,0.12);
-  color: #7C5CFF;
+  background: rgba(37,99,235,0.10);
+  color: var(--n-accent);
   font-weight: 600;
 }
 .nexo-settings-nav-item .ns-chevron {
@@ -1119,8 +1140,8 @@ a, .btn-link { color: var(--n-purple); }
 
 /* dark-mode overrides for settings sidebar */
 #nexo-app-root.nexo-tema-oscuro .nexo-settings-nav-item.ns-active {
-  background: rgba(167,139,255,0.18) !important;
-  color: #A78BFF !important;
+  background: rgba(59,130,246,0.18) !important;
+  color: #93C5FD !important;
 }
 
 /* Inputs / selects -- fondo transparente sobre --n-card ya cubre la
@@ -3223,12 +3244,147 @@ a, .btn-link { color: var(--n-purple); }
 }
 .app-sel-item:last-child { border-bottom: none; }
 .app-sel-item:hover:not(.app-sel-item--ph) { background: #EEEDF8; }
-.app-sel-item--active { background: rgba(124,92,255,0.10); color: #7C5CFF; font-weight: 600; }
+.app-sel-item--active { background: var(--n-accent-bg); color: var(--n-accent); font-weight: 600; }
 .app-sel-item--ph { color: #9B9BB4; }
 .app-sel-item--ph:hover { background: transparent; cursor: default; }
 
+/* ══════════════════════════════════════════════════════════════
+   §MOBILE PERFORMANCE — deshabilitar animaciones costosas
+   ══════════════════════════════════════════════════════════════ */
 
+/* Blobs decorativos del sidebar: pesados en GPU móvil — ocultar */
+@media (max-width: 960px) {
+  .nexo-sidebar__blob,
+  .nexo-sidebar__blob-2 { display: none !important; }
+}
 
+/* Respetar preferencia del sistema para reducir movimiento */
+@media (prefers-reduced-motion: reduce) {
+  .nexo-sidebar__blob,
+  .nexo-sidebar__blob-2 { animation: none !important; opacity: 0.4 !important; }
+  /* Solo clases propias de NEXO — no tocar MudBlazor (spinners, transitions) */
+  .nexo-topbar__notif-dot,
+  .nexo-nav-link,
+  .nexo-sidebar__footer-item,
+  .nexo-settings-nav-item,
+  .nexo-topbar__search { transition-duration: 0.01ms !important; }
+}
+
+/* ================================================================
+   NEXO ERP DESIGN SYSTEM v1 — Utilidades (Dec 2026)
+   Clases de uso libre en cualquier página: mono, estados, encabezados.
+   ================================================================ */
+
+/* ── Tipografía técnica ──────────────────────────────────────── */
+.mono {
+  font-family: var(--n-font-mono) !important;
+  font-variant-numeric: tabular-nums !important;
+}
+.text-right { text-align: right !important; }
+.text-muted  { color: var(--n-text-3) !important; }
+
+/* ── Layout de encabezado de módulo ─────────────────────────── */
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+}
+.page-header__meta {
+  font-size: 0.75rem;
+  color: var(--n-text-3);
+  margin-top: 2px;
+}
+
+/* ── Paper/card helpers ──────────────────────────────────────── */
+.no-shadow {
+  box-shadow: none !important;
+}
+.border-card {
+  border: 1px solid var(--n-border) !important;
+  box-shadow: none !important;
+  border-radius: var(--n-radius) !important;
+}
+
+/* ── Estado pill (dot + texto + tinte de fondo) ─────────────── */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+.status-pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+.status-ok      { color: #16A34A; background: #F0FDF4; }
+.status-warn    { color: #D97706; background: #FFFBEB; }
+.status-crit    { color: #DC2626; background: #FEF2F2; }
+.status-info    { color: var(--n-accent); background: var(--n-accent-bg); }
+.status-neutral { color: var(--n-text-2); background: #F3F4F6; }
+
+/* Dark mode: pills */
+#nexo-app-root.nexo-tema-oscuro .status-ok      { background: rgba(22,163,74,0.14); }
+#nexo-app-root.nexo-tema-oscuro .status-warn    { background: rgba(217,119,6,0.14); }
+#nexo-app-root.nexo-tema-oscuro .status-crit    { background: rgba(220,38,38,0.14); }
+#nexo-app-root.nexo-tema-oscuro .status-info    { background: var(--n-accent-bg-dark); }
+#nexo-app-root.nexo-tema-oscuro .status-neutral { background: rgba(255,255,255,0.07); color: var(--n-text-2); }
+
+/* ── Tabla compacta (nexo-table) ─────────────────────────────── */
+/* Aplica solo cuando el MudTable tiene class="nexo-table"
+   Ya hay un bloque más arriba para el header/body — este asegura
+   que el contenedor no tenga sombra y use borde. */
+.nexo-table .mud-table-container {
+  box-shadow: none !important;
+  border: 1px solid var(--n-border) !important;
+  border-radius: var(--n-radius) !important;
+}
+
+/* Columnas mono: añadir class="mono" al MudTd/MudTh */
+.nexo-table .mud-table-cell.mono {
+  font-family: var(--n-font-mono) !important;
+  font-variant-numeric: tabular-nums !important;
+}
+.nexo-table .mud-table-cell.text-right {
+  text-align: right !important;
+}
+
+/* Acciones discretas: solo visibles en hover de fila */
+.nexo-table .nexo-row-actions {
+  opacity: 0;
+  transition: opacity 0.14s;
+}
+.nexo-table .mud-table-row:hover .nexo-row-actions {
+  opacity: 1;
+}
+
+/* Search results en mobile: ancho mínimo para ser legible */
+@media (max-width: 600px) {
+  .nexo-topbar__search-results {
+    left: auto !important;
+    right: 0 !important;
+    min-width: 280px !important;
+    max-width: calc(100vw - 16px) !important;
+  }
+}
+
+/* Settings en mobile: sección hero con botones apila sin overflow */
+@media (max-width: 480px) {
+  .nexo-page-hero { flex-direction: column; align-items: flex-start; gap: 0.75rem; }
+  .nexo-page-hero .d-flex { flex-wrap: wrap; gap: 0.5rem; }
+}
 
 
 
@@ -3322,4 +3478,153 @@ a, .btn-link { color: var(--n-purple); }
     font-weight: 700;
     color: var(--n-text-1);
     font-variant-numeric: tabular-nums;
+}
+
+/* ================================================================
+   RESPONSIVE MOBILE — correcciones globales
+   Regla de oro: todo selector aquí tiene max-width <= 767px.
+   Nada de esto afecta escritorio (>= 768px).
+   ================================================================ */
+
+@media (max-width: 767px) {
+
+  /* 1. MudDialog — evita que el modal desborde la pantalla.
+     Solo max-width: dialogs con Style="min-width:min(Xpx,Yvw)" ya manejan
+     su propia anchura mínima vía CSS min(); forzar width los sobreescribiría
+     innecesariamente. max-width solo previene desborde sin forzar anchura. */
+  .mud-dialog {
+    max-width: calc(100vw - 24px) !important;
+    margin: 0 auto !important;
+  }
+  .mud-dialog .mud-dialog-content {
+    padding: 1rem !important;
+  }
+  .mud-dialog .mud-dialog-actions {
+    padding: 0.65rem 1rem !important;
+    flex-wrap: wrap !important;
+    gap: 0.5rem !important;
+  }
+
+  /* 2. Date pickers — permite que encolen en filas de filtro sin overflow.
+     Los min-width fijos (230px / 130px) del bloque global quedan anulados.
+     width !important necesario para ganar a reglas de MudBlazor core. */
+  .mud-date-range-picker,
+  .mud-date-picker {
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+
+  /* 2b. MudTable overflow extendido a 767px (el bloque @600px ya cubre
+      los más estrechos; aquí se añade la misma cobertura para tablets
+      de 601–767px donde también hay tablas anchas que desbordan). */
+  .mud-table-container {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* 3. MudDataGrid — scroll horizontal (complementa la regla de MudTable
+     que ya existe en @media max-width:600px). */
+  .mud-data-grid,
+  .mud-data-grid-container {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* 4. Barra de acciones fija — botones envuelven en móvil. */
+  .nexo-action-bar__inner {
+    flex-wrap: wrap !important;
+  }
+
+  /* 5. Ticket cards (Soporte) — layout 3 columnas fijas → apilado vertical.
+     .sop-ticket-stub: 110px fijo | .sop-ticket-right: 160–180px fijo
+     → en 375px: overflow garantizado. Se apilan en columna. */
+  .sop-ticket-card {
+    flex-direction: column !important;
+    min-height: auto !important;
+  }
+  .sop-ticket-stub {
+    min-width: unset !important;
+    max-width: unset !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    padding: 0.6rem 1rem !important;
+    min-height: auto !important;
+    gap: 0.5rem !important;
+  }
+  /* Barcode decorativo: solo visual, se oculta para ahorrar espacio */
+  .sop-barcode { display: none !important; }
+  /* Divisor de perforación: sin sentido en layout vertical */
+  .sop-ticket-perforation { display: none !important; }
+  .sop-ticket-right {
+    min-width: unset !important;
+    max-width: unset !important;
+    border-left: none !important;
+    border-top: 1px solid var(--mud-palette-lines-default) !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    padding: 0.65rem 1rem !important;
+    gap: 0.5rem !important;
+  }
+}
+
+  /* 6. nexo-page-hero — el bloque de acciones (botones Nueva Factura, etc.)
+     puede desbordar en pantallas < 400px cuando hay 3+ botones.
+     flex-wrap permite que el grupo baje a la siguiente línea. */
+  .nexo-page-hero {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+
+  /* 12. nexo-page-hero inner action bar — div directo hijo de nexo-page-hero
+     que contiene selectores + botones (Asistencia, Comisiones, Horarios, etc.)
+     También necesita flex-wrap para no desbordar en pantallas < 480px. */
+  .nexo-page-hero > .d-flex {
+    flex-wrap: wrap !important;
+  }
+
+}
+
+@media (max-width: 600px) {
+
+  /* 7. Topbar title — permite truncado cuando los otros elementos del topbar
+     aprietan. flex-shrink:0 lo forzaba a no ceder espacio nunca. */
+  .nexo-topbar__title {
+    flex-shrink: 1 !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    max-width: 130px !important;
+  }
+}
+
+@media (max-width: 600px) {
+
+  /* 9. Pipeline KPI strip — las chispas SVG (28px de alto) consumen espacio
+     valioso en mobile sin aportar información accionable. Se ocultan para
+     que las KPI cards sean más compactas (el valor y la etiqueta quedan). */
+  .nexo-pipeline-kpi__spark {
+    display: none !important;
+  }
+
+  /* 10. KPI cards: reducir padding vertical para que el strip ocupe menos
+     espacio cuando los 4–5 cards se apilan en columna en 375px. */
+  .nexo-pipeline-kpi {
+    padding: 0.6rem 0.85rem !important;
+    min-width: 0 !important;
+  }
+
+}
+
+@media (max-width: 480px) {
+
+  /* 11. nexo-bi-tabs — 3–5 tabs × 100px min supera 375px → flechas de scroll.
+     Reducir min-width global para que quepan sin desbordar.
+     (Dashboard.razor.css tiene la misma regla scoped; aquí se hace global
+     para cubrir Facturación, CRM, RRHH y cualquier otra página que use nexo-bi-tabs.) */
+  .nexo-bi-tabs .mud-tab {
+    min-width: 60px !important;
+    font-size: 0.72rem !important;
+    padding: 0 8px !important;
+  }
+
 }

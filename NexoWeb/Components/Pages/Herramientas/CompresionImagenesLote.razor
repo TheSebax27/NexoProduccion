@@ -1,0 +1,125 @@
+@page "/herramientas/imagenes-lote"
+@attribute [Authorize]
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@implements IDisposable
+
+<PageTitle>Comprimir Imágenes en Lote — NEXO</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="py-6">
+
+    <div class="d-flex align-center gap-3 mb-4">
+        <MudIcon Icon="@Icons.Material.Filled.PhotoLibrary" Style="font-size:2rem; color:var(--mud-palette-primary)" />
+        <div>
+            <MudText Typo="Typo.h5" Class="font-weight-bold">Comprimir Imágenes en Lote</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Comprime y redimensiona múltiples imágenes a la vez. Descarga como ZIP.</MudText>
+        </div>
+    </div>
+
+    <MudPaper Elevation="0" Class="pa-5 mb-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:16px;">
+
+        <MudFileUpload T="IReadOnlyList<IBrowserFile>" Accept="image/*"
+                       FilesChanged="OnArchivosSeleccionados" MaximumFileCount="50">
+            <ActivatorContent>
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.UploadFile"
+                           Color="Color.Primary" FullWidth="true" Class="mb-3">
+                    @(_archivos.Count > 0 ? $"{_archivos.Count} imagen(es) seleccionadas" : "Seleccionar imágenes (hasta 50)")
+                </MudButton>
+            </ActivatorContent>
+        </MudFileUpload>
+
+        @if (_archivos.Count > 0)
+        {
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-3 d-block">
+                @string.Join(", ", _archivos.Select(a => a.Nombre).Take(5))@(_archivos.Count > 5 ? $" +{_archivos.Count - 5} más" : "")
+            </MudText>
+        }
+
+        <MudGrid Class="mb-3">
+            <MudItem xs="12" sm="6">
+                <MudSelect T="string" @bind-Value="_formatoDestino" Label="Formato de salida" Variant="Variant.Outlined">
+                    <MudSelectItem Value="@("image/jpeg")">JPG</MudSelectItem>
+                    <MudSelectItem Value="@("image/png")">PNG</MudSelectItem>
+                    <MudSelectItem Value="@("image/webp")">WebP</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudNumericField T="int" @bind-Value="_calidad" Label="Calidad (1-100)"
+                                 Min="1" Max="100" Variant="Variant.Outlined"
+                                 HelperText="Solo JPG / WebP" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudNumericField T="int" @bind-Value="_maxAncho" Label="Ancho máx (px)"
+                                 Min="0" Variant="Variant.Outlined" HelperText="0 = sin límite" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudNumericField T="int" @bind-Value="_maxAlto" Label="Alto máx (px)"
+                                 Min="0" Variant="Variant.Outlined" HelperText="0 = sin límite" />
+            </MudItem>
+        </MudGrid>
+
+        @if (_procesando)
+        {
+            <div class="mb-3">
+                <MudText Typo="Typo.body2" Class="mb-1">Procesando @_actual de @_archivos.Count...</MudText>
+                <MudProgressLinear Value="@((_actual * 100) / Math.Max(1, _archivos.Count))"
+                                   Color="Color.Primary" Rounded="true" Size="Size.Medium" />
+            </div>
+        }
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Archive"
+                   OnClick="Comprimir" Disabled="@(_archivos.Count == 0 || _procesando)" FullWidth="true">
+            @(_procesando ? $"Procesando {_actual}/{_archivos.Count}..." : $"Comprimir {_archivos.Count} imagen(es) y descargar ZIP")
+        </MudButton>
+
+    </MudPaper>
+
+</MudContainer>
+
+@code {
+    private List<ArchivoInfo> _archivos     = new();
+    private string   _formatoDestino = "image/jpeg";
+    private int      _calidad        = 80;
+    private int      _maxAncho       = 1920;
+    private int      _maxAlto        = 0;
+    private bool     _procesando;
+    private int      _actual;
+    private DotNetObjectReference<CompresionImagenesLote>? _dotnetRef;
+    private bool _disposed;
+
+    protected override void OnInitialized() => _dotnetRef = DotNetObjectReference.Create(this);
+
+    [JSInvokable]
+    public void OnProgreso(int actual, int total) { if (!_disposed) { _actual = actual; InvokeAsync(StateHasChanged); } }
+
+    private async Task OnArchivosSeleccionados(IReadOnlyList<IBrowserFile> archivos)
+    {
+        _archivos.Clear();
+        foreach (var a in archivos)
+        {
+            using var ms = new System.IO.MemoryStream();
+            await a.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024).CopyToAsync(ms);
+            _archivos.Add(new ArchivoInfo(Convert.ToBase64String(ms.ToArray()), a.Name, a.ContentType));
+        }
+    }
+
+    private async Task Comprimir()
+    {
+        if (_archivos.Count == 0) return;
+        _procesando = true; _actual = 0;
+        try
+        {
+            var payload = _archivos.Select(a => new { base64 = a.Base64, nombre = a.Nombre, mimeOriginal = a.Mime }).ToArray();
+            var zipBase64 = await JS.InvokeAsync<string>(
+                "nexoComprimirLote", payload, _maxAncho, _maxAlto, _calidad, _formatoDestino, _dotnetRef);
+            await JS.InvokeVoidAsync("nexoDescargarArchivo", "imagenes_comprimidas.zip", "application/zip", zipBase64);
+            Snackbar.Add($"{_archivos.Count} imágenes comprimidas correctamente.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add($"Error: {ex.Message}", Severity.Error); }
+        finally { _procesando = false; }
+    }
+
+    private record ArchivoInfo(string Base64, string Nombre, string Mime);
+
+    public void Dispose() { _disposed = true; _dotnetRef?.Dispose(); }
+}

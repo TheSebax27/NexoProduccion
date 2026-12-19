@@ -1,6 +1,7 @@
 ﻿using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using NexoApi.Features.Auth.Dtos;
 
 namespace NexoApi.Features.Auth;
@@ -21,6 +22,7 @@ public class AuthController : ControllerBase
 
     [HttpPost("login")]
     [AllowAnonymous]
+    [EnableRateLimiting("login")]
     public async Task<ActionResult<LoginResponse>> Login(LoginRequest request)
     {
         var resultado = await _authService.LoginAsync(request);
@@ -36,6 +38,18 @@ public class AuthController : ControllerBase
     {
         var resultado = await _authService.RenovarTokenAsync(UsuarioActualId);
         if (resultado is null) return Unauthorized(new { error = "Usuario inactivo o no encontrado." });
+        return Ok(resultado);
+    }
+
+    [HttpPost("renovar-con-refresh")]
+    [AllowAnonymous]
+    public async Task<ActionResult<RenovarResponse>> RenovarConRefresh([FromBody] RenovarConRefreshRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.RefreshToken))
+            return BadRequest(new { error = "RefreshToken requerido." });
+
+        var resultado = await _authService.RenovarConRefreshTokenAsync(request.RefreshToken);
+        if (resultado is null) return Unauthorized(new { error = "Refresh token invalido o expirado." });
         return Ok(resultado);
     }
 

@@ -1,0 +1,138 @@
+@page "/herramientas/fondo"
+@attribute [Authorize]
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@implements IDisposable
+
+<PageTitle>Quitar Fondo — NEXO</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="py-6">
+
+    <div class="d-flex align-center gap-3 mb-4">
+        <MudIcon Icon="@Icons.Material.Filled.AutoFixHigh" Style="font-size:2rem; color:var(--mud-palette-primary)" />
+        <div>
+            <MudText Typo="Typo.h5" Class="font-weight-bold">Quitar Fondo</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Elimina el fondo de cualquier imagen en el navegador. Sin internet adicional, gratis, sin límites.</MudText>
+        </div>
+    </div>
+
+    <MudPaper Elevation="0" Class="pa-5 mb-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:16px;">
+
+        <MudFileUpload T="IBrowserFile" Accept="image/*" FilesChanged="OnArchivoSeleccionado" MaximumFileCount="1">
+            <ActivatorContent>
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.UploadFile"
+                           Color="Color.Primary" FullWidth="true" Class="mb-3">
+                    @(_nombreArchivo ?? "Seleccionar imagen")
+                </MudButton>
+            </ActivatorContent>
+        </MudFileUpload>
+
+        @if (_previewSrc is not null)
+        {
+            <div class="d-flex justify-center mb-4">
+                <img src="@_previewSrc" style="max-width:100%; max-height:260px; border-radius:8px; object-fit:contain;" />
+            </div>
+        }
+
+        @if (_procesando)
+        {
+            <div class="mb-3">
+                <MudText Typo="Typo.body2" Class="mb-1">@_progresoTexto</MudText>
+                <MudProgressLinear Value="@_progreso" Color="Color.Primary" Rounded="true" Size="Size.Medium" />
+            </div>
+        }
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AutoFixHigh"
+                   OnClick="Procesar" Disabled="@(_base64 is null || _procesando)" FullWidth="true">
+            @(_procesando ? _progresoTexto : "Quitar fondo y descargar")
+        </MudButton>
+
+        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block text-center">
+            Primera ejecución descarga ~30 MB del modelo IA. Las siguientes usan la caché del navegador.
+        </MudText>
+
+    </MudPaper>
+
+    @if (_resultadoSrc is not null)
+    {
+        <MudPaper Elevation="0" Class="pa-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:12px;">
+            <MudText Typo="Typo.subtitle2" Class="mb-3">Resultado (fondo transparente)</MudText>
+            <div class="d-flex justify-center" style="background: repeating-conic-gradient(#e0e0e0 0% 25%, #fff 0% 50%) 0 0 / 20px 20px; border-radius:8px; padding:12px;">
+                <img src="@_resultadoSrc" style="max-width:100%; max-height:300px; object-fit:contain;" />
+            </div>
+        </MudPaper>
+    }
+
+</MudContainer>
+
+@code {
+    private string? _nombreArchivo;
+    private string? _previewSrc;
+    private string? _base64;
+    private string? _mime;
+    private bool    _procesando;
+    private int     _progreso;
+    private string  _progresoTexto = "Preparando...";
+    private string? _resultadoSrc;
+    private DotNetObjectReference<QuitarFondo>? _dotnetRef;
+
+    protected override void OnInitialized()
+    {
+        _dotnetRef = DotNetObjectReference.Create(this);
+    }
+
+    [JSInvokable]
+    public void OnProgreso(string etapa, int pct)
+    {
+        _progreso = pct;
+        _progresoTexto = etapa switch
+        {
+            "fetch:segment" or "fetch:ort"  => $"Descargando modelo... {pct}%",
+            "compute:inference"             => $"Analizando imagen... {pct}%",
+            _                               => $"Procesando... {pct}%"
+        };
+        InvokeAsync(StateHasChanged);
+    }
+
+    private async Task OnArchivoSeleccionado(IBrowserFile archivo)
+    {
+        _resultadoSrc = null;
+        _mime = archivo.ContentType;
+        _nombreArchivo = archivo.Name;
+
+        using var ms = new System.IO.MemoryStream();
+        await archivo.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024).CopyToAsync(ms);
+        _base64 = Convert.ToBase64String(ms.ToArray());
+        _previewSrc = $"data:{_mime};base64,{_base64}";
+    }
+
+    private async Task Procesar()
+    {
+        if (_base64 is null) return;
+        _procesando = true;
+        _progreso = 0;
+        _progresoTexto = "Preparando...";
+
+        try
+        {
+            var base64Result = await JS.InvokeAsync<string>("nexoRemoverFondo", _base64, _mime, _dotnetRef);
+            _resultadoSrc = $"data:image/png;base64,{base64Result}";
+
+            var nombreBase = System.IO.Path.GetFileNameWithoutExtension(_nombreArchivo ?? "imagen");
+            await JS.InvokeVoidAsync("nexoDescargarArchivo", $"{nombreBase}_sin_fondo.png", "image/png", base64Result);
+
+            Snackbar.Add("Fondo eliminado correctamente.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _procesando = false;
+            _progreso = 100;
+        }
+    }
+
+    public void Dispose() => _dotnetRef?.Dispose();
+}

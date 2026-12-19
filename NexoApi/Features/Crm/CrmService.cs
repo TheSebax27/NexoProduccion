@@ -426,15 +426,6 @@ public class CrmService : ICrmService
             FROM Facturacion.Facturas f
             WHERE f.ClienteID = @ClienteId
 
-            UNION ALL
-
-            SELECT 'DOCUMENTO' AS TipoEvento, d.FechaGeneracion AS Fecha,
-                   d.Titulo AS Titulo,
-                   'Plantilla: ' + p.Nombre AS Detalle
-            FROM Documentos.DocumentosGenerados d
-            JOIN Documentos.PlantillasDocumento p ON p.PlantillaID = d.PlantillaID
-            WHERE d.ClienteID = @ClienteId
-
             ORDER BY Fecha DESC";
 
         return await connection.QueryAsync<EventoHistorialItem>(sql, new { ClienteId = clienteId });
@@ -647,13 +638,13 @@ public class CrmService : ICrmService
                     Nombre, Contacto, Telefono, Email, FuenteContacto, ResponsableID,
                     NIT, Direccion, TipoCliente, TipoPersona, TipoIdentificacion,
                     PrimerNombre, SegundoNombre, PrimerApellido, SegundoApellido,
-                    Departamento, Ciudad, CodigoDept, CodigoMuni, DigitoVerificacion, Notas)
+                    Departamento, Ciudad, CodigoDept, CodigoMuni, DigitoVerificacion, Notas, FechaModificacion)
                 OUTPUT INSERTED.ClienteID
                 VALUES (
                     @Nombre, @Contacto, @Telefono, @Email, @FuenteContacto, @ResponsableID,
                     @NIT, @Direccion, @TipoCliente, @TipoPersona, @TipoIdentificacion,
                     @PrimerNombre, @SegundoNombre, @PrimerApellido, @SegundoApellido,
-                    @Departamento, @Ciudad, @CodigoDept, @CodigoMuni, @DigitoVerificacion, @Notas)";
+                    @Departamento, @Ciudad, @CodigoDept, @CodigoMuni, @DigitoVerificacion, @Notas, GETDATE())";
 
             var clienteId = await connection.ExecuteScalarAsync<int>(sqlCrearCliente, new
             {
@@ -1567,7 +1558,7 @@ public class CrmService : ICrmService
             );
             -- Umbral top 10% global
             DECLARE @UmbralVip DECIMAL(18,2) = (
-                SELECT ISNULL(PERCENTILE_CONT(0.9) WITHIN GROUP (ORDER BY Tot) OVER (), 0)
+                SELECT DISTINCT ISNULL(PERCENTILE_CONT(0.9) WITHIN GROUP (ORDER BY Tot) OVER (), 0)
                 FROM (
                     SELECT f.ClienteID, SUM(ISNULL(fl.Total,0)) AS Tot
                     FROM Facturacion.Facturas f
@@ -1575,7 +1566,7 @@ public class CrmService : ICrmService
                                FROM Facturacion.FacturaLineas GROUP BY FacturaID) fl ON fl.FacturaID = f.FacturaID
                     WHERE f.Fecha >= @HoyMenos12m
                     GROUP BY f.ClienteID
-                ) t WHERE t.ClienteID = t.ClienteID
+                ) t
             );
             -- Meses distintos con facturas en últimos 6 meses
             DECLARE @MesesActivo INT = (

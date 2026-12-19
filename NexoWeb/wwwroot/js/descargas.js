@@ -1,3 +1,6 @@
+// Ancho de ventana para lógica responsive en Blazor (evita usar eval)
+window.nexoGetWindowWidth = () => window.innerWidth;
+
 // Inserta texto en la posicion del cursor de un textarea por su id HTML
 window.nexoInsertarEnCursor = function (inputId, texto) {
     const el = document.getElementById(inputId);

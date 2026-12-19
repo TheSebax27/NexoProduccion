@@ -58,7 +58,8 @@
     </div>
 
     @* ── Grid del calendario ─────────────────────────────────────────── *@
-    <div style="display:grid;grid-template-columns:repeat(7,1fr)">
+    <div style="overflow-x:auto;-webkit-overflow-scrolling:touch">
+    <div style="display:grid;grid-template-columns:repeat(7,1fr);min-width:455px">
         @foreach (var dia in new[] { "Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb" })
         {
             <div style="text-align:center;padding:8px 4px;font-size:12px;color:var(--mud-palette-text-secondary);background:var(--mud-palette-background-grey);border-bottom:1px solid var(--mud-palette-divider);border-right:1px solid var(--mud-palette-divider)">
@@ -91,6 +92,7 @@
                 }
             </div>
         }
+    </div>
     </div>
 </MudPaper>
 

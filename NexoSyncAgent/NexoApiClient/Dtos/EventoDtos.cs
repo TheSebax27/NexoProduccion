@@ -88,6 +88,10 @@ public record RegistrarEventoEntranteRequest(
 // sin necesidad de tocar appsettings.json en el servidor de Visions.
 public record ConfiguracionAgenteResponse(int? CentroCostoVisions, bool Activo, string? PrefijosDocumentoVenta, int IntervalMinutes, DateTime? FechaInicioSyncVentas = null, bool SincAntsaActivo = false, bool SyncPausada = false, bool PurgaVisionsRequerida = false, bool ReprocesarArticulos = false, bool ReprocesarClientes = false, bool ReprocesarProveedores = false);
 
+public record StockArticuloVisions(string CodigoArticulo, decimal Existencias);
+public record SincronizarStockDesdeVisionsRequest(IReadOnlyList<StockArticuloVisions> Items);
+public record SincronizarStockDesdeVisionsResponse(int Actualizados);
+
 // Respuesta del endpoint /latido -- confirma que la API recibio el latido
 // y devuelve la hora del servidor para que el agente pueda detectar desfase de reloj.
 public record LatidoResponse(DateTime HoraServidor, int EventosPendientes, string? VersionDisponible);
@@ -177,7 +181,8 @@ public record SyncClienteDesdeVisionsRequest(
     string? Departamento, string? Ciudad,
     string? CodigoDept = null,
     string? CodigoMuni = null,
-    int? DigitoVerificacion = null
+    int? DigitoVerificacion = null,
+    string? TipoIdentificacionDetalle = null
 );
 
 // Enviado al endpoint PUT facturas/{id}/numero-visions cuando Visions asigna el número real.

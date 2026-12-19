@@ -9,6 +9,7 @@
 @inject NavigationManager Navegacion
 @inject IDialogService DialogService
 @inject Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedLocalStorage LocalStorage
+@inject IJSRuntime JS
 @using NexoWeb.Common.Dtos
 
 <PageTitle>Configuración - NEXO</PageTitle>
@@ -803,6 +804,7 @@
                             <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Refresh" OnClick="G2048Iniciar">Nueva</MudButton>
                         </div>
                         <MudText Typo="Typo.caption" Class="mb-2" Style="color:var(--n-text-3)">Clic en el tablero, luego usa las flechas del teclado.</MudText>
+                        <div style="overflow-x:auto; -webkit-overflow-scrolling:touch">
                         <div @ref="_g2048Ref" tabindex="0" @onkeydown="G2048OnKey"
                              style="display:grid; grid-template-columns:repeat(4,80px); gap:8px;
                                     background:#bbada0; padding:10px; border-radius:10px;
@@ -818,6 +820,7 @@
                                     @(val > 0 ? val.ToString() : "")
                                 </div>
                             }
+                        </div>
                         </div>
                     </div>
                 }
@@ -1104,6 +1107,19 @@
                                        Color="Color.Primary" />
                         </div>
 
+                        @* ── Sistema Textil ── *@
+                        <div class="d-flex align-center justify-space-between py-3" style="border-bottom:1px solid var(--mud-palette-lines-default)">
+                            <div>
+                                <div style="font-weight:600; font-size:0.9rem">Sistema Textil</div>
+                                <div style="font-size:0.78rem; color:var(--n-text-3)">
+                                    Activa la gestión de variantes por talla y color en el catálogo, plan de corte sobre rollo de tela y cálculo de consumo de metraje en recetas. Ideal para talleres de confección y empresas de moda.
+                                </div>
+                            </div>
+                            <MudSwitch T="bool" Value="ConfiguracionEmpresa.SistemaTextil"
+                                       ValueChanged="OnSistemaTextilCambiadoAsync"
+                                       Color="Color.Primary" />
+                        </div>
+
                         @* ── Sistema de Parqueaderos (próximamente) ── *@
                         <div class="d-flex align-center justify-space-between py-3" style="border-bottom:1px solid var(--mud-palette-lines-default); opacity:0.5">
                             <div>
@@ -1146,7 +1162,21 @@
 
 @code {
     private string _seccion = "apariencia";
+    private string _seccionAnterior = "";
     private bool _rehacerTourCargando;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) { _seccionAnterior = _seccion; return; }
+        if (_seccion == _seccionAnterior) return;
+        _seccionAnterior = _seccion;
+        try
+        {
+            await JS.InvokeVoidAsync("eval",
+                "if(window.innerWidth<700){var el=document.querySelector('.nexo-settings-content');if(el)el.scrollIntoView({behavior:'smooth',block:'start'})}");
+        }
+        catch { }
+    }
 
     private async Task RehacerTourAsync()
     {
@@ -1893,6 +1923,16 @@
                 ? "Sistema de Medidas activado."
                 : "Sistema de Medidas desactivado.",
                 Severity.Success);
+        }
+        catch (HttpRequestException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    private async Task OnSistemaTextilCambiadoAsync(bool nuevoValor)
+    {
+        try
+        {
+            await ConfiguracionEmpresa.ActualizarSistemaTextilAsync(nuevoValor);
+            Snackbar.Add(nuevoValor ? "Sistema Textil activado." : "Sistema Textil desactivado.", Severity.Success);
         }
         catch (HttpRequestException ex) { Snackbar.Add(ex.Message, Severity.Error); }
     }

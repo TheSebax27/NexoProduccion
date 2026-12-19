@@ -206,9 +206,9 @@ public class TareaAplicarEntradasInventario
             {
                 CC     = evento.CentroCostoVisions,
                 Ref    = evento.ReferenciaVisions,
-                Detalle = evento.NombreArticulo,
+                Detalle = evento.NombreArticulo ?? "",
                 Costo  = evento.CostoUnitario,
-                PPub   = evento.PrecioVentaArticulo
+                PPub   = evento.PrecioVentaArticulo ?? 0m
             }, transaction);
 
         transaction.Commit();

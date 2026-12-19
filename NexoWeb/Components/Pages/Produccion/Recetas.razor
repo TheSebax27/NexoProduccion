@@ -19,6 +19,15 @@
     </div>
     <div class="prod-header__actions" style="display:flex;align-items:center;gap:8px;">
         <VistaToggle OnCambio="StateHasChanged" />
+        <MudFileUpload T="IBrowserFile" FilesChanged="ImportarExcelAsync" Accept=".xlsx,.xls" MaximumFileCount="1">
+            <ActivatorContent>
+                <MudButton Variant="Variant.Outlined" Color="Color.Secondary"
+                           StartIcon="@Icons.Material.Filled.FileUpload"
+                           Disabled="_importando">
+                    @(_importando ? "Importando…" : "Importar")
+                </MudButton>
+            </ActivatorContent>
+        </MudFileUpload>
         <ExportButton Endpoint="@($"api/produccion/recetas/exportar-excel{_filtroQuery}")"
                       EndpointPdf="@($"api/produccion/recetas/exportar-pdf{_filtroQuery}")"
                       NombreArchivo="recetas" />
@@ -247,6 +256,7 @@ else
     private List<RecetaResumen>  _recetas   = new();
     private ArticuloItem? _filtroArticulo;
     private int?  _filtroProductoId;
+    private bool _importando;
     private bool  _soloActivas = true;
     private bool  _cargando    = true;
     private string? _errorCarga;
@@ -335,6 +345,50 @@ else
         var opts = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true };
         await DialogService.ShowAsync<SubproductosRecetaDialog>(
             $"Subproductos/Residuos — {receta.NombreReceta}", p, opts);
+    }
+
+    private async Task ImportarExcelAsync(IBrowserFile file)
+    {
+        _importando = true;
+        try
+        {
+            using var stream = file.OpenReadStream(10_000_000);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            ms.Position = 0;
+
+            using var content = new MultipartFormDataContent();
+            content.Add(new ByteArrayContent(ms.ToArray()), "archivo", file.Name);
+
+            var result = await ApiClient.PostMultipartAsync<ImportarRecetasResult>(
+                "api/produccion/recetas/importar-excel", content);
+
+            if (result is null)
+            {
+                Snackbar.Add("No se obtuvo respuesta del servidor.", Severity.Warning);
+                return;
+            }
+
+            if (result.Creadas > 0)
+            {
+                Snackbar.Add($"{result.Creadas} receta(s) importada(s) correctamente.", Severity.Success);
+                await CargarAsync();
+            }
+
+            if (result.Omitidas > 0)
+                Snackbar.Add($"{result.Omitidas} receta(s) omitida(s).", Severity.Warning);
+
+            foreach (var e in result.Errores)
+                Snackbar.Add(e, Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al importar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _importando = false;
+        }
     }
 }
 

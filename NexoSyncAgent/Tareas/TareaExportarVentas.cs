@@ -122,15 +122,16 @@ public class TareaExportarVentas
             WHERE cfg.Activo = 1
               AND m.CENTROCOSTO = @CentroCostoVisions
               AND (@FechaInicio IS NULL OR m.FECDOC >= @FechaInicio)
-              -- Solo documentos de salida reales. COTIZACION, SEPARADOS, ORDEN COMPRA y ORDEN SERVICIO
-              -- no representan movimiento definitivo de inventario y se excluyen en origen.
               AND m.TIPDOC IN ('FACTURA','TIQUETE','REMISION','ENTREGA','NOTA DEVOLUCION',
                                'NOTA DEBITO','COTIZACION','DEVOLUCION PROVEEDOR')
               AND NOT EXISTS (
                   SELECT 1 FROM dbo.NEXO_VentasExportadas v
                   WHERE v.CENTROCOSTO = m.CENTROCOSTO AND v.TIPDOC = m.TIPDOC
                     AND v.NRODOC = m.NRODOC AND v.ORDEN = m.ORDEN AND v.REFERENCIA = m.REFERENCIA
-              )";
+              )
+            ORDER BY m.FECDOC,
+                     CASE WHEN m.TIPDOC = 'ENTREGA' THEN 0 ELSE 1 END,
+                     m.NRODOC, m.ORDEN";
 
         var ventas = (await connection.QueryAsync<VentaPendiente>(sqlVentasNuevas, new
         {

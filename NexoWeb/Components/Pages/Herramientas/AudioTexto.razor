@@ -1,0 +1,242 @@
+@page "/herramientas/audio-texto"
+@attribute [Authorize]
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@inject NexoWeb.Common.ApiClient.INexoApiClient Api
+@implements IAsyncDisposable
+
+<PageTitle>Audio a Texto — NEXO</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="py-6">
+
+    <div class="d-flex align-center gap-3 mb-4">
+        <MudIcon Icon="@Icons.Material.Filled.Mic" Style="font-size:2rem; color:var(--mud-palette-primary)" />
+        <div>
+            <MudText Typo="Typo.h5" Class="font-weight-bold">Audio a Texto</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Transcribe desde el micrófono o sube un archivo de audio.</MudText>
+        </div>
+    </div>
+
+    <MudTabs Rounded="true" Border="true" Class="mb-4" PanelClass="pa-4">
+
+        <!-- ───── Tab micrófono ───── -->
+        <MudTabPanel Text="Micrófono" Icon="@Icons.Material.Filled.Mic">
+            @if (!_sttDisponible)
+            {
+                <MudAlert Severity="Severity.Warning">
+                    Tu navegador no soporta reconocimiento de voz. Usa Chrome o Edge.
+                </MudAlert>
+            }
+            else
+            {
+                <MudSelect T="string" @bind-Value="_idiomaSTT" Label="Idioma" Variant="Variant.Outlined" Class="mb-4">
+                    <MudSelectItem Value="@("es-CO")">Español (Colombia)</MudSelectItem>
+                    <MudSelectItem Value="@("es-ES")">Español (España)</MudSelectItem>
+                    <MudSelectItem Value="@("es-MX")">Español (México)</MudSelectItem>
+                    <MudSelectItem Value="@("en-US")">English (US)</MudSelectItem>
+                </MudSelect>
+
+                <div class="d-flex gap-3 mb-4">
+                    <MudButton Variant="Variant.Filled" Color="Color.Error"
+                               StartIcon="@Icons.Material.Filled.FiberManualRecord"
+                               OnClick="IniciarMic" Disabled="@_grabando">
+                        Grabar
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined"
+                               StartIcon="@Icons.Material.Filled.Stop"
+                               OnClick="DetenerMic" Disabled="@(!_grabando)">
+                        Detener
+                    </MudButton>
+                </div>
+
+                @if (_grabando)
+                {
+                    <MudProgressLinear Color="Color.Error" Indeterminate="true" Class="mb-3" />
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-2">
+                        Escuchando... @_interimTexto
+                    </MudText>
+                }
+
+                <MudAlert Severity="Severity.Info" Class="mb-0" Icon="@Icons.Material.Filled.Info">
+                    Solo funciona en Chrome y Edge. Se necesita permiso de micrófono.
+                </MudAlert>
+            }
+        </MudTabPanel>
+
+        <!-- ───── Tab archivo ───── -->
+        <MudTabPanel Text="Subir archivo" Icon="@Icons.Material.Filled.AudioFile">
+
+            <MudAlert Severity="Severity.Info" Class="mb-4">
+                Formatos soportados: <strong>WAV, MP3</strong>. Máximo 50 MB.<br />
+                La transcripción corre localmente en el servidor NEXO (Whisper AI). No sale a internet.
+            </MudAlert>
+
+            <MudSelect T="string" @bind-Value="_idiomaWhisper" Label="Idioma del audio" Variant="Variant.Outlined" Class="mb-4">
+                <MudSelectItem Value="@("es")">Español</MudSelectItem>
+                <MudSelectItem Value="@("en")">English</MudSelectItem>
+                <MudSelectItem Value="@("auto")">Detectar automáticamente</MudSelectItem>
+            </MudSelect>
+
+            <MudFileUpload T="IBrowserFile" Accept=".wav,.mp3,audio/wav,audio/mpeg" FilesChanged="OnArchivoAudio"
+                           MaximumFileCount="1">
+                <ActivatorContent>
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.UploadFile"
+                               Color="Color.Primary" FullWidth="true" Class="mb-3">
+                        @(_nombreAudio ?? "Seleccionar WAV o MP3")
+                    </MudButton>
+                </ActivatorContent>
+            </MudFileUpload>
+
+            <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Transcribe"
+                       OnClick="TranscribirArchivo"
+                       Disabled="@(_audioBytes is null || _transcribiendo)" FullWidth="true">
+                @(_transcribiendo ? "Transcribiendo... (puede tardar 1–2 min)" : "Transcribir")
+            </MudButton>
+
+            @if (_transcribiendo)
+            {
+                <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mt-3" />
+            }
+
+            @if (!_modeloListo && _errorModelo is not null)
+            {
+                <MudAlert Severity="Severity.Warning" Class="mt-3">@_errorModelo</MudAlert>
+            }
+
+        </MudTabPanel>
+
+    </MudTabs>
+
+    <!-- ───── Resultado compartido ───── -->
+    @if (!string.IsNullOrWhiteSpace(_textoTranscrito))
+    {
+        <MudPaper Elevation="0" Class="pa-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:12px;">
+            <div class="d-flex justify-space-between align-center mb-2">
+                <MudText Typo="Typo.subtitle2">Transcripción</MudText>
+                <div class="d-flex gap-2">
+                    <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small"
+                                   OnClick="CopiarTexto" Title="Copiar" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                                   Color="Color.Error" OnClick="@(() => _textoTranscrito = "")" Title="Limpiar" />
+                </div>
+            </div>
+            <MudTextField T="string" @bind-Value="_textoTranscrito"
+                          Variant="Variant.Outlined" Lines="8" ReadOnly="false" />
+        </MudPaper>
+    }
+
+</MudContainer>
+
+@code {
+    // Micrófono
+    private bool    _sttDisponible = true;
+    private string  _idiomaSTT     = "es-CO";
+    private bool    _grabando;
+    private string  _interimTexto  = "";
+    private DotNetObjectReference<AudioTexto>? _dotNetRef;
+
+    // Archivo
+    private string? _nombreAudio;
+    private byte[]? _audioBytes;
+    private string  _idiomaWhisper = "es";
+    private bool    _transcribiendo;
+    private bool    _modeloListo   = true;
+    private string? _errorModelo;
+
+    // Resultado
+    private string  _textoTranscrito = "";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _sttDisponible = await JS.InvokeAsync<bool>("nexoSTT.disponible");
+        _dotNetRef     = DotNetObjectReference.Create(this);
+        StateHasChanged();
+    }
+
+    private async Task IniciarMic()
+    {
+        _grabando = true;
+        var ok = await JS.InvokeAsync<bool>("nexoSTT.iniciar", _idiomaSTT, _dotNetRef);
+        if (!ok) { _grabando = false; Snackbar.Add("No se pudo iniciar el micrófono.", Severity.Error); }
+    }
+
+    private async Task DetenerMic()
+    {
+        await JS.InvokeVoidAsync("nexoSTT.detener");
+        _grabando     = false;
+        _interimTexto = "";
+    }
+
+    [JSInvokable]
+    public void OnResultadoSTT(string final, string interim)
+    {
+        if (!string.IsNullOrEmpty(final))
+            _textoTranscrito += (string.IsNullOrEmpty(_textoTranscrito) ? "" : " ") + final;
+        _interimTexto = interim;
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void OnErrorSTT(string error)
+    {
+        Snackbar.Add($"Error de reconocimiento: {error}", Severity.Error);
+        _grabando = false;
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void OnFinSTT() { _grabando = false; _interimTexto = ""; StateHasChanged(); }
+
+    private async Task OnArchivoAudio(IBrowserFile archivo)
+    {
+        _nombreAudio = archivo.Name;
+        using var ms = new System.IO.MemoryStream();
+        await archivo.OpenReadStream(maxAllowedSize: 50 * 1024 * 1024).CopyToAsync(ms);
+        _audioBytes = ms.ToArray();
+    }
+
+    private async Task TranscribirArchivo()
+    {
+        if (_audioBytes is null) return;
+        _transcribiendo = true;
+        _errorModelo    = null;
+
+        try
+        {
+            var base64 = Convert.ToBase64String(_audioBytes);
+            var ext    = System.IO.Path.GetExtension(_nombreAudio ?? "").TrimStart('.').ToLower();
+            var resp   = await Api.PostAsync<object, TranscripcionResponse>(
+                "api/herramientas/transcribir",
+                new { Base64 = base64, Formato = ext, Idioma = _idiomaWhisper });
+
+            if (resp is not null)
+            {
+                _textoTranscrito = resp.Texto;
+                if (!resp.ModeloListo) { _modeloListo = false; _errorModelo = resp.Mensaje; }
+            }
+        }
+        catch (System.Net.Http.HttpRequestException ex) when (ex.Message.Contains("model"))
+        {
+            _errorModelo = ex.Message;
+            _modeloListo = false;
+        }
+        catch (Exception ex) { Snackbar.Add($"Error: {ex.Message}", Severity.Error); }
+        finally { _transcribiendo = false; }
+    }
+
+    private async Task CopiarTexto()
+    {
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", _textoTranscrito);
+        Snackbar.Add("Texto copiado al portapapeles.", Severity.Success);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_grabando) await JS.InvokeVoidAsync("nexoSTT.detener");
+        _dotNetRef?.Dispose();
+    }
+
+    private record TranscripcionResponse(string Texto, bool ModeloListo, string? Mensaje);
+}

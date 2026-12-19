@@ -10,12 +10,12 @@ namespace NexoApi.Features.Comisiones;
 public class ComisionesController(IComisionesService svc) : ControllerBase
 {
     [HttpGet("config")]
-    [Authorize(Roles = "Administracion,RRHH")]
+    [Authorize(Roles = "Administracion,Jefes")]
     public async Task<ActionResult<IEnumerable<ConfigComisionItem>>> ListarConfig()
         => Ok(await svc.ListarConfigAsync());
 
     [HttpPost("config")]
-    [Authorize(Roles = "Administracion,RRHH")]
+    [Authorize(Roles = "Administracion,Jefes")]
     public async Task<ActionResult> GuardarConfig([FromBody] GuardarConfigComisionRequest req)
     {
         await svc.GuardarConfigAsync(req);
@@ -23,7 +23,7 @@ public class ComisionesController(IComisionesService svc) : ControllerBase
     }
 
     [HttpGet("dashboard/{empleadoId:int}")]
-    [Authorize(Roles = "Administracion,RRHH,Ventas")]
+    [Authorize(Roles = "Administracion,Jefes,Empleados")]
     public async Task<ActionResult<DashboardComisionItem>> Dashboard(
         int empleadoId,
         [FromQuery] int? mes,
@@ -36,7 +36,7 @@ public class ComisionesController(IComisionesService svc) : ControllerBase
     }
 
     [HttpGet("resumen")]
-    [Authorize(Roles = "Administracion,RRHH")]
+    [Authorize(Roles = "Administracion,Jefes")]
     public async Task<ActionResult<IEnumerable<ResumenComisionesItem>>> Resumen(
         [FromQuery] int? mes,
         [FromQuery] int? anio)

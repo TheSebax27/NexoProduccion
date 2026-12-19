@@ -360,7 +360,8 @@ public record SyncClienteDesdeVisionsRequest(
     string? Departamento, string? Ciudad,
     string? CodigoDept = null,
     string? CodigoMuni = null,
-    int? DigitoVerificacion = null
+    int? DigitoVerificacion = null,
+    string? TipoIdentificacionDetalle = null
 );
 // ──────────── Proveedores para sync NEXO → Visions ────────────
 public record ProveedorParaSyncDto(
@@ -433,3 +434,9 @@ public record SyncComboDesdeVisionsRequest(
 );
 
 public record SyncComboItemVisions(string ReferenciaVisions, decimal Cantidad);
+
+// ──────────────────────── Sync stock desde Visions ─────────────────────────
+
+public record StockArticuloVisions(string CodigoArticulo, decimal Existencias);
+public record SincronizarStockDesdeVisionsRequest(IReadOnlyList<StockArticuloVisions> Items);
+public record SincronizarStockDesdeVisionsResponse(int Actualizados);

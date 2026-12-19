@@ -117,4 +117,12 @@ public class ConfiguracionController : ControllerBase
         await _service.ActualizarPreciosPorSedeAsync(request.PreciosPorSede);
         return NoContent();
     }
+
+    [HttpPut("empresa/sistema-textil")]
+    [Authorize(Roles = "Administracion")]
+    public async Task<ActionResult> ActualizarSistemaTextil(ActualizarSistemaTextilRequest request)
+    {
+        await _service.ActualizarSistemaTextilAsync(request.SistemaTextil);
+        return NoContent();
+    }
 }

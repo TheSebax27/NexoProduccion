@@ -9,7 +9,8 @@ public record ConfiguracionEmpresaResponse(
     bool VentaDesdeReceta,
     bool SistemaMedidas,
     bool VenderSinStock = false,
-    bool PreciosPorSede = false);
+    bool PreciosPorSede = false,
+    bool SistemaTextil = false);
 
 public record ActualizarNombreEmpresaRequest(string NombreEmpresa, string? NombrePropietario);
 public record ActualizarLogoEmpresaRequest(string Base64, string ContentType);
@@ -21,6 +22,7 @@ public record ActualizarVentaDesdeRecetaRequest(bool VentaDesdeReceta);
 public record ActualizarSistemaMedidasRequest(bool SistemaMedidas);
 public record ActualizarVenderSinStockRequest(bool VenderSinStock);
 public record ActualizarPreciosPorSedeRequest(bool PreciosPorSede);
+public record ActualizarSistemaTextilRequest(bool SistemaTextil);
 
 // Dimensiones físicas por artículo (módulo Sistema de Medidas)
 public record MedidaArticuloResponse(

@@ -18,6 +18,7 @@ public interface IConfiguracionService
     Task ActualizarSistemaMedidasAsync(bool sistemaMedidas);
     Task ActualizarVenderSinStockAsync(bool venderSinStock);
     Task ActualizarPreciosPorSedeAsync(bool preciosPorSede);
+    Task ActualizarSistemaTextilAsync(bool sistemaTextil);
 }
 
 // Configuracion global de la empresa (nombre + logo del sidebar) -- a
@@ -59,12 +60,13 @@ public class ConfiguracionService : IConfiguracionService
             string NombreEmpresa, string? NombrePropietario,
             byte[]? Logo, string? LogoContentType, bool UsaVisions,
             bool ManejarVencimientos, int DiasAlertaVencimiento, string ModoLotes,
-            string ModoNroDoc, long UltimoNroDocSecuencial, bool VentaDesdeReceta, bool SistemaMedidas, bool VenderSinStock, bool PreciosPorSede)>(
+            string ModoNroDoc, long UltimoNroDocSecuencial, bool VentaDesdeReceta, bool SistemaMedidas, bool VenderSinStock, bool PreciosPorSede, bool SistemaTextil)>(
             @"SELECT NombreEmpresa, NombrePropietario, Logo, LogoContentType, UsaVisions,
                      ManejarVencimientos, DiasAlertaVencimiento, ModoLotes,
                      ModoNroDoc, UltimoNroDocSecuencial, VentaDesdeReceta, ISNULL(SistemaMedidas, 0) AS SistemaMedidas,
                      ISNULL(VenderSinStock, 0) AS VenderSinStock,
-                     ISNULL(PreciosPorSede, 0) AS PreciosPorSede
+                     ISNULL(PreciosPorSede, 0) AS PreciosPorSede,
+                     ISNULL(SistemaTextil, 0) AS SistemaTextil
               FROM Organizacion.ConfiguracionEmpresa WHERE ConfiguracionID = 1");
 
         return new ConfiguracionEmpresaResponse(
@@ -72,7 +74,7 @@ public class ConfiguracionService : IConfiguracionService
             fila.Logo is null ? null : Convert.ToBase64String(fila.Logo),
             fila.LogoContentType, fila.UsaVisions,
             fila.ManejarVencimientos, fila.DiasAlertaVencimiento, fila.ModoLotes,
-            fila.ModoNroDoc, fila.UltimoNroDocSecuencial, fila.VentaDesdeReceta, fila.SistemaMedidas, fila.VenderSinStock, fila.PreciosPorSede);
+            fila.ModoNroDoc, fila.UltimoNroDocSecuencial, fila.VentaDesdeReceta, fila.SistemaMedidas, fila.VenderSinStock, fila.PreciosPorSede, fila.SistemaTextil);
     }
 
     public async Task ActualizarNombreEmpresaAsync(string nombreEmpresa, string? nombrePropietario)
@@ -186,5 +188,14 @@ public class ConfiguracionService : IConfiguracionService
         await connection.ExecuteAsync(
             "UPDATE Organizacion.ConfiguracionEmpresa SET PreciosPorSede = @PreciosPorSede WHERE ConfiguracionID = 1",
             new { PreciosPorSede = preciosPorSede });
+    }
+
+    public async Task ActualizarSistemaTextilAsync(bool sistemaTextil)
+    {
+        using var connection = _db.CreateConnection();
+        await EnsureConfigRowAsync(connection);
+        await connection.ExecuteAsync(
+            "UPDATE Organizacion.ConfiguracionEmpresa SET SistemaTextil = @SistemaTextil WHERE ConfiguracionID = 1",
+            new { SistemaTextil = sistemaTextil });
     }
 }

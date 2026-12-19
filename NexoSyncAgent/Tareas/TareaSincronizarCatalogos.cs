@@ -101,7 +101,7 @@ public class TareaSincronizarCatalogos
                     @"MERGE dbo.GRUPOMAYOR AS d
                       USING (SELECT @Codigo AS CODIGO) AS s ON d.CODIGO = s.CODIGO
                       WHEN MATCHED THEN UPDATE SET NOMBRE = @Nombre
-                      WHEN NOT MATCHED THEN INSERT (CODIGO, NOMBRE) VALUES (@Codigo, @Nombre);",
+                      WHEN NOT MATCHED THEN INSERT (CODIGO, NOMBRE, NOTACONTABILIDAD) VALUES (@Codigo, @Nombre, 0);",
                     new { item.Codigo, Nombre = item.Nombre ?? item.Codigo });
                 _logger.LogInformation("GrupoMayor {Codigo} creado en Visions", item.Codigo);
             }
@@ -149,7 +149,7 @@ public class TareaSincronizarCatalogos
                     @"MERGE dbo.GRUPOMENOR AS d
                       USING (SELECT @Codigo AS CODIGO) AS s ON d.CODIGO = s.CODIGO
                       WHEN MATCHED THEN UPDATE SET NOMBRE = @Nombre, GRUPOMAYOR = @GrupoMayor
-                      WHEN NOT MATCHED THEN INSERT (CODIGO, NOMBRE, GRUPOMAYOR) VALUES (@Codigo, @Nombre, @GrupoMayor);",
+                      WHEN NOT MATCHED THEN INSERT (CODIGO, NOMBRE, GRUPOMAYOR, NOTACONTABILIDAD, CODIGODANE) VALUES (@Codigo, @Nombre, @GrupoMayor, 0, '');",
                     new { item.Codigo, Nombre = item.Nombre ?? item.Codigo, item.GrupoMayor });
                 _logger.LogInformation("GrupoMenor {Codigo} creado en Visions", item.Codigo);
             }
@@ -188,7 +188,7 @@ public class TareaSincronizarCatalogos
                     @"MERGE dbo.IVA AS d
                       USING (SELECT @IvaValor AS IVA) AS s ON d.IVA = s.IVA
                       WHEN MATCHED THEN UPDATE SET DESCRIPCION = @Descripcion
-                      WHEN NOT MATCHED THEN INSERT (IVA, DESCRIPCION) VALUES (@IvaValor, @Descripcion);",
+                      WHEN NOT MATCHED THEN INSERT (IVA, DESCRIPCION, CUENTA, BASE, COSTO, INVENTARIO) VALUES (@IvaValor, @Descripcion, '', '', '', '');",
                     new { item.IvaValor, Descripcion = item.Descripcion ?? $"IVA {item.IvaValor}%" });
                 _logger.LogInformation("IVA {Valor}% creado en Visions", item.IvaValor);
             }

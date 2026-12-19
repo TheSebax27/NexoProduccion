@@ -1,4 +1,5 @@
-﻿using Dapper;
+﻿using ClosedXML.Excel;
+using Dapper;
 using NexoApi.Common.Data;
 using NexoApi.Features.Recetas.Dtos;
 
@@ -12,6 +13,7 @@ public interface IRecetasService
     Task<List<RecetaExportItem>> ListarParaExportarAsync(int? productoTerminadoId, bool soloActivas);
     Task<IEnumerable<RecetaDetalleItem>> ObtenerDetalleAsync(int recetaId);
     Task DesactivarAsync(int recetaId);
+    Task<ImportarRecetasResult> ImportarExcelAsync(Stream stream);
 }
 
 public class RecetasService : IRecetasService
@@ -332,5 +334,100 @@ public class RecetasService : IRecetasService
 
         if (filas == 0)
             throw new KeyNotFoundException($"No existe la receta {recetaId}.");
+    }
+
+    public async Task<ImportarRecetasResult> ImportarExcelAsync(Stream stream)
+    {
+        using var connection = _db.CreateConnection();
+
+        // Pre-carga: nombre → ArticuloID (case-insensitive)
+        var articulos = (await connection.QueryAsync<(string Nombre, int ArticuloID)>(
+            "SELECT LTRIM(RTRIM(Nombre)) AS Nombre, ArticuloID FROM Catalogo.Tarjetas WHERE Estado = 1"))
+            .GroupBy(a => a.Nombre, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().ArticuloID, StringComparer.OrdinalIgnoreCase);
+
+        using var wb = new XLWorkbook(stream);
+        var ws = wb.Worksheet(1);
+
+        // Agrupar filas: Producto Terminado + Receta son la clave de grupo
+        // Formato: col1=PT col2=Nombre col3=Version col4=Rendimiento col5=Unidad col6=Estado col7=Insumo col8=Cantidad col9=%Merma
+        var grupos = new Dictionary<string, (string PT, string Nombre, decimal Rendimiento, List<(string Insumo, decimal Cantidad, decimal Merma)> Lineas)>();
+
+        string? ptActual = null, nombreActual = null;
+        decimal rendimientoActual = 1;
+
+        foreach (var row in ws.RowsUsed().Skip(1)) // skip header
+        {
+            var ptCell     = row.Cell(1).GetString().Trim();
+            var nombreCell = row.Cell(2).GetString().Trim();
+            var rendCell   = row.Cell(4).GetString().Trim();
+            var insumoCell = row.Cell(7).GetString().Trim();
+            var cantCell   = row.Cell(8).GetString().Trim();
+            var mermaCell  = row.Cell(9).GetString().Trim();
+
+            if (!string.IsNullOrWhiteSpace(ptCell))     ptActual = ptCell;
+            if (!string.IsNullOrWhiteSpace(nombreCell)) nombreActual = nombreCell;
+            if (!string.IsNullOrWhiteSpace(rendCell) && decimal.TryParse(rendCell, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var r))
+                rendimientoActual = r;
+
+            if (ptActual is null || nombreActual is null) continue;
+            if (string.IsNullOrWhiteSpace(insumoCell))  continue; // fila sin insumo = sin líneas de detalle
+
+            var clave = $"{ptActual}|||{nombreActual}";
+            if (!grupos.ContainsKey(clave))
+                grupos[clave] = (ptActual, nombreActual, rendimientoActual, new());
+
+            decimal.TryParse(cantCell, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var cant);
+            decimal.TryParse(mermaCell, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var merma);
+            grupos[clave].Lineas.Add((insumoCell, cant, merma));
+        }
+
+        int creadas = 0, omitidas = 0;
+        var errores = new List<string>();
+
+        int orden = 1;
+        foreach (var (_, g) in grupos)
+        {
+            if (!articulos.TryGetValue(g.PT, out var ptId))
+            {
+                errores.Add($"Producto terminado no encontrado: «{g.PT}»");
+                omitidas++;
+                continue;
+            }
+
+            var detalle = new List<DetalleRecetaRequest>();
+            bool insumosFallidos = false;
+            orden = 1;
+            foreach (var (insumoNombre, cant, merma) in g.Lineas)
+            {
+                if (!articulos.TryGetValue(insumoNombre, out var insumoId))
+                {
+                    errores.Add($"Insumo no encontrado en «{g.Nombre}»: «{insumoNombre}»");
+                    insumosFallidos = true;
+                    break;
+                }
+                detalle.Add(new DetalleRecetaRequest(insumoId, cant, merma, null, orden++));
+            }
+
+            if (insumosFallidos) { omitidas++; continue; }
+
+            try
+            {
+                await CrearAsync(new CrearRecetaRequest(ptId, g.Nombre, g.Rendimiento, detalle));
+                creadas++;
+            }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("ya tiene una receta activa"))
+            {
+                errores.Add($"«{g.PT}» ya tiene receta activa — omitida (usa Nueva Versión para actualizar).");
+                omitidas++;
+            }
+            catch (Exception ex)
+            {
+                errores.Add($"Error creando «{g.Nombre}»: {ex.Message}");
+                omitidas++;
+            }
+        }
+
+        return new ImportarRecetasResult(creadas, omitidas, errores);
     }
 }

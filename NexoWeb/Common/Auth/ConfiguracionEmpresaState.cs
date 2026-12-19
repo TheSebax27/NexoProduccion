@@ -30,6 +30,7 @@ public class ConfiguracionEmpresaState
     public bool SistemaMedidas { get; private set; } = false;
     public bool VenderSinStock { get; private set; } = false;
     public bool PreciosPorSede { get; private set; } = false;
+    public bool SistemaTextil { get; private set; } = false;
 
     // Null si no hay logo propio -- el sidebar usa la imagen por defecto (LogoV.png) en ese caso.
     public string? LogoDataUri => LogoBase64 is null ? null : $"data:{LogoContentType};base64,{LogoBase64}";
@@ -66,6 +67,7 @@ public class ConfiguracionEmpresaState
                 SistemaMedidas = respuesta.SistemaMedidas;
                 VenderSinStock = respuesta.VenderSinStock;
                 PreciosPorSede = respuesta.PreciosPorSede;
+                SistemaTextil = respuesta.SistemaTextil;
                 _cargado = true;
             }
         }
@@ -163,6 +165,15 @@ public class ConfiguracionEmpresaState
             "api/configuracion/empresa/precios-por-sede",
             new ActualizarPreciosPorSedeRequest(preciosPorSede));
         PreciosPorSede = preciosPorSede;
+        OnCambio?.Invoke();
+    }
+
+    public async Task ActualizarSistemaTextilAsync(bool sistemaTextil)
+    {
+        await _apiClient.PutAsync(
+            "api/configuracion/empresa/sistema-textil",
+            new ActualizarSistemaTextilRequest(sistemaTextil));
+        SistemaTextil = sistemaTextil;
         OnCambio?.Invoke();
     }
 }

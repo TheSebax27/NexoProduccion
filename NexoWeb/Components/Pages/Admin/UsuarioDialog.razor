@@ -61,9 +61,15 @@
 
                 @if (EsEdicion)
                 {
-                    <MudItem xs="12">
+                    <MudItem xs="6">
                         <MudSwitch T="bool" @bind-Value="_estado" Color="Color.Success"
                                    Label="@(_estado ? "Usuario activo" : "Usuario inactivo")" />
+                    </MudItem>
+                    <MudItem xs="6">
+                        <MudTooltip Text="Si está activo, este usuario solo verá clientes, leads y oportunidades asignadas a él en el CRM.">
+                            <MudSwitch T="bool" @bind-Value="_soloVerAsignados" Color="Color.Warning"
+                                       Label="Solo ver asignados (CRM)" />
+                        </MudTooltip>
                     </MudItem>
                 }
             </MudGrid>
@@ -99,6 +105,7 @@
     private int? _rolId;
     private int? _centroCostoId;
     private bool _estado = true;
+    private bool _soloVerAsignados;
     private int? _empleadoId;
 
     protected override void OnInitialized()
@@ -111,6 +118,7 @@
             _rolId = (int?)Usuario.RolID;
             _centroCostoId = Usuario.CentroCostoID;
             _estado = Usuario.Estado;
+            _soloVerAsignados = Usuario.SoloVerAsignados;
             _empleadoId = Usuario.EmpleadoID;
         }
         else if (EmpleadoPrefil is not null)
@@ -135,7 +143,7 @@
 
         if (EsEdicion)
         {
-            var request = new ActualizarUsuarioRequest(_nombres, _apellidos, _email, _rolId ?? 0, _centroCostoId, _estado);
+            var request = new ActualizarUsuarioRequest(_nombres, _apellidos, _email, _rolId ?? 0, _centroCostoId, _estado, _soloVerAsignados);
             MudDialog.Close(DialogResult.Ok(request));
         }
         else

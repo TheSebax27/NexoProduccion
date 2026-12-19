@@ -175,7 +175,7 @@ public class TareaDetectarAnulaciones
                 var tipDocAjuste  = delta > 0 ? "NOTA DEVOLUCION" : v.TIPDOC;
                 var cantidadAjuste = Math.Abs(delta);
                 var prefijo = delta > 0 ? "MODMENOS" : "MODMAS";
-                var idEventoExterno = $"{v.CENTROCOSTO}-{prefijo}-{v.TIPDOC}-{v.NRODOC}-{v.ORDEN}-{v.REFERENCIA}";
+                var idEventoExterno = $"{v.CENTROCOSTO}-{prefijo}-{v.TIPDOC}-{v.NRODOC}-{v.ORDEN}-{v.REFERENCIA}-{v.CantidadActual:0.####}";
 
                 await _apiClient.RegistrarEventoEntranteAsync(new RegistrarEventoEntranteRequest(
                     IdEventoExterno:       idEventoExterno,
@@ -224,6 +224,8 @@ public class TareaDetectarAnulaciones
                    CAST(
                        CASE WHEN ISNULL(m.PRECIO, 0) > 0
                             THEN m.PRECIO * (1 - ISNULL(m.DCTO, 0) / 100.0)
+                            WHEN ISNULL(m.SUBTOTAL, 0) > 0 AND ISNULL(m.CANTIDAD, 0) <> 0
+                            THEN m.SUBTOTAL / m.CANTIDAD
                             ELSE ISNULL(t.PPUBLICO, 0)
                        END AS DECIMAL(18,4)
                    ) AS PrecioRealActual,
@@ -264,7 +266,7 @@ public class TareaDetectarAnulaciones
             if (ct.IsCancellationRequested) break;
             try
             {
-                var idEventoExterno = $"{v.CENTROCOSTO}-PRECMOD-{v.TIPDOC}-{v.NRODOC}-{v.ORDEN}-{v.REFERENCIA}";
+                var idEventoExterno = $"{v.CENTROCOSTO}-PRECMOD-{v.TIPDOC}-{v.NRODOC}-{v.ORDEN}-{v.REFERENCIA}-{v.PrecioRealActual:0.####}";
 
                 await _apiClient.RegistrarEventoEntranteAsync(new RegistrarEventoEntranteRequest(
                     IdEventoExterno:       idEventoExterno,

@@ -98,17 +98,35 @@ public record HorarioPicoItem(int Hora, int DiaSemana, int Total);
 public record ParComplementarioItem(int ArticuloAID, string ArticuloANombre, int ArticuloBID, string ArticuloBNombre, int Veces);
 
 // ---------- Movimientos Kardex por período ----------
+public record MovimientoDiaItem(DateTime Fecha, decimal Entradas, decimal Salidas);
+
 public record MovimientosInventarioPeriodo(
     decimal TotalEntradas,
     decimal TotalSalidas,
     decimal StockValorActual,
     List<StockArticuloResumen> TopArticulos,
-    List<StockArticuloResumen> ArticulosStockNegativo
+    List<StockArticuloResumen> ArticulosStockNegativo,
+    List<MovimientoDiaItem> MovimientosDiarios
 );
 
 public record StockArticuloResumen(
     int ArticuloID, string SKU, string Articulo,
     string Bodega, decimal CantidadActual, decimal ValorTotal
+);
+
+// ---------- Tab Cotizaciones BI ----------
+public record CotizacionPorEstadoItem(string Estado, int Cantidad, decimal Monto);
+public record CotizacionPorMesItem(int Anio, int Mes, string NombreMes, int Cotizaciones, int Convertidas, decimal MontoCotizado, decimal MontoConvertido);
+public record TopClienteCotizacionItem(int ClienteID, string Cliente, int Cotizaciones, decimal MontoTotal, decimal MontoConvertido);
+public record ResumenCotizacionesPeriodo(
+    int Total,
+    decimal MontoTotal,
+    decimal MontoConvertido,
+    decimal TasaConversionPct,
+    double DiasPromedioConversion,
+    List<CotizacionPorEstadoItem> PorEstado,
+    List<CotizacionPorMesItem> PorMes,
+    List<TopClienteCotizacionItem> TopClientes
 );
 
 // ---------- Comparativo Sedes (Dashboard tab) ----------

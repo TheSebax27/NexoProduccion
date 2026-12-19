@@ -119,8 +119,21 @@ public class DashboardController : ControllerBase
 
     [HttpGet("movimientos-inventario")]
     public async Task<ActionResult<MovimientosInventarioPeriodo>> MovimientosInventario(
-        [FromQuery] DateTime desde, [FromQuery] DateTime hasta)
-        => Ok(await _service.ObtenerMovimientosInventarioPeriodoAsync(desde, hasta));
+        [FromQuery] DateTime? desde, [FromQuery] DateTime? hasta)
+    {
+        var hastaFinal = hasta ?? NexoApi.Common.ColombiaClock.Today;
+        var desdeFinal = desde ?? hastaFinal.AddDays(-30);
+        return Ok(await _service.ObtenerMovimientosInventarioPeriodoAsync(desdeFinal, hastaFinal));
+    }
+
+    [HttpGet("cotizaciones")]
+    public async Task<ActionResult<ResumenCotizacionesPeriodo>> ResumenCotizaciones(
+        [FromQuery] DateTime? desde, [FromQuery] DateTime? hasta)
+    {
+        var hastaFinal = hasta ?? NexoApi.Common.ColombiaClock.Today;
+        var desdeFinal = desde ?? hastaFinal.AddDays(-30);
+        return Ok(await _service.ObtenerResumenCotizacionesPeriodoAsync(desdeFinal, hastaFinal));
+    }
 
     [HttpGet("comparativa-yoy")]
     public async Task<ActionResult<IEnumerable<ComparativaMesItem>>> ComparativaYoY([FromQuery] int meses = 12)

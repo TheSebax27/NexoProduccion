@@ -307,3 +307,36 @@
 /* ── KPI variante rojo ─────────────────────────────────────── */
 .nexo-kpi--red   .nexo-kpi__icon  { background: rgba(239,68,68,0.10); color: #EF4444; }
 .nexo-kpi--red   .nexo-kpi__value { color: #EF4444; }
+
+/* ================================================================
+   RESPONSIVE MOBILE — Dashboard
+   Todo selector aquí tiene max-width <= 767px.
+   ================================================================ */
+
+@media (max-width: 767px) {
+  /* 1. KPI rows: 2 columnas en mobile.
+        !important necesario para ganar al inline style="grid-template-columns:repeat(4,1fr)"
+        que usa la fila de maquinaria (el inline style gana sin !important). */
+  .nexo-bi-kpi-row { grid-template-columns: repeat(2, 1fr) !important; }
+
+  /* 2. Chart card: en mobile la altura fija de 560px genera páginas muy largas
+        y un scroll interno innecesario. Se cambia a auto para que la tarjeta
+        crezca con el contenido (el body aún tiene overflow-y:auto si se necesita). */
+  .nexo-chart-card { height: auto !important; min-height: 280px; }
+
+  /* 3. Section separator con date pickers: flex-wrap permite que los pickers
+        caigan a la siguiente línea en lugar de salirse del viewport. */
+  .nexo-section { flex-wrap: wrap; align-items: flex-start; }
+
+  /* 4. Chart header con date pickers (tab Producción): misma corrección. */
+  .nexo-chart-header { flex-wrap: wrap; }
+}
+
+@media (max-width: 480px) {
+  /* 5. KPI rows: 1 columna en pantallas muy pequeñas (< 480px). */
+  .nexo-bi-kpi-row { grid-template-columns: 1fr !important; }
+
+  /* 6. Tabs BI: 5 tabs × 100px min = 500px > 375px → overflow con flechas de scroll.
+        Reducir min-width para que quepan sin desbordar. */
+  .nexo-bi-tabs .mud-tab { min-width: 60px !important; font-size: 0.72rem !important; padding: 0 8px !important; }
+}

@@ -62,6 +62,18 @@ public class RecetasController : ControllerBase
         return NoContent();
     }
 
+    [HttpPost("importar-excel")]
+    [RequestSizeLimit(10_000_000)]
+    public async Task<ActionResult<ImportarRecetasResult>> ImportarExcel(IFormFile archivo)
+    {
+        if (archivo is null || archivo.Length == 0)
+            return BadRequest(new { error = "Archivo vacío o no enviado." });
+
+        using var stream = archivo.OpenReadStream();
+        var result = await _service.ImportarExcelAsync(stream);
+        return Ok(result);
+    }
+
     [HttpGet("exportar-excel")]
     public async Task<IActionResult> ExportarExcel(
         [FromQuery] int? productoTerminadoId, [FromQuery] bool soloActivas = true)

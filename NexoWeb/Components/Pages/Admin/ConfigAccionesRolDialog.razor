@@ -1,0 +1,253 @@
+@using NexoWeb.Common.Dtos
+@using NexoWeb.Common.ApiClient
+@inject INexoApiClient Api
+@inject ISnackbar Snackbar
+
+<MudDialog Style="min-width:min(680px,95vw); max-width:min(860px,98vw)">
+    <TitleContent>
+        <div class="d-flex align-center" style="gap:8px">
+            <MudIcon Icon="@Icons.Material.Filled.Security" Color="Color.Primary" />
+            <MudText Typo="Typo.h6">Acciones — @RolNombre</MudText>
+        </div>
+    </TitleContent>
+
+    <DialogContent>
+        @if (_cargando)
+        {
+            <div class="d-flex justify-center pa-6">
+                <MudProgressCircular Indeterminate Color="Color.Primary" />
+            </div>
+        }
+        else
+        {
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-3 d-block">
+                Configura qué acciones puede realizar este rol en cada módulo.
+                Un módulo <b>sin configurar</b> hereda las restricciones del
+                <code>[Authorize(Roles=...)]</code> del endpoint (comportamiento anterior).
+                Al activar alguna acción el módulo queda en modo restrictivo: solo las marcadas son permitidas.
+            </MudText>
+
+            @* Cabecera de columnas *@
+            <div class="cad-header">
+                <span class="cad-col-modulo">Módulo</span>
+                @foreach (var a in _acciones)
+                {
+                    <span class="cad-col-accion">@a</span>
+                }
+                <span class="cad-col-reset"></span>
+            </div>
+
+            @foreach (var seccion in _secciones)
+            {
+                var mods = _modulos.Where(m => seccion.Match(m.Codigo)).OrderBy(m => m.Nombre).ToList();
+                if (mods.Count == 0) continue;
+
+                <div class="cad-seccion-label">@seccion.Label</div>
+
+                @foreach (var mod in mods)
+                {
+                    var mLocal = mod;
+                    <div class="cad-row @(mod.EstaConfigurado ? "cad-row--activo" : "")">
+                        <span class="cad-col-modulo">
+                            <MudText Typo="Typo.body2">@mod.Nombre</MudText>
+                            @if (!mod.EstaConfigurado)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                                         Style="font-size:0.65rem; height:18px; margin-left:4px">
+                                    libre
+                                </MudChip>
+                            }
+                        </span>
+
+                        @foreach (var accion in _acciones)
+                        {
+                            var accionLocal = accion;
+                            var val = GetAccion(mod, accion);
+                            <span class="cad-col-accion">
+                                <MudCheckBox T="bool"
+                                             Value="@val"
+                                             ValueChanged="@(v => SetAccion(mLocal, accionLocal, v))"
+                                             Color="Color.Primary"
+                                             Size="Size.Small"
+                                             Dense />
+                            </span>
+                        }
+
+                        <span class="cad-col-reset">
+                            @if (mod.EstaConfigurado)
+                            {
+                                <MudTooltip Text="Quitar restricciones (volver a libre)">
+                                    <MudIconButton Icon="@Icons.Material.Filled.LockOpen"
+                                                   Size="Size.Small" Color="Color.Warning"
+                                                   OnClick="@(() => LiberarModulo(mLocal))" />
+                                </MudTooltip>
+                            }
+                        </span>
+                    </div>
+                }
+            }
+        }
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="Cancelar">Cerrar</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   OnClick="Guardar" Disabled="@_guardando">
+            @if (_guardando)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate Class="mr-2" />
+                <span>Guardando...</span>
+            }
+            else
+            {
+                <span>Guardar cambios</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+<style>
+    .cad-header {
+        display: flex;
+        align-items: center;
+        padding: 4px 8px;
+        background: var(--mud-palette-background-grey);
+        border-radius: 6px;
+        margin-bottom: 4px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--mud-palette-text-secondary);
+    }
+    .cad-seccion-label {
+        padding: 10px 8px 2px;
+        font-size: 0.68rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.07em;
+        color: var(--mud-palette-primary);
+    }
+    .cad-row {
+        display: flex;
+        align-items: center;
+        padding: 2px 8px;
+        border-radius: 6px;
+        transition: background 0.1s;
+    }
+    .cad-row:hover { background: var(--mud-palette-background-grey); }
+    .cad-row--activo { background: rgba(var(--mud-palette-primary-rgb), 0.04); }
+    .cad-col-modulo { flex: 1; min-width: 0; display: flex; align-items: center; }
+    .cad-col-accion { width: 72px; text-align: center; }
+    .cad-col-reset  { width: 36px; text-align: center; }
+</style>
+
+@code {
+    [CascadingParameter] private MudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public int RolId { get; set; }
+    [Parameter] public string RolNombre { get; set; } = "";
+
+    private static readonly string[] _acciones = ["Leer", "Crear", "Editar", "Eliminar", "Aprobar"];
+
+    private List<ModuloAccionesItem> _modulos = [];
+    // pending: (ModuloID, Accion) -> bool
+    private Dictionary<(int, string), bool> _pending = [];
+    // modules where user explicitly touched at least one checkbox
+    private HashSet<int> _touched = [];
+    private bool _cargando = true;
+    private bool _guardando;
+
+    private record SeccionAcc(string Label, Func<string, bool> Match);
+    private static readonly List<SeccionAcc> _secciones =
+    [
+        new("Comercial", code =>
+            code == "OPERACIONES.FACTURACION" || code == "OPERACIONES.DESPACHOS" ||
+            code == "CRM.CLIENTES"            || code == "FINANZAS.GASTOS"),
+        new("CRM & Marketing", code =>
+            code.StartsWith("CRM.") && code != "CRM.CLIENTES" ||
+            code.StartsWith("FORMULARIOS.") || code.StartsWith("SOPORTE.")),
+        new("Catálogo", code =>
+            code.StartsWith("CATALOGO.") &&
+            code != "CATALOGO.BODEGAS" && code != "CATALOGO.CENTROSCOSTO" && code != "CATALOGO.CENTROSTRABAJO"),
+        new("Producción",  code => code.StartsWith("PRODUCCION.") && code != "PRODUCCION.SOBRANTES"),
+        new("Inventario",  code => code.StartsWith("INVENTARIO.")),
+        new("Planificación", code => code.StartsWith("PLANIFICACION.")),
+        new("Herramientas", code => code.StartsWith("HERRAMIENTAS.")),
+        new("RRHH", code =>
+            code == "RRHH.EMPLEADOS" || code == "RRHH.TIEMPO" ||
+            code == "RRHH.COMPENSACION" || code == "RRHH.ESTRUCTURA"),
+        new("Administración", code => code == "RRHH.USUARIOS" || code.StartsWith("ADMIN.")),
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _modulos = await Api.GetAsync<List<ModuloAccionesItem>>(
+                $"api/seguridad/roles/{RolId}/acciones") ?? [];
+
+            // Inicializar pending desde lo que ya hay configurado
+            foreach (var m in _modulos)
+            {
+                _pending[(m.ModuloID, "Leer")]     = m.Leer;
+                _pending[(m.ModuloID, "Crear")]    = m.Crear;
+                _pending[(m.ModuloID, "Editar")]   = m.Editar;
+                _pending[(m.ModuloID, "Eliminar")] = m.Eliminar;
+                _pending[(m.ModuloID, "Aprobar")]  = m.Aprobar;
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _cargando = false; }
+    }
+
+    private bool GetAccion(ModuloAccionesItem m, string accion) =>
+        _pending.TryGetValue((m.ModuloID, accion), out var v) ? v : false;
+
+    private void SetAccion(ModuloAccionesItem m, string accion, bool valor)
+    {
+        _pending[(m.ModuloID, accion)] = valor;
+        _touched.Add(m.ModuloID);
+        // Actualizar EstaConfigurado en memoria
+        m.EstaConfigurado = _acciones.Any(a => _pending.TryGetValue((m.ModuloID, a), out var v) && v);
+        StateHasChanged();
+    }
+
+    private void LiberarModulo(ModuloAccionesItem m)
+    {
+        foreach (var a in _acciones)
+            _pending[(m.ModuloID, a)] = false;
+        m.EstaConfigurado = false;
+        _touched.Add(m.ModuloID);
+        StateHasChanged();
+    }
+
+    private async Task Guardar()
+    {
+        _guardando = true;
+        try
+        {
+            // Solo enviar módulos que el usuario tocó (o que ya tenían configuración)
+            var items = _modulos
+                .Where(m => _touched.Contains(m.ModuloID) || m.EstaConfigurado)
+                .Select(m => new ModuloAccionesInput(
+                    m.ModuloID,
+                    _acciones.Where(a => _pending.TryGetValue((m.ModuloID, a), out var v) && v).ToList()))
+                .ToList();
+
+            if (items.Count == 0)
+            {
+                Snackbar.Add("Sin cambios que guardar.", Severity.Info);
+                return;
+            }
+
+            await Api.PutAsync($"api/seguridad/roles/{RolId}/acciones",
+                new ActualizarAccionesRolRequest(items));
+            Snackbar.Add("Acciones guardadas.", Severity.Success);
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _guardando = false; }
+    }
+
+    private void Cancelar() => MudDialog.Cancel();
+}

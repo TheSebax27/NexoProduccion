@@ -586,6 +586,14 @@ else
                     </MudTable>
                 }
                 <div class="d-flex align-center" style="gap:8px; flex-wrap:wrap;">
+                    @if (ConfiguracionEmpresa.SistemaTextil)
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Secondary" Size="Size.Small"
+                                   StartIcon="@Icons.Material.Filled.GridView"
+                                   OnClick="AbrirGenerarVariantesAsync">
+                            Generar por talla/color
+                        </MudButton>
+                    }
                     <MudTextField @bind-Value="_nuevaVarianteLabel" Label="Etiqueta de variante" Placeholder="Talla S / Color Rojo…"
                                   Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:220px;" />
                     <MudTextField @bind-Value="_nuevaVarianteSku" Label="SKU (opcional)" Placeholder="Heredado del padre"
@@ -1141,6 +1149,26 @@ else
             Snackbar.Add(ex.Message, Severity.Error);
         }
         finally { _guardandoVariante = false; }
+    }
+
+    private async Task AbrirGenerarVariantesAsync()
+    {
+        if (_articulo is null) return;
+        var parametros = new DialogParameters<VariantesDialog>
+        {
+            { x => x.ArticuloPadreID, ArticuloId },
+            { x => x.NombrePadre, _articulo.Nombre },
+            { x => x.ReferenciaPadre, _articulo.Referencia }
+        };
+        var opciones = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true };
+        var dialog = await DialogService.ShowAsync<VariantesDialog>("Variantes", parametros, opciones);
+        var resultado = await dialog.Result;
+        if (resultado is { Canceled: false })
+        {
+            _cargandoVariantes = true;
+            try { _variantes = await ApiClient.GetAsync<List<VarianteItem>>($"api/catalogo/articulos/{ArticuloId}/variantes") ?? new(); }
+            finally { _cargandoVariantes = false; }
+        }
     }
 
     // ── Adicionales ───────────────────────────────────────────────────────

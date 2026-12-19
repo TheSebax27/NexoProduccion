@@ -31,7 +31,12 @@ public class TareaSincronizarAdicionales
         // Si el operador marcó un adicional desde FRMTARJETA, NEXO debe recibirlo
         // ANTES de que el paso de reconciliación compruebe qué tiene NEXO.
         // De lo contrario NEXO devuelve vacío para ese ítem y el paso 2 lo borra de Visions.
-        await SincronizarVisionsANexoAsync(conn, ct);
+        var paso1Ok = await SincronizarVisionsANexoAsync(conn, ct);
+        if (!paso1Ok)
+        {
+            _logger.LogWarning("Paso 1 (Visions→NEXO adicionales) falló. Paso 2 (NEXO→Visions reconciliación) omitido para evitar borrado de datos recién agregados en POS.");
+            return;
+        }
 
         // ── PASO 2: NEXO → Visions (reconciliación; NEXO es árbitro de borrados) ────
         var datos = await _apiClient.ListarAdicionalesSyncAsync(ct);
@@ -162,7 +167,7 @@ public class TareaSincronizarAdicionales
         _logger.LogInformation("TARJETA_ADICIONALES: {N} relaciones activas", paresEnNexo.Count);
     }
 
-    private async Task SincronizarVisionsANexoAsync(System.Data.IDbConnection conn, CancellationToken ct)
+    private async Task<bool> SincronizarVisionsANexoAsync(System.Data.IDbConnection conn, CancellationToken ct)
     {
         try
         {
@@ -181,10 +186,12 @@ public class TareaSincronizarAdicionales
             _logger.LogInformation(
                 "Visions→NEXO adicionales: {NEsAd} marcados, {NRel} relaciones enviadas",
                 esAdicional.Count, relaciones.Count);
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error en sync Visions→NEXO adicionales");
+            return false;
         }
     }
 }

@@ -24,6 +24,7 @@ public interface IAuthService
     Task CambiarPasswordPerfilAsync(int usuarioId, CambiarPasswordPerfilRequest request);
 
     Task<RenovarResponse?> RenovarTokenAsync(int usuarioId);
+    Task<RenovarResponse?> RenovarConRefreshTokenAsync(string refreshToken);
     Task<RenovarResponse?> VolverEmpleadoAsync(int usuarioId);
 }
 
@@ -32,18 +33,20 @@ public class AuthService : IAuthService
     private readonly IDbConnectionFactory _db;
     private readonly IJwtService _jwt;
     private readonly IConfiguration _config;
+    private readonly ITokenVersionService _tokenVersion;
 
-    public AuthService(IDbConnectionFactory db, IJwtService jwt, IConfiguration config)
+    public AuthService(IDbConnectionFactory db, IJwtService jwt, IConfiguration config, ITokenVersionService tokenVersion)
     {
-        _db = db;
-        _jwt = jwt;
-        _config = config;
+        _db           = db;
+        _jwt          = jwt;
+        _config       = config;
+        _tokenVersion = tokenVersion;
     }
 
     private record UsuarioAuthData(
         int UsuarioID, string Nombres, string Apellidos, string Username,
         byte[] PasswordHash, byte[] Salt, string Rol, int? CentroCostoID, bool Estado,
-        byte[]? FotoPerfil, string? FotoPerfilContentType);
+        byte[]? FotoPerfil, string? FotoPerfilContentType, bool SoloVerAsignados);
 
     public async Task<LoginResponse?> LoginAsync(LoginRequest request)
     {
@@ -55,7 +58,7 @@ public class AuthService : IAuthService
         const string sql = @"
             SELECT u.UsuarioID, u.Nombres, u.Apellidos, u.Username,
                    u.PasswordHash, u.Salt, r.Nombre AS Rol, u.CentroCostoID, u.Estado,
-                   u.FotoPerfil, u.FotoPerfilContentType
+                   u.FotoPerfil, u.FotoPerfilContentType, u.SoloVerAsignados
             FROM Seguridad.Usuarios u
             JOIN Seguridad.Roles r ON r.RolID = u.RolID
             WHERE u.Username = @Username OR u.Email = @Username";
@@ -68,7 +71,8 @@ public class AuthService : IAuthService
         if (!PasswordHasher.VerifyPassword(request.Password, usuario.PasswordHash, usuario.Salt))
             return null;
 
-        var accessToken = _jwt.GenerateAccessToken(usuario.UsuarioID, usuario.Username, usuario.Rol, usuario.CentroCostoID);
+        var tv = await _tokenVersion.GetVersionAsync(usuario.UsuarioID);
+        var accessToken = _jwt.GenerateAccessToken(usuario.UsuarioID, usuario.Username, usuario.Rol, usuario.CentroCostoID, usuario.SoloVerAsignados, tv);
         var refreshToken = _jwt.GenerateRefreshToken();
         var expiraEn = DateTime.UtcNow.AddMinutes(double.Parse(_config["Jwt:ExpirationMinutes"]!));
         var refreshExpira = DateTime.UtcNow.AddDays(double.Parse(_config["Jwt:RefreshTokenExpirationDays"]!));
@@ -121,7 +125,7 @@ public class AuthService : IAuthService
         OUTPUT INSERTED.UsuarioID
         VALUES (@Nombres, @Apellidos, @Email, @Username, @Hash, @Salt, @RolID, @CentroCostoID)";
 
-        return await connection.ExecuteScalarAsync<int>(sql, new
+        var nuevoId = await connection.ExecuteScalarAsync<int>(sql, new
         {
             r.Nombres,
             r.Apellidos,
@@ -132,6 +136,12 @@ public class AuthService : IAuthService
             RolID = rolId.Value,
             r.CentroCostoID
         });
+
+        await connection.ExecuteAsync(
+            "INSERT INTO Seguridad.TokenVersiones (UsuarioID, Version) VALUES (@UsuarioID, 1)",
+            new { UsuarioID = nuevoId });
+
+        return nuevoId;
     }
 
     // ================= Gestion de usuarios (Administracion) =================
@@ -143,7 +153,7 @@ public class AuthService : IAuthService
         const string sql = @"
             SELECT u.UsuarioID, u.Nombres, u.Apellidos, u.Email, u.Username,
                    u.RolID, r.Nombre AS Rol, u.CentroCostoID, cc.Nombre AS CentroCosto,
-                   u.Estado, u.UltimoAcceso, u.EmpleadoID
+                   u.Estado, u.UltimoAcceso, u.EmpleadoID, u.SoloVerAsignados
             FROM Seguridad.Usuarios u
             JOIN Seguridad.Roles r ON r.RolID = u.RolID
             LEFT JOIN Organizacion.CentrosCosto cc ON cc.CentroCostoID = u.CentroCostoID
@@ -172,7 +182,7 @@ public class AuthService : IAuthService
             VALUES
                 (@Nombres, @Apellidos, @Email, @Username, @Hash, @Salt, @RolID, @CentroCostoID, @EmpleadoID, 1, SYSUTCDATETIME())";
 
-        return await connection.ExecuteScalarAsync<int>(sql, new
+        var nuevoId = await connection.ExecuteScalarAsync<int>(sql, new
         {
             r.Nombres,
             r.Apellidos,
@@ -184,6 +194,12 @@ public class AuthService : IAuthService
             r.CentroCostoID,
             r.EmpleadoID
         });
+
+        await connection.ExecuteAsync(
+            "INSERT INTO Seguridad.TokenVersiones (UsuarioID, Version) VALUES (@UsuarioID, 1)",
+            new { UsuarioID = nuevoId });
+
+        return nuevoId;
     }
 
     public async Task ActualizarUsuarioAsync(int usuarioId, ActualizarUsuarioRequest r)
@@ -200,7 +216,8 @@ public class AuthService : IAuthService
         const string sql = @"
             UPDATE Seguridad.Usuarios
             SET Nombres = @Nombres, Apellidos = @Apellidos, Email = @Email,
-                RolID = @RolID, CentroCostoID = @CentroCostoID, Estado = @Estado
+                RolID = @RolID, CentroCostoID = @CentroCostoID, Estado = @Estado,
+                SoloVerAsignados = @SoloVerAsignados
             WHERE UsuarioID = @UsuarioId";
 
         var filas = await connection.ExecuteAsync(sql, new
@@ -211,7 +228,8 @@ public class AuthService : IAuthService
             r.Email,
             r.RolID,
             r.CentroCostoID,
-            r.Estado
+            r.Estado,
+            r.SoloVerAsignados
         });
 
         if (filas == 0)
@@ -322,14 +340,14 @@ public class AuthService : IAuthService
             new { UsuarioId = usuarioId });
     }
 
-    private record UsuarioRenewData(string Username, string Rol, int? CentroCostoID);
+    private record UsuarioRenewData(string Username, string Rol, int? CentroCostoID, bool SoloVerAsignados);
 
     public async Task<RenovarResponse?> RenovarTokenAsync(int usuarioId)
     {
         using var conn = _db.CreateConnection();
 
         var usuario = await conn.QuerySingleOrDefaultAsync<UsuarioRenewData>("""
-            SELECT u.Username, r.Nombre AS Rol, u.CentroCostoID
+            SELECT u.Username, r.Nombre AS Rol, u.CentroCostoID, u.SoloVerAsignados
             FROM Seguridad.Usuarios u
             JOIN Seguridad.Roles r ON r.RolID = u.RolID
             WHERE u.UsuarioID = @usuarioId AND u.Estado = 1
@@ -337,7 +355,8 @@ public class AuthService : IAuthService
 
         if (usuario is null) return null;
 
-        var accessToken = _jwt.GenerateAccessToken(usuarioId, usuario.Username, usuario.Rol, usuario.CentroCostoID);
+        var tv = await _tokenVersion.GetVersionAsync(usuarioId);
+        var accessToken = _jwt.GenerateAccessToken(usuarioId, usuario.Username, usuario.Rol, usuario.CentroCostoID, usuario.SoloVerAsignados, tv);
         var refreshToken = _jwt.GenerateRefreshToken();
         var expiraEn = DateTime.UtcNow.AddMinutes(double.Parse(_config["Jwt:ExpirationMinutes"]!));
         var refreshExpira = DateTime.UtcNow.AddDays(double.Parse(_config["Jwt:RefreshTokenExpirationDays"]!));
@@ -351,7 +370,23 @@ public class AuthService : IAuthService
             VALUES (@usuarioId, @accessToken, @refreshToken, @refreshExpira, 1)
             """, new { usuarioId, accessToken, refreshToken, refreshExpira });
 
-        return new RenovarResponse(accessToken, expiraEn);
+        return new RenovarResponse(accessToken, refreshToken, expiraEn);
+    }
+
+    public async Task<RenovarResponse?> RenovarConRefreshTokenAsync(string refreshToken)
+    {
+        using var conn = _db.CreateConnection();
+
+        var usuarioId = await conn.ExecuteScalarAsync<int?>(@"
+            SELECT UsuarioID FROM Seguridad.SesionesUsuario
+            WHERE RefreshToken = @RefreshToken
+              AND Activa = 1
+              AND FechaExpiracion > SYSUTCDATETIME()",
+            new { RefreshToken = refreshToken });
+
+        if (usuarioId is null) return null;
+
+        return await RenovarTokenAsync(usuarioId.Value);
     }
 
     public async Task<RenovarResponse?> VolverEmpleadoAsync(int usuarioId)
@@ -364,6 +399,7 @@ public class AuthService : IAuthService
         await conn.ExecuteAsync(
             "UPDATE Seguridad.Usuarios SET RolID = @RolID WHERE UsuarioID = @UsuarioID",
             new { RolID = empleadoRolId, UsuarioID = usuarioId });
+        await _tokenVersion.IncrementarAsync(usuarioId);
         return await RenovarTokenAsync(usuarioId);
     }
 }

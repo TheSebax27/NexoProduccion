@@ -24,18 +24,24 @@ public class CrmController : ControllerBase
     private int UsuarioActualId =>
         int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
+    private bool SoloVerAsignados =>
+        User.FindFirstValue("SoloVerAsignados") == "true";
+
+    private int? ForzarResponsable(int? responsableId) =>
+        SoloVerAsignados ? UsuarioActualId : responsableId;
+
     [HttpGet("clientes")]
     public async Task<ActionResult<IEnumerable<ClienteItem>>> ListarClientes(
         [FromQuery] int? responsableId, [FromQuery] string? tipoCliente,
         [FromQuery] string? fuenteContacto, [FromQuery] bool? soloActivos)
-        => Ok(await _service.ListarClientesAsync(responsableId, tipoCliente, fuenteContacto, soloActivos));
+        => Ok(await _service.ListarClientesAsync(ForzarResponsable(responsableId), tipoCliente, fuenteContacto, soloActivos));
 
     [HttpGet("clientes/paginados")]
     public async Task<ActionResult<ClientesPaginadosResponse>> ListarClientesPaginados(
         [FromQuery] string? texto, [FromQuery] int? responsableId,
         [FromQuery] string? tipoCliente, [FromQuery] string? fuenteContacto,
         [FromQuery] int pagina = 1, [FromQuery] int tamano = 100)
-        => Ok(await _service.ListarClientesPaginadosAsync(texto, responsableId, tipoCliente, fuenteContacto, pagina, tamano));
+        => Ok(await _service.ListarClientesPaginadosAsync(texto, ForzarResponsable(responsableId), tipoCliente, fuenteContacto, pagina, tamano));
 
     // Usa ExternalId (string opaco) para que la URL no exponga el int primario.
     // El workspace carga el cliente por aqui y luego usa ClienteID (int) internamente.
@@ -167,7 +173,7 @@ public class CrmController : ControllerBase
 
     [HttpGet("leads")]
     public async Task<ActionResult<IEnumerable<LeadItem>>> ListarLeads([FromQuery] string? etapa, [FromQuery] int? responsableId)
-        => Ok(await _service.ListarLeadsAsync(etapa, responsableId));
+        => Ok(await _service.ListarLeadsAsync(etapa, ForzarResponsable(responsableId)));
 
     [HttpGet("leads/{id:int}")]
     public async Task<ActionResult<LeadItem>> ObtenerLead(int id)
@@ -277,7 +283,7 @@ public class CrmController : ControllerBase
     [HttpGet("pipeline")]
     public async Task<ActionResult<IEnumerable<PipelineItem>>> ListarPipeline(
         [FromQuery] string? etapa, [FromQuery] int? responsableId)
-        => Ok(await _service.ListarPipelineAsync(etapa, responsableId));
+        => Ok(await _service.ListarPipelineAsync(etapa, ForzarResponsable(responsableId)));
 
     [HttpGet("pipeline/metricas")]
     public async Task<ActionResult<PipelineMetricasDto>> ObtenerMetricasPipeline()
@@ -297,7 +303,7 @@ public class CrmController : ControllerBase
 
     [HttpGet("oportunidades")]
     public async Task<ActionResult<IEnumerable<OportunidadItem>>> ListarOportunidades([FromQuery] string? etapa, [FromQuery] int? responsableId, [FromQuery] int? leadId)
-        => Ok(await _service.ListarOportunidadesAsync(etapa, responsableId, leadId));
+        => Ok(await _service.ListarOportunidadesAsync(etapa, ForzarResponsable(responsableId), leadId));
 
     [HttpPost("oportunidades")]
     public async Task<ActionResult> CrearOportunidad(CrearOportunidadRequest request)

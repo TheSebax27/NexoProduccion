@@ -156,9 +156,42 @@ public class MarketingController(IMarketingService svc, IConfiguration config) :
     public async Task<IActionResult> TrackClick(string token, [FromQuery] string url)
     {
         if (string.IsNullOrWhiteSpace(url)) return BadRequest();
+
+        // Validar que el destino sea una URL HTTPS absoluta y no apunte a hosts internos.
+        // Mitiga el abuso como open redirect para phishing.
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps
+            || IsHostInternal(uri.Host))
+            return BadRequest(new { error = "URL de destino no válida." });
+
         var destino = await svc.RegistrarClickAsync(token, url);
         if (destino is null) return NotFound();
         return Redirect(destino);
+    }
+
+    private static bool IsHostInternal(string host)
+    {
+        if (string.IsNullOrEmpty(host)) return true;
+        var h = host.ToLowerInvariant();
+        return h is "localhost" or "127.0.0.1" or "::1"
+            || h.StartsWith("192.168.")
+            || h.StartsWith("10.")
+            || h.StartsWith("172.16.")
+            || h.StartsWith("172.17.")
+            || h.StartsWith("172.18.")
+            || h.StartsWith("172.19.")
+            || h.StartsWith("172.20.")
+            || h.StartsWith("172.21.")
+            || h.StartsWith("172.22.")
+            || h.StartsWith("172.23.")
+            || h.StartsWith("172.24.")
+            || h.StartsWith("172.25.")
+            || h.StartsWith("172.26.")
+            || h.StartsWith("172.27.")
+            || h.StartsWith("172.28.")
+            || h.StartsWith("172.29.")
+            || h.StartsWith("172.30.")
+            || h.StartsWith("172.31.");
     }
 
     [AllowAnonymous]

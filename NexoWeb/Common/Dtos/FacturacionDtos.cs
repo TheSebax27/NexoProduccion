@@ -5,7 +5,7 @@ public static class TiposDocumento
 {
     public static readonly IReadOnlyList<string> Todos =
     [
-        "DEVOLUCION PROVEEDOR", "EGRESO", "FACTURA", "GARANTIA",
+        "COTIZACION", "DEVOLUCION PROVEEDOR", "EGRESO", "FACTURA", "GARANTIA",
         "NOTA DEBITO", "NOTA DEVOLUCION", "ORDEN COMPRA",
         "PERDIDA INVENTARIO", "REMISION", "SEPARADOS"
     ];

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using NexoApi.Common.Security;
 using NexoApi.Features.Logistica.Dtos;
 
 namespace NexoApi.Features.Logistica;
@@ -30,6 +31,8 @@ public class LogisticaController : ControllerBase
         => Ok(await _service.ObtenerDetalleAsync(id));
 
     [HttpPost("despachos")]
+    [Authorize(Roles = "Administracion,Jefes,Empleados")]
+    [RequiereAccion("OPERACIONES.DESPACHOS", "Crear")]
     public async Task<ActionResult> CrearDespacho(CrearDespachoRequest request)
     {
         var id = await _service.CrearDespachoAsync(request, UsuarioActualId);
@@ -37,6 +40,8 @@ public class LogisticaController : ControllerBase
     }
 
     [HttpPost("despachos/{id:int}/confirmar-entrega")]
+    [Authorize(Roles = "Administracion,Jefes,Empleados")]
+    [RequiereAccion("OPERACIONES.DESPACHOS", "Aprobar")]
     public async Task<ActionResult> ConfirmarEntrega(int id)
     {
         try
@@ -51,6 +56,8 @@ public class LogisticaController : ControllerBase
     }
 
     [HttpPost("despachos/{id:int}/anular")]
+    [Authorize(Roles = "Administracion,Jefes")]
+    [RequiereAccion("OPERACIONES.DESPACHOS", "Eliminar")]
     public async Task<ActionResult> AnularDespacho(int id, AnularDespachoRequest request)
     {
         await _service.AnularDespachoAsync(id, request, UsuarioActualId);

@@ -1,0 +1,49 @@
+@* Componente de estado visual: dot + texto + tinte de fondo semántico.
+   Reemplaza MudChip en listados, tablas y fichas de detalle.
+
+   Uso:
+     <StatusPill Estado="Pagada" />
+     <StatusPill Estado="@item.Estado" CustomClass="ml-2" />
+
+   El parámetro Estado se mapea automáticamente a una clase CSS.
+   Para estados personalizados, pasar CssClass directamente.
+*@
+
+<span class="status-pill @PillClass" title="@Estado">@Estado</span>
+
+@code {
+    [Parameter, EditorRequired] public string Estado { get; set; } = "";
+
+    // Sobrescribir la clase generada automáticamente (opcional)
+    [Parameter] public string? CustomClass { get; set; }
+
+    private string PillClass => CustomClass ?? ResolverClase(Estado);
+
+    private static string ResolverClase(string estado) => estado?.ToLowerInvariant() switch
+    {
+        // Pagado / activo / completado / entregado
+        "pagada" or "pagado" or "activo" or "activa" or
+        "completado" or "completada" or "entregado" or "entregada" or
+        "aprobado" or "aprobada" or "confirmado" or "confirmada"
+            => "status-ok",
+
+        // Pendiente / en proceso / borrador / parcial
+        "pendiente" or "en proceso" or "borrador" or "parcial" or
+        "en revision" or "en revisión" or "procesando"
+            => "status-warn",
+
+        // Vencido / cancelado / anulado / rechazado / sin stock
+        "vencida" or "vencido" or "cancelado" or "cancelada" or
+        "anulado" or "anulada" or "rechazado" or "rechazada" or
+        "inactivo" or "inactiva" or "sin stock"
+            => "status-crit",
+
+        // Informativo / en tránsito / programado
+        "en tránsito" or "en transito" or "programado" or "programada" or
+        "nuevo" or "nueva" or "abierto" or "abierta"
+            => "status-info",
+
+        // Cualquier otro
+        _ => "status-neutral"
+    };
+}

@@ -1,0 +1,93 @@
+@page "/herramientas/hash"
+@attribute [Authorize]
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Hash de Archivo — NEXO</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="py-6">
+
+    <div class="d-flex align-center gap-3 mb-4">
+        <MudIcon Icon="@Icons.Material.Filled.Fingerprint" Style="font-size:2rem; color:var(--mud-palette-primary)" />
+        <div>
+            <MudText Typo="Typo.h5" Class="font-weight-bold">Hash de Archivo</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Calcula SHA-256 y SHA-1 para verificar integridad de archivos. 100% local, sin subir nada.</MudText>
+        </div>
+    </div>
+
+    <MudPaper Elevation="0" Class="pa-5 mb-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:16px;">
+
+        <MudFileUpload T="IBrowserFile" FilesChanged="OnArchivoSeleccionado" MaximumFileCount="1">
+            <ActivatorContent>
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.UploadFile"
+                           Color="Color.Primary" FullWidth="true" Class="mb-3">
+                    @(_nombreArchivo ?? "Seleccionar cualquier archivo")
+                </MudButton>
+            </ActivatorContent>
+        </MudFileUpload>
+
+        @if (_procesando)
+        {
+            <div class="d-flex justify-center align-center gap-2 my-3">
+                <MudProgressCircular Indeterminate="true" Size="Size.Small" />
+                <MudText Typo="Typo.body2">Calculando hashes...</MudText>
+            </div>
+        }
+
+    </MudPaper>
+
+    @if (_resultado is not null)
+    {
+        <MudPaper Elevation="0" Class="pa-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:12px;">
+            <MudText Typo="Typo.subtitle2" Class="mb-3">
+                @_nombreArchivo — @((_resultado.Bytes / 1024.0).ToString("F1")) KB
+            </MudText>
+
+            <MudText Typo="Typo.caption" Color="Color.Secondary">SHA-256</MudText>
+            <div class="d-flex align-center gap-2 mb-3">
+                <MudTextField T="string" Value="@_resultado.Sha256" ReadOnly="true"
+                              Variant="Variant.Outlined" FullWidth="true" Margin="Margin.Dense"
+                              Style="font-family: var(--n-font-mono); font-size: 0.75rem;" />
+                <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small"
+                               OnClick="@(() => Copiar(_resultado.Sha256))" />
+            </div>
+
+            <MudText Typo="Typo.caption" Color="Color.Secondary">SHA-1</MudText>
+            <div class="d-flex align-center gap-2">
+                <MudTextField T="string" Value="@_resultado.Sha1" ReadOnly="true"
+                              Variant="Variant.Outlined" FullWidth="true" Margin="Margin.Dense"
+                              Style="font-family: var(--n-font-mono); font-size: 0.75rem;" />
+                <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small"
+                               OnClick="@(() => Copiar(_resultado.Sha1))" />
+            </div>
+        </MudPaper>
+    }
+
+</MudContainer>
+
+@code {
+    private string? _nombreArchivo;
+    private bool    _procesando;
+    private HashResultado? _resultado;
+
+    private async Task OnArchivoSeleccionado(IBrowserFile archivo)
+    {
+        _resultado = null;
+        _nombreArchivo = archivo.Name;
+        _procesando = true;
+        try
+        {
+            using var ms = new System.IO.MemoryStream();
+            await archivo.OpenReadStream(maxAllowedSize: 100 * 1024 * 1024).CopyToAsync(ms);
+            var base64 = Convert.ToBase64String(ms.ToArray());
+            _resultado = await JS.InvokeAsync<HashResultado>("nexoHashArchivo", base64);
+        }
+        catch (Exception ex) { Snackbar.Add($"Error: {ex.Message}", Severity.Error); }
+        finally { _procesando = false; }
+    }
+
+    private async Task Copiar(string valor) =>
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", valor);
+
+    private record HashResultado(string Sha256, string Sha1, long Bytes);
+}

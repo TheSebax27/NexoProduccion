@@ -62,7 +62,8 @@ public class ComisionesService(IDbConnectionFactory db) : IComisionesService
             LEFT JOIN Facturacion.FacturaLineas l ON l.FacturaID = f.FacturaID
             WHERE f.VendedorID = @EmpleadoID
               AND MONTH(f.Fecha) = @Mes
-              AND YEAR(f.Fecha)  = @Anio",
+              AND YEAR(f.Fecha)  = @Anio
+              AND f.TipDoc <> 'NOTA DEVOLUCION'",
             new { EmpleadoID = empleadoId, Mes = mes, Anio = anio });
 
         var nombre = await conn.ExecuteScalarAsync<string>(@"
@@ -111,6 +112,7 @@ public class ComisionesService(IDbConnectionFactory db) : IComisionesService
                 ON f.VendedorID = c.EmpleadoID
                AND MONTH(f.Fecha) = @Mes
                AND YEAR(f.Fecha)  = @Anio
+               AND f.TipDoc <> 'NOTA DEVOLUCION'
             LEFT JOIN Facturacion.FacturaLineas l ON l.FacturaID = f.FacturaID
             WHERE c.Activo = 1
             GROUP BY e.EmpleadoID, e.Nombres, e.Apellidos,

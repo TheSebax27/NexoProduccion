@@ -15,6 +15,20 @@
                       Required Immediate Class="mb-3" />
         <MudTextField @bind-Value="_descripcion" Label="Descripcion (opcional)"
                       Variant="Variant.Outlined" Lines="2" />
+        @if (Rol is null)
+        {
+            <MudSelect T="string?" @bind-Value="_plantilla" Label="Plantilla de permisos (opcional)"
+                       Variant="Variant.Outlined" Class="mt-3"
+                       Placeholder="Sin plantilla — configurar manualmente">
+                <MudSelectItem T="string?" Value="@((string?)null)">Sin plantilla</MudSelectItem>
+                @foreach (var p in _plantillas)
+                {
+                    <MudSelectItem T="string?" Value="@p.Id">
+                        @p.Nombre — <span style="color:var(--mud-palette-text-secondary); font-size:0.85em">@p.Descripcion</span>
+                    </MudSelectItem>
+                }
+            </MudSelect>
+        }
         @if (Rol is not null)
         {
             <MudSwitch @bind-Value="_estado" Color="Color.Primary" Class="mt-3">
@@ -40,13 +54,27 @@
     private string? _descripcion;
     private bool _estado = true;
     private bool _guardando;
+    private string? _plantilla;
+    private List<PlantillaRolItem> _plantillas = [];
 
-    protected override void OnInitialized()
+    private record RolCreado(int RolID);
+
+    protected override async Task OnInitializedAsync()
     {
-        if (Rol is null) return;
-        _nombre      = Rol.Nombre;
-        _descripcion = Rol.Descripcion;
-        _estado      = Rol.Estado;
+        if (Rol is null)
+        {
+            try
+            {
+                _plantillas = await Api.GetAsync<List<PlantillaRolItem>>("api/seguridad/plantillas") ?? [];
+            }
+            catch { /* silencioso: plantillas son opcionales */ }
+        }
+        else
+        {
+            _nombre      = Rol.Nombre;
+            _descripcion = Rol.Descripcion;
+            _estado      = Rol.Estado;
+        }
     }
 
     private async Task Guardar()
@@ -56,13 +84,31 @@
         try
         {
             if (Rol is null)
-                await Api.PostAsync<CrearRolRequest, object>(
+            {
+                var resp = await Api.PostAsync<CrearRolRequest, RolCreado>(
                     "api/seguridad/roles",
                     new CrearRolRequest(_nombre.Trim(), _descripcion?.Trim()));
+
+                if (!string.IsNullOrEmpty(_plantilla) && resp?.RolID > 0)
+                {
+                    try
+                    {
+                        await Api.PostAsync(
+                            $"api/seguridad/roles/{resp.RolID}/aplicar-plantilla",
+                            new AplicarPlantillaRequest(_plantilla));
+                    }
+                    catch (Exception ex)
+                    {
+                        Snackbar.Add($"Rol creado pero plantilla no aplicada: {ex.Message}", Severity.Warning);
+                    }
+                }
+            }
             else
+            {
                 await Api.PutAsync(
                     $"api/seguridad/roles/{Rol.RolID}",
                     new ActualizarRolRequest(_nombre.Trim(), _descripcion?.Trim(), _estado));
+            }
 
             MudDialog.Close(DialogResult.Ok(true));
         }

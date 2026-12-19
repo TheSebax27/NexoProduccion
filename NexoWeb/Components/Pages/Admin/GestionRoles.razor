@@ -88,6 +88,11 @@
                                                Color="Color.Primary"
                                                OnClick="@(() => AbrirConfigModulos(context))" />
                             </MudTooltip>
+                            <MudTooltip Text="Configurar acciones permitidas">
+                                <MudIconButton Icon="@Icons.Material.Filled.Security" Size="Size.Small"
+                                               Color="Color.Secondary"
+                                               OnClick="@(() => AbrirConfigAcciones(context))" />
+                            </MudTooltip>
                             <MudTooltip Text="@(context.Nombre == "Administracion" ? "El rol Administracion no se puede eliminar" : context.CantidadUsuarios > 0 ? $"Tiene {context.CantidadUsuarios} usuario(s) asignados" : "Eliminar")">
                                 <span>
                                     <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
@@ -135,6 +140,14 @@
                     <div class="d-flex justify-space-between align-center mb-3">
                         <MudText Typo="Typo.subtitle2">Modulos del usuario</MudText>
                         <div class="d-flex" style="gap:8px">
+                            <MudTooltip Text="Ver todos los permisos efectivos de este usuario">
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined"
+                                           Color="Color.Info"
+                                           StartIcon="@Icons.Material.Filled.AdminPanelSettings"
+                                           OnClick="AbrirPermisosEfectivos">
+                                    Permisos efectivos
+                                </MudButton>
+                            </MudTooltip>
                             <MudButton Size="Size.Small" OnClick="LimpiarOverridesUsuario"
                                        StartIcon="@Icons.Material.Filled.RestartAlt">
                                 Limpiar overrides
@@ -197,6 +210,87 @@
             }
         </div>
     </MudTabPanel>
+
+    @* ── TAB 3: Auditoría ────────────────────────────────────────────────────── *@
+    <MudTabPanel Text="Auditoría" Icon="@Icons.Material.Filled.History">
+        <div class="mt-3">
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+                Registro de cambios en permisos, roles y visibilidad de módulos.
+            </MudText>
+
+            <div class="d-flex" style="gap:12px; flex-wrap:wrap; margin-bottom:12px">
+                <AppSelect TValue="int?"
+                           Label="Filtrar por rol"
+                           Placeholder="Todos los roles"
+                           Items="@(_roles.Select(r => new AppSelectItem<int?>(r.Nombre, (int?)r.RolID)))"
+                           Value="_auditoriaFiltroRol"
+                           ValueChanged="@(async v => { _auditoriaFiltroRol = v; await CargarAuditoria(); })"
+                           Style="max-width:220px" />
+                <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Refresh"
+                           OnClick="CargarAuditoria">
+                    Recargar
+                </MudButton>
+            </div>
+
+            @if (_cargandoAuditoria)
+            {
+                <MudProgressLinear Indeterminate Color="Color.Primary" />
+            }
+            else if (_auditoriaItems.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense>No hay registros de auditoria aun.</MudAlert>
+            }
+            else
+            {
+                <MudTable Items="_auditoriaItems" Dense Hover Elevation="1" FixedHeader Height="420px">
+                    <HeaderContent>
+                        <MudTh>Fecha/Hora</MudTh>
+                        <MudTh>Accion</MudTh>
+                        <MudTh>Entidad</MudTh>
+                        <MudTh>Detalle</MudTh>
+                        <MudTh>Usuario</MudTh>
+                        <MudTh>IP</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd>
+                            <MudText Typo="Typo.caption">
+                                @context.FechaHora.ToString("dd/MM/yy HH:mm:ss")
+                            </MudText>
+                        </MudTd>
+                        <MudTd>
+                            <MudChip T="string" Size="Size.Small"
+                                     Color="@AuditoriaColor(context.Accion)"
+                                     Variant="Variant.Outlined">
+                                @context.Accion
+                            </MudChip>
+                        </MudTd>
+                        <MudTd>
+                            <MudText Typo="Typo.caption">
+                                @context.EntidadTipo @(context.EntidadID.HasValue ? $"#{context.EntidadID}" : "")
+                            </MudText>
+                        </MudTd>
+                        <MudTd>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                @(context.Detalle ?? "—")
+                            </MudText>
+                        </MudTd>
+                        <MudTd>
+                            <MudText Typo="Typo.caption">
+                                @(context.NombreUsuario ?? (context.UsuarioID.HasValue ? $"ID:{context.UsuarioID}" : "sistema"))
+                            </MudText>
+                        </MudTd>
+                        <MudTd>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                @(context.IP ?? "—")
+                            </MudText>
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        </div>
+    </MudTabPanel>
+
 </MudTabs>
 
 @* ── Componente inline para fila de override ──────────────────────────────── *@
@@ -211,21 +305,23 @@
     [
         new("Comercial", code =>
             code == "OPERACIONES"              || code == "OPERACIONES.FACTURACION" ||
-            code == "OPERACIONES.DESPACHOS"    || code == "CRM.COTIZACIONES"        ||
-            code == "CRM.CLIENTES"             ||
+            code == "OPERACIONES.DESPACHOS"    || code == "CRM.CLIENTES"            ||
             code == "FINANZAS"                 || code == "FINANZAS.GASTOS"),
 
         new("CRM & Marketing", code =>
             (code == "CRM" || code.StartsWith("CRM.") ||
              code == "FORMULARIOS" || code.StartsWith("FORMULARIOS.") ||
              code == "SOPORTE"     || code.StartsWith("SOPORTE.")) &&
-            code != "CRM.COTIZACIONES" && code != "CRM.CLIENTES"),
+            code != "CRM.COTIZACIONES" && code != "CRM.CLIENTES" &&
+            code != "CRM.ACTIVIDADES" && code != "CRM.LEADS" && code != "CRM.OPORTUNIDADES"),
 
         new("Catálogo", code =>
-            code == "CATALOGO" || code.StartsWith("CATALOGO.")),
+            (code == "CATALOGO" || code.StartsWith("CATALOGO.")) &&
+            code != "CATALOGO.BODEGAS" && code != "CATALOGO.CENTROSCOSTO" && code != "CATALOGO.CENTROSTRABAJO"),
 
         new("Producción", code =>
-            code == "PRODUCCION" || code.StartsWith("PRODUCCION.")),
+            (code == "PRODUCCION" || code.StartsWith("PRODUCCION.")) &&
+            code != "PRODUCCION.SOBRANTES"),
 
         new("Inventario", code =>
             code == "INVENTARIO" || code.StartsWith("INVENTARIO.")),
@@ -234,10 +330,11 @@
             code == "PLANIFICACION" || code.StartsWith("PLANIFICACION.")),
 
         new("Herramientas", code =>
-            code == "DOCUMENTOS" || code.StartsWith("DOCUMENTOS.")),
+            code == "HERRAMIENTAS" || code.StartsWith("HERRAMIENTAS.")),
 
         new("RRHH", code =>
-            (code == "RRHH" || code.StartsWith("RRHH.")) && code != "RRHH.USUARIOS"),
+            code == "RRHH" || code == "RRHH.EMPLEADOS" || code == "RRHH.TIEMPO" ||
+            code == "RRHH.COMPENSACION" || code == "RRHH.ESTRUCTURA"),
 
         new("Administración", code =>
             code == "RRHH.USUARIOS" || code.StartsWith("ADMIN.")),
@@ -272,6 +369,11 @@
         public string Username { get; set; } = "";
         public string Rol { get; set; } = "";
     }
+
+    // ── Auditoria ───────────────────────────────────────────────────────────
+    private List<AuditoriaPermisoItem> _auditoriaItems = [];
+    private bool _cargandoAuditoria;
+    private int? _auditoriaFiltroRol;
 
     protected override async Task OnInitializedAsync()
     {
@@ -339,6 +441,20 @@
         await dlg.Result;
     }
 
+    private async Task AbrirConfigAcciones(RolDetalleItem rol)
+    {
+        var dlg = await DialogService.ShowAsync<ConfigAccionesRolDialog>(
+            "Acciones",
+            new DialogParameters<ConfigAccionesRolDialog>
+            {
+                { x => x.RolId, rol.RolID },
+                { x => x.RolNombre, rol.Nombre }
+            },
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true });
+
+        await dlg.Result;
+    }
+
     private async Task EliminarRol(RolDetalleItem rol)
     {
         // Administracion nunca se puede eliminar
@@ -364,6 +480,43 @@
             if (_usuarioSeleccionado.HasValue) await CargarModulosUsuario(_usuarioSeleccionado);
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    private async Task CargarAuditoria()
+    {
+        _cargandoAuditoria = true;
+        try
+        {
+            var query = _auditoriaFiltroRol.HasValue
+                ? $"api/seguridad/auditoria?rolId={_auditoriaFiltroRol}&top=100"
+                : "api/seguridad/auditoria?top=100";
+            _auditoriaItems = await Api.GetAsync<List<AuditoriaPermisoItem>>(query) ?? [];
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _cargandoAuditoria = false; }
+    }
+
+    private static Color AuditoriaColor(string accion) => accion switch
+    {
+        "EliminarRol"              => Color.Error,
+        "CrearRol"                 => Color.Success,
+        "AplicarPlantilla"         => Color.Warning,
+        "ActualizarAccionesRol"    => Color.Secondary,
+        _                          => Color.Default,
+    };
+
+    private async Task AbrirPermisosEfectivos()
+    {
+        if (_usuarioSeleccionado is null) return;
+        var usuario = _usuarios.FirstOrDefault(u => u.UsuarioID == _usuarioSeleccionado);
+        await DialogService.ShowAsync<PermisosEfectivosDialog>(
+            "Permisos efectivos",
+            new DialogParameters<PermisosEfectivosDialog>
+            {
+                { x => x.UsuarioId,     _usuarioSeleccionado.Value },
+                { x => x.NombreUsuario, usuario?.NombreCompleto ?? $"ID:{_usuarioSeleccionado}" },
+            },
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true });
     }
 
     // ── Override por usuario ─────────────────────────────────────────────────

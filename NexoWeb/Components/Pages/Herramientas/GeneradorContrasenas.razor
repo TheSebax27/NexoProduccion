@@ -1,0 +1,93 @@
+@page "/herramientas/contrasenas"
+@attribute [Authorize]
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Generador de Contraseñas — NEXO</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="py-6">
+
+    <div class="d-flex align-center gap-3 mb-4">
+        <MudIcon Icon="@Icons.Material.Filled.Password" Style="font-size:2rem; color:var(--mud-palette-primary)" />
+        <div>
+            <MudText Typo="Typo.h5" Class="font-weight-bold">Generador de Contraseñas</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Contraseñas seguras usando aleatoriedad criptográfica del navegador.</MudText>
+        </div>
+    </div>
+
+    <MudPaper Elevation="0" Class="pa-5 mb-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:16px;">
+
+        <div class="d-flex align-center gap-3 mb-4">
+            <MudText Typo="Typo.body2" Style="min-width:80px">Longitud: @_longitud</MudText>
+            <MudSlider T="int" @bind-Value="_longitud" Min="8" Max="128" Step="1"
+                       Color="Color.Primary" Style="flex:1" />
+        </div>
+
+        <MudGrid Class="mb-3">
+            <MudItem xs="6"><MudCheckBox T="bool" @bind-Value="_mayusculas" Label="Mayúsculas (A-Z)" Color="Color.Primary" /></MudItem>
+            <MudItem xs="6"><MudCheckBox T="bool" @bind-Value="_minusculas" Label="Minúsculas (a-z)" Color="Color.Primary" /></MudItem>
+            <MudItem xs="6"><MudCheckBox T="bool" @bind-Value="_numeros"    Label="Números (0-9)"    Color="Color.Primary" /></MudItem>
+            <MudItem xs="6"><MudCheckBox T="bool" @bind-Value="_simbolos"   Label="@("Símbolos (!@#...)")" Color="Color.Primary" /></MudItem>
+        </MudGrid>
+
+        <div class="d-flex align-center gap-3 mb-4">
+            <MudText Typo="Typo.body2" Style="min-width:80px">Cantidad: @_cantidad</MudText>
+            <MudSlider T="int" @bind-Value="_cantidad" Min="1" Max="20" Step="1"
+                       Color="Color.Primary" Style="flex:1" />
+        </div>
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh"
+                   OnClick="Generar" FullWidth="true"
+                   Disabled="@(!_mayusculas && !_minusculas && !_numeros && !_simbolos)">
+            Generar
+        </MudButton>
+
+    </MudPaper>
+
+    @if (_contrasenas.Count > 0)
+    {
+        <MudPaper Elevation="0" Class="pa-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:12px;">
+            <div class="d-flex justify-space-between align-center mb-2">
+                <MudText Typo="Typo.subtitle2">Contraseñas generadas</MudText>
+                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="CopiarTodas">Copiar todas</MudButton>
+            </div>
+            @foreach (var pwd in _contrasenas)
+            {
+                <div class="d-flex align-center gap-2 mb-1">
+                    <MudTextField T="string" Value="@pwd" ReadOnly="true" Variant="Variant.Outlined"
+                                  Margin="Margin.Dense" FullWidth="true"
+                                  Style="font-family:var(--n-font-mono); font-size:0.85rem;" />
+                    <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small"
+                                   OnClick="@(() => Copiar(pwd))" />
+                </div>
+            }
+        </MudPaper>
+    }
+
+</MudContainer>
+
+@code {
+    private int  _longitud  = 20;
+    private bool _mayusculas = true;
+    private bool _minusculas = true;
+    private bool _numeros    = true;
+    private bool _simbolos   = false;
+    private int  _cantidad   = 5;
+    private List<string> _contrasenas = new();
+
+    private async Task Generar()
+    {
+        try
+        {
+            _contrasenas = await JS.InvokeAsync<List<string>>(
+                "nexoGenerarContrasenas", _longitud, _mayusculas, _minusculas, _numeros, _simbolos, _cantidad);
+        }
+        catch (Exception ex) { Snackbar.Add($"Error: {ex.Message}", Severity.Error); }
+    }
+
+    private async Task Copiar(string pwd) =>
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", pwd);
+
+    private async Task CopiarTodas() =>
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", string.Join("\n", _contrasenas));
+}

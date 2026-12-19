@@ -6,6 +6,7 @@
 @inject IJSRuntime JS
 @inject NavigationManager NavigationManager
 @inject NexoWeb.Common.Auth.PreferenciasState Preferencias
+@inject MudBlazor.IDialogService DialogService
 @using NexoWeb.Common.Dtos
 
 <PageTitle>Artículos — NEXO</PageTitle>
@@ -176,6 +177,17 @@ else if (Preferencias.VistaListado == "tarjetas")
                             <strong>@a.PPublico!.Value.ToString("C0")</strong>
                         </div>
                     }
+                    @if (a.VariantesCount > 0)
+                    {
+                        <div class="art-card__row">
+                            <span>Variantes</span>
+                            <span @onclick:stopPropagation @onclick="@(() => AbrirVariantesAsync(a))">
+                                <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="Variant.Outlined">
+                                    @a.VariantesCount variante@(a.VariantesCount != 1 ? "s" : "")
+                                </MudChip>
+                            </span>
+                        </div>
+                    }
                     <div class="art-card__footer">
                         <span class="art-estado @(a.Estado ? "art-estado--activo" : "art-estado--inactivo")">
                             @(a.Estado ? "Activo" : "Inactivo")
@@ -227,6 +239,14 @@ else
                         <td><span class="art-sku">@a.Referencia</span></td>
                         <td class="art-table__nombre">
                             <span class="art-table__nombre-text">@a.Nombre</span>
+                            @if (a.VariantesCount > 0)
+                            {
+                                <span @onclick:stopPropagation @onclick="@(() => AbrirVariantesAsync(a))">
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="Variant.Outlined" Class="ml-1">
+                                        @a.VariantesCount variante@(a.VariantesCount != 1 ? "s" : "")
+                                    </MudChip>
+                                </span>
+                            }
                             @if (a.Descripcion is not null)
                             {
                                 <span class="art-table__desc">@a.Descripcion</span>
@@ -317,7 +337,7 @@ else
 
     // Paginación
     private int _pagina   = 1;
-    private int _tamano   = 100;
+    private int _tamano   = 50;
     private int _total    = 0;
     private int _totalPaginas => (int)Math.Ceiling((double)_total / _tamano);
 
@@ -466,5 +486,22 @@ else
         }
         catch { Snackbar.Add("No se pudo descargar la plantilla.", Severity.Error); }
         finally { _descargandoPlantilla = false; StateHasChanged(); }
+    }
+
+    // ── Textil: variantes ────────────────────────────────────────────────────
+
+    private async Task AbrirVariantesAsync(ArticuloItem articulo)
+    {
+        var parametros = new DialogParameters<VariantesDialog>
+        {
+            { x => x.ArticuloPadreID, articulo.ArticuloID },
+            { x => x.NombrePadre, articulo.Nombre },
+            { x => x.ReferenciaPadre, articulo.Referencia }
+        };
+        var opciones = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true };
+        var dialog = await DialogService.ShowAsync<VariantesDialog>("Variantes", parametros, opciones);
+        var resultado = await dialog.Result;
+        if (resultado is { Canceled: false })
+            await CargarAsync();
     }
 }

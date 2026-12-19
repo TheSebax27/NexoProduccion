@@ -333,4 +333,13 @@ public class NexoApiClient : INexoApiClient
         var r = await _http.PostAsync("api/integracion/reset-banderas-reproceso", null, ct);
         r.EnsureSuccessStatusCode();
     }
+
+    public async Task<int> SincronizarStockDesdeVisionsAsync(IReadOnlyList<StockArticuloVisions> items, CancellationToken ct)
+    {
+        var r = await _http.PostAsJsonAsync("api/integracion/stock/sincronizar-visions",
+            new SincronizarStockDesdeVisionsRequest(items), ct);
+        r.EnsureSuccessStatusCode();
+        var resp = await r.Content.ReadFromJsonAsync<SincronizarStockDesdeVisionsResponse>(cancellationToken: ct);
+        return resp?.Actualizados ?? 0;
+    }
 }

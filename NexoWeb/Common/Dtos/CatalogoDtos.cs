@@ -123,7 +123,9 @@ public record ArticuloItem(
     string? IvaSiNo = null, short? IvaValor = null, string? IvaDescripcion = null,
     short? Iva2 = null, string? IvaDescripcion2 = null,
     int TipoArticuloID = 0,
-    List<StockPorCC>? StockPorCentros = null
+    List<StockPorCC>? StockPorCentros = null,
+    int? ArticuloPadreID = null,
+    int VariantesCount = 0
 )
 {
     // Helpers para uso en dialogs de despacho/factura
@@ -145,6 +147,12 @@ public record ArticuloItem(
 // para leer el ArticuloID nuevo y poder subir la imagen justo despues de crear.
 public record ActualizarImagenRequest(string Base64, string ContentType);
 public record CrearArticuloResponse(int ArticuloId);
+
+// ---------- Textil: generación de variantes ----------
+public record GenerarVariantesRequest(int[] OpcionesEje1Ids, int[] OpcionesEje2Ids, decimal? PPublico);
+public record GenerarVariantesResponse(int Creadas, List<VarianteItem> Variantes);
+public record VarianteEjeItem(int EjeID, string Nombre, int Orden);
+public record VarianteOpcionItem(int OpcionID, int EjeID, string Valor, string Codigo, int Orden, bool Activo);
 
 // Lo que cierra ArticuloDialog.
 public record ArticuloDialogResultado(object Datos, string? ImagenBase64, string? ImagenContentType);

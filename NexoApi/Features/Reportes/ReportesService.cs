@@ -115,6 +115,7 @@ public class ReportesService : IReportesService
                         SUM(e.Cantidad)
                     FROM Integracion.EventosEntrantes e
                     WHERE e.Procesado = 1 AND e.TipoEvento = 'VENTA'
+                        AND e.TipDoc <> 'NOTA DEVOLUCION'
                         AND e.FechaEventoOrigen BETWEEN @Desde AND @Hasta
                     GROUP BY CAST(e.FechaEventoOrigen AS DATE)
                 ) src
@@ -148,6 +149,7 @@ public class ReportesService : IReportesService
                         ON m.CodigoArticuloVisions = e.CodigoArticuloVisions AND m.CentroCostoID = e.CentroCostoID
                     LEFT JOIN Catalogo.Tarjetas t2 ON t2.Referencia = e.CodigoArticuloVisions
                     WHERE e.Procesado = 1 AND e.TipoEvento = 'VENTA'
+                        AND e.TipDoc <> 'NOTA DEVOLUCION'
                         AND e.FechaEventoOrigen BETWEEN @Desde AND @Hasta
                     GROUP BY COALESCE(m.ArticuloID, t2.ArticuloID)
                 ) vis ON vis.ArticuloID = a.ArticuloID
@@ -178,6 +180,7 @@ public class ReportesService : IReportesService
                         MAX(e.FechaEventoOrigen)
                     FROM Integracion.EventosEntrantes e
                     WHERE e.Procesado = 1 AND e.TipoEvento = 'VENTA'
+                        AND e.TipDoc <> 'NOTA DEVOLUCION'
                         AND e.FechaEventoOrigen BETWEEN @Desde AND @Hasta
                     GROUP BY ISNULL(e.NombreCliente, 'CONSUMIDOR FINAL'), ISNULL(e.NitCliente, '')
                 ) combined
@@ -214,6 +217,7 @@ public class ReportesService : IReportesService
                         ON m.CodigoArticuloVisions = e.CodigoArticuloVisions AND m.CentroCostoID = e.CentroCostoID
                     LEFT JOIN Catalogo.Tarjetas t2 ON t2.Referencia = e.CodigoArticuloVisions
                     WHERE e.Procesado = 1 AND e.TipoEvento = 'VENTA'
+                        AND e.TipDoc <> 'NOTA DEVOLUCION'
                         AND e.FechaEventoOrigen BETWEEN @Desde AND @Hasta
                     GROUP BY COALESCE(m.ArticuloID, t2.ArticuloID)
                 ) vis ON vis.ArticuloID = a.ArticuloID
@@ -269,6 +273,7 @@ public class ReportesService : IReportesService
                         ON m.CodigoArticuloVisions = e.CodigoArticuloVisions AND m.CentroCostoID = e.CentroCostoID
                     LEFT JOIN Catalogo.Tarjetas t2 ON t2.Referencia = e.CodigoArticuloVisions
                     WHERE e.Procesado = 1 AND e.TipoEvento = 'VENTA'
+                        AND e.TipDoc <> 'NOTA DEVOLUCION'
                         AND e.FechaEventoOrigen BETWEEN @Desde AND @Hasta
                     GROUP BY COALESCE(m.ArticuloID, t2.ArticuloID)
                 ) vis ON vis.ArticuloID = t.ArticuloID

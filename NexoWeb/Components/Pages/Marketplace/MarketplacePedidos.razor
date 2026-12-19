@@ -1,0 +1,217 @@
+@page "/marketplace/pedidos"
+@attribute [Authorize]
+@inject INexoApiClient ApiClient
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@using NexoWeb.Common.Dtos
+
+<PageTitle>Pedidos Online - NEXO</PageTitle>
+
+<div class="nexo-page-hero">
+    <div class="nexo-page-hero__left">
+        <div class="nexo-page-hero__accent"></div>
+        <div>
+            <p class="nexo-page-hero__module">Marketplace</p>
+            <h1 class="nexo-page-hero__title">Pedidos Online</h1>
+        </div>
+    </div>
+</div>
+
+<MudPaper Class="pa-4 mb-4" Elevation="0">
+    <div class="d-flex align-center gap-3 flex-wrap">
+        <MudChipSet @bind-SelectedChip="_chipEstado" T="MudChip<string?>" SelectionMode="SelectionMode.SingleSelection">
+            <MudChip T="string?" Value="@((string?)null)" Color="Color.Default" Variant="Variant.Outlined">Todos</MudChip>
+            <MudChip T="string?" Value="@("Pagado")" Color="Color.Warning" Variant="Variant.Outlined">Pagados</MudChip>
+            <MudChip T="string?" Value="@("Confirmado")" Color="Color.Info" Variant="Variant.Outlined">Confirmados</MudChip>
+            <MudChip T="string?" Value="@("Facturado")" Color="Color.Primary" Variant="Variant.Outlined">Facturados</MudChip>
+            <MudChip T="string?" Value="@("Despachado")" Color="Color.Success" Variant="Variant.Outlined">Despachados</MudChip>
+            <MudChip T="string?" Value="@("Cancelado")" Color="Color.Error" Variant="Variant.Outlined">Cancelados</MudChip>
+        </MudChipSet>
+        <MudSpacer />
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh"
+                   OnClick="CargarAsync">Actualizar</MudButton>
+    </div>
+</MudPaper>
+
+@if (_cargando)
+{
+    <MudProgressLinear Indeterminate Color="Color.Primary" />
+}
+else if (_pedidos is null || !_pedidos.Any())
+{
+    <MudAlert Severity="Severity.Info">No hay pedidos con el filtro seleccionado.</MudAlert>
+}
+else
+{
+    <MudTable Items="_pedidosFiltrados" Hover Dense Striped Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh>ID</MudTh>
+            <MudTh>Fecha</MudTh>
+            <MudTh>Cliente</MudTh>
+            <MudTh>Total</MudTh>
+            <MudTh>Pago</MudTh>
+            <MudTh>Estado</MudTh>
+            <MudTh>Acciones</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd>#@context.PedidoID</MudTd>
+            <MudTd>@context.Fecha.ToLocalTime().ToString("dd/MM/yy HH:mm")</MudTd>
+            <MudTd>
+                <div>@context.ClienteNombre</div>
+                <div style="font-size:0.75rem;color:var(--n-text-3)">@context.ClienteEmail</div>
+            </MudTd>
+            <MudTd>$@context.Total.ToString("N0")</MudTd>
+            <MudTd>@(context.MetodoPago ?? "—")</MudTd>
+            <MudTd><MudChip T="string" Size="Size.Small" Color="@ColorEstado(context.Estado)">@context.Estado</MudChip></MudTd>
+            <MudTd>
+                <div class="d-flex gap-2">
+                    <MudIconButton Icon="@Icons.Material.Filled.Visibility" Size="Size.Small"
+                                   OnClick="@(() => AbrirDetalleAsync(context))" Title="Ver detalle" />
+                    @if (context.Estado == "Pagado")
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.CheckCircle" Size="Size.Small"
+                                       Color="Color.Success" Title="Confirmar y facturar"
+                                       OnClick="@(() => ConfirmarAsync(context))" />
+                    }
+                    @if (context.Estado == "Confirmado")
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.LocalShipping" Size="Size.Small"
+                                       Color="Color.Primary" Title="Marcar despachado"
+                                       OnClick="@(() => AbrirDialogDespacho(context))" />
+                    }
+                    @if (context.Estado is "Pagado" or "Pendiente")
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Cancel" Size="Size.Small"
+                                       Color="Color.Error" Title="Cancelar"
+                                       OnClick="@(() => CancelarAsync(context))" />
+                    }
+                </div>
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@* Dialog de despacho con número de guía *@
+<MudDialog @bind-Visible="_mostrarDialogDespacho">
+    <TitleContent>
+        <MudText Typo="Typo.h6">Despachar pedido #@(_pedidoParaDespachar?.PedidoID)</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText Class="mb-4">
+            Cliente: <strong>@(_pedidoParaDespachar?.ClienteNombre)</strong>
+        </MudText>
+        <MudTextField @bind-Value="_numeroGuia"
+                      Label="Número de guía / tracking"
+                      Placeholder="Ej: TCC-123456789, SERVIENTREGA-987654"
+                      Variant="Variant.Outlined"
+                      Clearable
+                      HelperText="El cliente puede usar este número para rastrear su envío." />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="CerrarDialogDespacho">Cancelar</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   OnClick="ConfirmarDespachoAsync" Disabled="_despachando">
+            @(_despachando ? "Guardando..." : "Confirmar despacho")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private List<PedidoItem>? _pedidos;
+    private bool _cargando = true;
+    private MudChip<string?>? _chipEstado;
+
+    private IEnumerable<PedidoItem> _pedidosFiltrados =>
+        _pedidos?.Where(p => _chipEstado?.Value == null || p.Estado == _chipEstado.Value)
+        ?? Enumerable.Empty<PedidoItem>();
+
+    protected override async Task OnInitializedAsync() => await CargarAsync();
+
+    private async Task CargarAsync()
+    {
+        _cargando = true;
+        _pedidos = (await ApiClient.GetAsync<List<PedidoItem>>("api/marketplace/pedidos"))?.ToList();
+        _cargando = false;
+    }
+
+    private async Task AbrirDetalleAsync(PedidoItem pedido)
+    {
+        var full = await ApiClient.GetAsync<PedidoDetalleWrapper>($"api/marketplace/pedidos/{pedido.PedidoID}");
+        if (full is null) return;
+
+        var lineasHtml = string.Join("\n", full.Lineas.Select(l =>
+            $"<tr><td>{l.NombreArticulo}</td><td>{l.Cantidad:N0}</td><td>${l.PrecioUnitario:N0}</td><td>${l.Total:N0}</td></tr>"));
+
+        var resumen = $"Cliente: {full.Pedido.ClienteNombre} ({full.Pedido.ClienteEmail})\n" +
+                      $"NIT: {full.Pedido.ClienteNIT ?? "Consumidor final"}\n" +
+                      $"Entrega: {full.Pedido.TipoEntrega}\n\n" +
+                      string.Join("\n", full.Lineas.Select(l => $"  • {l.NombreArticulo} x{l.Cantidad:N0} = ${l.Total:N0}")) +
+                      $"\n\nTotal: ${full.Pedido.Total:N0}";
+        await DialogService.ShowMessageBox($"Pedido #{pedido.PedidoID}", resumen, yesText: "Cerrar");
+    }
+
+    private async Task ConfirmarAsync(PedidoItem pedido)
+    {
+        var ok = await DialogService.ShowMessageBox("Confirmar pedido",
+            $"¿Generar factura para el pedido #{pedido.PedidoID} de {pedido.ClienteNombre}?",
+            yesText: "Confirmar y facturar", cancelText: "Cancelar");
+        if (ok != true) return;
+
+        var r = await ApiClient.PostAsync<object, object>($"api/marketplace/pedidos/{pedido.PedidoID}/confirmar", new { });
+        if (r is not null) { Snackbar.Add("Pedido confirmado. La factura irá a VISIONS en el próximo ciclo.", Severity.Success); await CargarAsync(); }
+    }
+
+    private PedidoItem? _pedidoParaDespachar;
+    private string? _numeroGuia;
+    private bool _despachando;
+    private bool _mostrarDialogDespacho;
+
+    private void AbrirDialogDespacho(PedidoItem pedido)
+    {
+        _pedidoParaDespachar = pedido;
+        _numeroGuia = null;
+        _despachando = false;
+        _mostrarDialogDespacho = true;
+    }
+
+    private async Task ConfirmarDespachoAsync()
+    {
+        if (_pedidoParaDespachar is null) return;
+        _despachando = true;
+        var r = await ApiClient.PostAsync<DespacharPedidoRequest, object>(
+            $"api/marketplace/pedidos/{_pedidoParaDespachar.PedidoID}/despachar",
+            new DespacharPedidoRequest(_numeroGuia));
+        _despachando = false;
+        _mostrarDialogDespacho = false;
+        _pedidoParaDespachar = null;
+        if (r is not null) { Snackbar.Add("Pedido despachado.", Severity.Success); await CargarAsync(); }
+    }
+
+    private void CerrarDialogDespacho()
+    {
+        _mostrarDialogDespacho = false;
+        _pedidoParaDespachar = null;
+    }
+
+    private async Task CancelarAsync(PedidoItem pedido)
+    {
+        var ok = await DialogService.ShowMessageBox("Cancelar pedido",
+            $"¿Cancelar el pedido #{pedido.PedidoID}? Esta acción no se puede deshacer.",
+            yesText: "Cancelar pedido", cancelText: "Volver");
+        if (ok != true) return;
+        var r = await ApiClient.PostAsync<object, object>($"api/marketplace/pedidos/{pedido.PedidoID}/cancelar", new { });
+        if (r is not null) { Snackbar.Add("Pedido cancelado.", Severity.Success); await CargarAsync(); }
+    }
+
+    private static Color ColorEstado(string estado) => estado switch
+    {
+        "Pagado"     => Color.Warning,
+        "Confirmado" => Color.Info,
+        "Facturado"  => Color.Primary,
+        "Despachado" => Color.Success,
+        "Cancelado"  => Color.Error,
+        _            => Color.Default
+    };
+
+    private record PedidoDetalleWrapper(PedidoItem Pedido, List<PedidoLineaItem> Lineas);
+}

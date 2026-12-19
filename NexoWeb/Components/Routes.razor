@@ -20,8 +20,15 @@
                 </AuthorizeRouteView>
             </Found>
             <NotFound>
-                <PageTitle>No encontrado</PageTitle>
-                <p>La pagina que buscas no existe.</p>
+                <PageTitle>Página no encontrada — NEXO ERP</PageTitle>
+                <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;background:#0d0d1a;padding:24px;box-sizing:border-box;">
+                    <img src="/images/404.jpg" alt="404 - Página no encontrada"
+                         style="max-width:min(820px,100%);width:100%;border-radius:16px;box-shadow:0 8px 40px rgba(0,0,0,0.6);" />
+                    <a href="/"
+                       style="margin-top:28px;padding:12px 36px;background:linear-gradient(135deg,#7C5CFF,#2563EB);color:#fff;border-radius:50px;text-decoration:none;font-weight:700;font-size:1rem;letter-spacing:.5px;box-shadow:0 4px 20px rgba(124,92,255,.5);">
+                        Volver al inicio
+                    </a>
+                </div>
             </NotFound>
         </Router>
     </CascadingAuthenticationState>

@@ -38,6 +38,7 @@ public interface IIntegracionService
     Task<ActividadAgenteResponse> ObtenerActividadAsync(int agenteSyncId);
     Task<int> ReintentarPendientesAsync(int agenteSyncId);
     Task<int> ReprocesarEntrantesAsync(int agenteSyncId);
+    Task<int> SincronizarStockDesdeVisionsAsync(int centroCostoId, IReadOnlyList<StockArticuloVisions> items);
 
     // Catalogos bidireccionales
     Task<IEnumerable<MarcaSyncItem>> ListarMarcasSyncAsync();
@@ -193,13 +194,25 @@ public class IntegracionService : IIntegracionService
         using var connection = _db.CreateConnection();
 
         var existente = await connection.QuerySingleOrDefaultAsync<EventoEntranteExistente>(
-            "SELECT EventoEntranteID, Procesado FROM Integracion.EventosEntrantes WHERE IdEventoExterno = @IdEventoExterno",
-            new { r.IdEventoExterno });
+            "SELECT EventoEntranteID, Procesado FROM Integracion.EventosEntrantes WHERE IdEventoExterno = @IdEventoExterno AND CentroCostoID = @CentroCostoId",
+            new { r.IdEventoExterno, CentroCostoId = centroCostoId });
 
         // Ya se proceso exitosamente antes (idempotencia real: el agente
-        // reenvio por un corte de internet, por ejemplo) -- no hay nada que hacer.
+        // reenvio por un corte de internet, por ejemplo).
+        // Recovery: si el SP ya hizo Procesado=1 pero la Factura no se creó (crash
+        // entre el SP y el INSERT de Factura), el agente reenvía y llegamos aquí.
+        // Reintentar la creación CRM+Factura es idempotente: IF NOT EXISTS los protege.
         if (existente is not null && existente.Procesado)
+        {
+            if (r.TipoEvento != "AJUSTE_PRECIO"
+                && !string.IsNullOrWhiteSpace(r.TipDoc)
+                && !string.IsNullOrWhiteSpace(r.NroDoc))
+            {
+                await EnsureFacturaCrmCreatedAsync(connection, r, centroCostoId,
+                    string.Equals(r.TipDoc, "COTIZACION", StringComparison.OrdinalIgnoreCase));
+            }
             return;
+        }
 
         long eventoEntranteId;
 
@@ -210,7 +223,7 @@ public class IntegracionService : IIntegracionService
         // Cualquier otro tipo (VENTA) → stock RESTA via sp_ProcesarEventoEntrante.
         var spNombre = r.TipoEvento == "ENTRADA_COMPRA"
             ? "Integracion.sp_ProcesarEntradaCompraVisions"
-            : (r.TipDoc?.Contains("DEVOLUCION", StringComparison.OrdinalIgnoreCase) == true)
+            : (string.Equals(r.TipDoc, "NOTA DEVOLUCION", StringComparison.OrdinalIgnoreCase))
                 ? "Integracion.sp_ProcesarDevolucionVisions"
                 : "Integracion.sp_ProcesarEventoEntrante";
 
@@ -262,6 +275,23 @@ public class IntegracionService : IIntegracionService
         // Ajuste de precio: el agente detectó que Visions editó el precio de una
         // línea ya exportada. No mueve stock; solo actualiza precios en NEXO.
         var esAjustePrecio = r.TipoEvento == "AJUSTE_PRECIO";
+
+        // Guard: rechazar AJUSTE_PRECIO si el VENTA padre aún no está procesado.
+        // Sin esto, la actualización de precio no encontraría la fila (WHERE Procesado=1)
+        // y la corrección se perdería; el agente reintentará en el siguiente ciclo.
+        if (esAjustePrecio && !string.IsNullOrWhiteSpace(r.TipDoc) && !string.IsNullOrWhiteSpace(r.NroDoc))
+        {
+            var parenteProcesado = await connection.ExecuteScalarAsync<int>(@"
+                SELECT COUNT(1) FROM Integracion.EventosEntrantes
+                WHERE TipDoc = @TipDoc AND NroDoc = @NroDoc
+                  AND CodigoArticuloVisions = @Ref AND CentroCostoID = @CcId
+                  AND Procesado = 1 AND TipoEvento <> 'AJUSTE_PRECIO'",
+                new { r.TipDoc, r.NroDoc, Ref = r.CodigoArticuloVisions, CcId = centroCostoId });
+
+            if (parenteProcesado == 0)
+                throw new InvalidOperationException(
+                    $"AJUSTE_PRECIO rechazado: VENTA padre aun no procesada para {r.TipDoc} {r.NroDoc} ref={r.CodigoArticuloVisions}. El agente reintentará.");
+        }
 
         // FACTURA con ENTREGA previa del mismo artículo (±3 días): la ENTREGA ya descontó
         // el stock físicamente. Marcar la FACTURA como procesada sin volver a descontar.
@@ -331,10 +361,7 @@ public class IntegracionService : IIntegracionService
                 "SELECT TOP 1 TipoArticuloID FROM Catalogo.TiposArticulo WHERE Nombre = 'Producto Terminado'");
 
             if (tipoId is null)
-            {
-                _logger.LogWarning("No se encontro TipoArticulo 'Producto Terminado'; articulo {Codigo} queda sin procesar", r.CodigoArticuloVisions);
-                return;
-            }
+                throw new InvalidOperationException($"TipoArticulo 'Producto Terminado' no existe en Catalogo.TiposArticulo; crear el tipo para desbloquear el articulo {r.CodigoArticuloVisions}.");
 
             // Auto-crear Marca y Presentacion si Visions las trae pero no existen en NEXO aún.
             if (!string.IsNullOrWhiteSpace(r.MarcaCodigo))
@@ -428,8 +455,11 @@ public class IntegracionService : IIntegracionService
                     WHERE CodigoArticuloVisions = @CodigoArticuloVisions AND CentroCostoID = @CentroCostoID AND Resuelto = 0",
                     new { CodigoArticuloVisions = r.CodigoArticuloVisions, CentroCostoID = centroCostoId });
 
-                // Inicializar stock con las existencias actuales de Visions (solo en auto-create).
-                if ((r.ExistenciasActuales ?? 0m) > 0m)
+                // Inicializar stock con las existencias actuales de Visions ANTES de la venta
+                // (ExistenciasActuales viene post-descuento, sumar Cantidad para compensar
+                //  lo que sp_ProcesarEventoEntrante va a descontar en el retry).
+                var cantidadInicial = (r.ExistenciasActuales ?? 0m) + r.Cantidad;
+                if (cantidadInicial > 0m)
                 {
                     var bodegaId = await connection.ExecuteScalarAsync<int?>(
                         "SELECT BodegaVentaVisionsID FROM Organizacion.CentrosCosto WHERE CentroCostoID = @CcId",
@@ -442,7 +472,7 @@ public class IntegracionService : IIntegracionService
                                 (ArticuloID, BodegaID, CantidadActual, CostoUnitarioLote, FechaUltimaActualizacion)
                             VALUES (@ArtId, @BodId, @Cantidad, @Costo, GETDATE())",
                             new { ArtId = articuloId.Value, BodId = bodegaId.Value,
-                                  Cantidad = r.ExistenciasActuales!.Value, Costo = r.CostoArticuloVisions ?? 0m });
+                                  Cantidad = cantidadInicial, Costo = r.CostoArticuloVisions ?? 0m });
                 }
             }
 
@@ -463,6 +493,18 @@ public class IntegracionService : IIntegracionService
         }
         } // end else (!esCotizacion)
 
+        await EnsureFacturaCrmCreatedAsync(connection, r, centroCostoId, esCotizacion);
+    }
+
+    // Crea o completa el registro CRM del cliente y la Factura+Linea en NEXO.
+    // Idempotente: MERGE y IF NOT EXISTS garantizan que re-ejecuciones no dupliquen datos.
+    // Se llama tanto desde el flujo normal como desde el recovery path (Procesado=1 sin Factura).
+    private async Task EnsureFacturaCrmCreatedAsync(
+        System.Data.IDbConnection connection,
+        RegistrarEventoEntranteRequest r,
+        int centroCostoId,
+        bool esCotizacion)
+    {
         // Si la venta vino con NIT de cliente, crear o completar el registro en CRM.
         // MERGE: si ya existe con datos completos, no los pisa (COALESCE);
         // si existe vacío (auto-creado antes), lo completa; si no existe, inserta todo.
@@ -474,7 +516,11 @@ public class IntegracionService : IIntegracionService
                        : !string.IsNullOrWhiteSpace(nombreCompleto)   ? nombreCompleto
                        : r.ClienteNombre ?? r.ClienteNit;
 
+            // FechaModificacion NO se toca al completar datos y, al insertar, queda igual a FechaCreacion:
+            // el dato vino de Visions, no es una edicion de NEXO. ListarClientesParaSyncAsync usa eso
+            // para no devolver el cliente a Visions (pisaria USUARIOS con datos que ya son suyos).
             await connection.ExecuteAsync(@"
+                DECLARE @Ahora DATETIME = GETDATE();
                 MERGE Crm.Clientes AS dest
                 USING (SELECT @Nit AS NIT) AS src ON dest.NIT = src.NIT
                 WHEN MATCHED THEN UPDATE SET
@@ -489,16 +535,15 @@ public class IntegracionService : IIntegracionService
                     Ciudad         = COALESCE(dest.Ciudad,         @Ciudad),
                     Departamento   = COALESCE(dest.Departamento,   @Departamento),
                     CodigoMuni     = COALESCE(dest.CodigoMuni,     @CodigoMuni),
-                    CodigoDept     = COALESCE(dest.CodigoDept,     @CodigoDept),
-                    FechaModificacion = GETDATE()
+                    CodigoDept     = COALESCE(dest.CodigoDept,     @CodigoDept)
                 WHEN NOT MATCHED THEN INSERT
                     (Nombre, NIT, TipoPersona, PrimerNombre, SegundoNombre, PrimerApellido, SegundoApellido,
                      Telefono, Direccion, Ciudad, Departamento, CodigoMuni, CodigoDept,
-                     FuenteContacto, TipoCliente, FechaModificacion)
+                     FuenteContacto, TipoCliente, FechaCreacion, FechaModificacion)
                 VALUES
                     (@Nombre, @Nit, @TipoPersona, @PrimerNombre, @SegundoNombre, @PrimerApellido, @SegundoApellido,
                      @Telefono, @Direccion, @Ciudad, @Departamento, @CodigoMuni, @CodigoDept,
-                     'VISIONS', 'CLIENTE', GETDATE());",
+                     'VISIONS', 'CLIENTE', @Ahora, @Ahora);",
                 new
                 {
                     Nit            = r.ClienteNit,
@@ -522,12 +567,10 @@ public class IntegracionService : IIntegracionService
         if (!string.IsNullOrWhiteSpace(r.TipDoc) && !string.IsNullOrWhiteSpace(r.NroDoc))
         {
             var articuloIdFactura = await connection.ExecuteScalarAsync<int?>(
-                @"SELECT TOP 1 ma.ArticuloID
-                  FROM Integracion.MapeoArticulos ma
-                  JOIN Organizacion.CentrosCosto cc ON cc.CentroCostoID = ma.CentroCostoID
-                  WHERE ma.Estado = 1 AND cc.TieneVisions = 1
-                    AND cc.IdentificadorClienteVisions = CAST(@CentroCostoID AS NVARCHAR(20))
-                    AND ma.CodigoArticuloVisions = @CodigoArticuloVisions",
+                @"SELECT TOP 1 ArticuloID
+                  FROM Integracion.MapeoArticulos
+                  WHERE Estado = 1 AND CentroCostoID = @CentroCostoID
+                    AND CodigoArticuloVisions = @CodigoArticuloVisions",
                 new { CentroCostoID = centroCostoId, r.CodigoArticuloVisions });
 
             if (articuloIdFactura.HasValue)
@@ -797,17 +840,22 @@ public class IntegracionService : IIntegracionService
 
             // Procesar automaticamente los EventosEntrantes que quedaron Procesado=0
             // esperando este mapeo (ventas que llegaron antes de que existiera el mapeo).
-            var eventosBlockeados = await connection.QueryAsync<long>(
-                @"SELECT EventoEntranteID FROM Integracion.EventosEntrantes
+            var eventosBlockeados = await connection.QueryAsync<(long Id, string TipoEvento, string? TipDoc)>(
+                @"SELECT EventoEntranteID, TipoEvento, TipDoc FROM Integracion.EventosEntrantes
                   WHERE CodigoArticuloVisions = @CodigoArticuloVisions AND CentroCostoID = @CentroCostoID AND Procesado = 0",
                 new { pendiente.CodigoArticuloVisions, pendiente.CentroCostoID }, transaction);
 
-            foreach (var eid in eventosBlockeados)
+            foreach (var ev in eventosBlockeados)
             {
+                // Elegir SP correcto según tipo de evento (igual que RegistrarEventoEntranteAsync L212-216)
+                var spReproc = ev.TipoEvento == "ENTRADA_COMPRA"
+                    ? "Integracion.sp_ProcesarEntradaCompraVisions"
+                    : string.Equals(ev.TipDoc, "NOTA DEVOLUCION", StringComparison.OrdinalIgnoreCase)
+                        ? "Integracion.sp_ProcesarDevolucionVisions"
+                        : "Integracion.sp_ProcesarEventoEntrante";
                 var p = new DynamicParameters();
-                p.Add("EventoEntranteID", eid);
-                await connection.ExecuteAsync(
-                    "Integracion.sp_ProcesarEventoEntrante", p, transaction,
+                p.Add("EventoEntranteID", ev.Id);
+                await connection.ExecuteAsync(spReproc, p, transaction,
                     commandType: CommandType.StoredProcedure);
             }
 
@@ -1142,7 +1190,7 @@ public class IntegracionService : IIntegracionService
 
             var spNombre = tipoEvento == "ENTRADA_COMPRA"
                 ? "Integracion.sp_ProcesarEntradaCompraVisions"
-                : (tipDoc?.Contains("DEVOLUCION", StringComparison.OrdinalIgnoreCase) == true)
+                : (string.Equals(tipDoc, "NOTA DEVOLUCION", StringComparison.OrdinalIgnoreCase))
                     ? "Integracion.sp_ProcesarDevolucionVisions"
                     : "Integracion.sp_ProcesarEventoEntrante";
             try
@@ -1938,9 +1986,17 @@ public class IntegracionService : IIntegracionService
               LEFT JOIN Catalogo.TiposIdentificacion ti ON ti.Codigo = c.TipoIdentificacion
               LEFT JOIN Catalogo.Municipios m ON m.CodigoDept = c.CodigoDept AND m.CodigoMuni = c.CodigoMuni
               WHERE
-                -- Sync inicial (desde=null): solo activos
-                -- Sync incremental (desde!=null): activos modificados + inactivos recientes (para propagar el de-rol)
-                ((c.Estado = 1 AND (@Desde IS NULL OR c.FechaModificacion IS NULL OR c.FechaModificacion > @Desde))
+                -- Sync inicial (desde=null): todos los activos (el agente solo inserta NITs faltantes en Visions)
+                -- Sync incremental (desde!=null): solo lo EDITADO EN NEXO desde esa fecha + inactivados recientes.
+                --   Quedan fuera: clientes sin FechaModificacion (nunca editados) y los que llegaron desde
+                --   Visions y nadie ha tocado (FuenteContacto='VISIONS' con FechaModificacion = FechaCreacion).
+                --   Se compara por segundo: FechaCreacion es datetime2 y FechaModificacion datetime,
+                --   la igualdad exacta falla por precision.
+                ((c.Estado = 1 AND (@Desde IS NULL
+                     OR (c.FechaModificacion > @Desde
+                         AND (ISNULL(c.FuenteContacto,'') <> 'VISIONS'
+                              OR c.FechaCreacion IS NULL
+                              OR DATEDIFF(SECOND, c.FechaCreacion, c.FechaModificacion) <> 0))))
                  OR (c.Estado = 0 AND @Desde IS NOT NULL AND c.FechaModificacion > @Desde))
               ORDER BY c.Estado DESC, c.FechaModificacion",
             new { Desde = desde });
@@ -1997,31 +2053,41 @@ public class IntegracionService : IIntegracionService
             "SELECT TOP 1 Codigo FROM Catalogo.TiposIdentificacion WHERE UPPER(Detalle) = UPPER(@Det)",
             new { Det = tipoPersona == "Juridica" ? "NIT" : "CEDULA DE CIUDADANIA" });
 
+        // TIPOID real de Visions: si existe en el catalogo de NEXO manda sobre el deducido por tipo de persona.
+        var tipoIdReal = string.IsNullOrWhiteSpace(r.TipoIdentificacionDetalle) ? null
+            : await connection.ExecuteScalarAsync<string?>(
+                "SELECT TOP 1 Codigo FROM Catalogo.TiposIdentificacion WHERE UPPER(Detalle) = UPPER(@Det)",
+                new { Det = r.TipoIdentificacionDetalle.Trim() });
+
         // Si el agente ya envió los códigos (desde CIUDADCODIGO/DEPARTAMENTOCODIGO de Visions), los usamos directamente.
         // Si no, hacemos reverse-lookup por texto como fallback.
         string? codigoDept = r.CodigoDept;
         string? codigoMuni = r.CodigoMuni;
         if (string.IsNullOrWhiteSpace(codigoDept) && !string.IsNullOrWhiteSpace(r.Departamento))
         {
-            var municipio = await connection.QuerySingleOrDefaultAsync<(string? CodigoDept, string? CodigoMuni)>(
+            var municipio = await connection.QuerySingleOrDefaultAsync(
                 @"SELECT TOP 1 CodigoDept, CodigoMuni FROM Catalogo.Municipios
                   WHERE UPPER(NombreDept) = UPPER(@Dept) AND UPPER(NombreMuni) = UPPER(@Ciudad)",
                 new { Dept = r.Departamento, Ciudad = r.Ciudad });
-            codigoDept = municipio.CodigoDept;
-            codigoMuni = municipio.CodigoMuni;
+            codigoDept = (string?)municipio?.CodigoDept;
+            codigoMuni = (string?)municipio?.CodigoMuni;
         }
 
         await connection.ExecuteAsync(@"
+            DECLARE @Ahora DATETIME = GETDATE();
             MERGE Crm.Clientes AS dest
             USING (SELECT @NIT AS NIT) AS src ON dest.NIT = src.NIT
             WHEN MATCHED THEN UPDATE SET
-                Nombre = @Nombre, Telefono = @Telefono, Email = @Email, Direccion = @Direccion,
+                Nombre = @Nombre,
+                Telefono = CASE WHEN ISNULL(@Telefono,'') NOT IN ('','3000000000') THEN @Telefono ELSE Telefono END,
+                Email = ISNULL(@Email, Email),
+                Direccion = CASE WHEN ISNULL(@Direccion,'') NOT IN ('','default') THEN @Direccion ELSE Direccion END,
                 TipoPersona = @TipoPersona, TipoCliente = @TipoCliente,
                 PrimerNombre = @PrimerNombre, SegundoNombre = @SegundoNombre,
                 PrimerApellido = @PrimerApellido, SegundoApellido = @SegundoApellido,
-                Departamento = @Departamento, Ciudad = @Ciudad,
+                Departamento = ISNULL(@Departamento, Departamento), Ciudad = ISNULL(@Ciudad, Ciudad),
                 Pais = 'COLOMBIA', CodigoPais = 'CO',
-                TipoIdentificacion = ISNULL(@TipoIdentificacion, TipoIdentificacion),
+                TipoIdentificacion = COALESCE(@TipoIdReal, TipoIdentificacion, @TipoIdentificacion),
                 CodigoDept = ISNULL(@CodigoDept, CodigoDept),
                 CodigoMuni = ISNULL(@CodigoMuni, CodigoMuni),
                 DigitoVerificacion = ISNULL(@DigitoVerificacion, DigitoVerificacion)
@@ -2031,14 +2097,15 @@ public class IntegracionService : IIntegracionService
                 (Nombre, NIT, Telefono, Email, Direccion, TipoPersona, TipoCliente,
                  PrimerNombre, SegundoNombre, PrimerApellido, SegundoApellido,
                  Departamento, Ciudad, Pais, CodigoPais, TipoIdentificacion, CodigoDept, CodigoMuni,
-                 DigitoVerificacion, Estado, FechaCreacion, FechaModificacion)
+                 DigitoVerificacion, Estado, FuenteContacto, FechaCreacion, FechaModificacion)
             VALUES
                 (@Nombre, @NIT, @Telefono, @Email, @Direccion, @TipoPersona, @TipoCliente,
                  @PrimerNombre, @SegundoNombre, @PrimerApellido, @SegundoApellido,
-                 @Departamento, @Ciudad, 'COLOMBIA', 'CO', @TipoIdentificacion, @CodigoDept, @CodigoMuni,
-                 @DigitoVerificacion, 1, GETDATE(), GETDATE());",
+                 @Departamento, @Ciudad, 'COLOMBIA', 'CO', COALESCE(@TipoIdReal, @TipoIdentificacion), @CodigoDept, @CodigoMuni,
+                 @DigitoVerificacion, 1, 'VISIONS', @Ahora, @Ahora);",
             new
             {
+                TipoIdReal = tipoIdReal,
                 r.NIT, Nombre = nombre, r.Telefono, r.Email, r.Direccion,
                 TipoPersona = tipoPersona, TipoCliente = tipoCliente,
                 r.PrimerNombre, r.SegundoNombre, r.PrimerApellido, r.SegundoApellido,
@@ -2108,7 +2175,7 @@ public class IntegracionService : IIntegracionService
                 PrimerApellido     = @PrimerApellido,
                 SegundoApellido    = @SegundoApellido,
                 TipoIdentificacion = ISNULL(@TipoIdentificacion, TipoIdentificacion),
-                DigitoVerificacion = @DigitoVerificacion,
+                DigitoVerificacion = ISNULL(@DigitoVerificacion, DigitoVerificacion),
                 Departamento       = ISNULL(@Departamento, Departamento),
                 Ciudad             = ISNULL(@Ciudad, Ciudad),
                 CodigoDept         = ISNULL(@CodigoDept, CodigoDept),
@@ -2174,6 +2241,15 @@ public class IntegracionService : IIntegracionService
             }
         }
         catch (Exception exPago) { _logger.LogError(exPago, "NEXO: pago automático falló para FacturaID={FacturaId}; confirmación Visions ya registrada", facturaId); }
+
+        // Cotizaciones no descuentan inventario — marcar StockDescontado=1 directamente.
+        if (string.Equals(request.TipDoc, "COTIZACION", StringComparison.OrdinalIgnoreCase))
+        {
+            await connection.ExecuteAsync(
+                "UPDATE Facturacion.Facturas SET StockDescontado = 1 WHERE FacturaID = @FacturaId",
+                new { FacturaId = facturaId });
+            return;
+        }
 
         // Descontar stock automáticamente ahora que Visions confirmó.
         // Respetar el flag VentaDesdeReceta igual que en DescontarStockAsync de NEXO.
@@ -2491,5 +2567,27 @@ public class IntegracionService : IIntegracionService
                   VALUES (@ArticuloID, 0, 'Visions', @Campo, NULL, @Valor)",
                 new { ArticuloID = articuloId, Campo = campo, Valor = valor });
         }
+    }
+
+    public async Task<int> SincronizarStockDesdeVisionsAsync(int centroCostoId, IReadOnlyList<StockArticuloVisions> items)
+    {
+        if (items.Count == 0) return 0;
+        using var connection = _db.CreateConnection();
+        int actualizados = 0;
+        foreach (var item in items)
+        {
+            var rows = await connection.ExecuteAsync(@"
+                UPDATE is_
+                SET    is_.CantidadActual           = @Existencias,
+                       is_.FechaUltimaActualizacion = SYSUTCDATETIME()
+                FROM   Inventario.InventarioStock is_
+                JOIN   Integracion.MapeoArticulos ma
+                       ON ma.ArticuloID = is_.ArticuloID AND ma.CentroCostoID = @CC
+                WHERE  ma.CodigoArticuloVisions = @Codigo
+                  AND  is_.LoteID IS NULL",
+                new { Existencias = item.Existencias, CC = centroCostoId, Codigo = item.CodigoArticulo });
+            actualizados += rows;
+        }
+        return actualizados;
     }
 }

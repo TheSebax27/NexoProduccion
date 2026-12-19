@@ -1,0 +1,295 @@
+@page "/marketplace/cupones"
+@attribute [Authorize(Roles = "Administracion")]
+@inject INexoApiClient ApiClient
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@using NexoWeb.Common.Dtos
+
+<PageTitle>Descuentos y Cupones - NEXO</PageTitle>
+
+<div class="nexo-page-hero">
+    <div class="nexo-page-hero__left">
+        <div class="nexo-page-hero__accent"></div>
+        <div>
+            <p class="nexo-page-hero__module">Marketplace</p>
+            <h1 class="nexo-page-hero__title">Descuentos y Cupones</h1>
+        </div>
+    </div>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.Add"
+               OnClick="AbrirNuevo">Nuevo descuento</MudButton>
+</div>
+
+@if (_cargando)
+{
+    <MudProgressLinear Indeterminate Color="Color.Primary" />
+}
+else
+{
+    @* Descuentos automáticos *@
+    <MudText Typo="Typo.subtitle1" Class="mb-2 mt-1" Style="font-weight:600">
+        <MudIcon Icon="@Icons.Material.Filled.AutoAwesome" Size="Size.Small" Class="mr-1" />
+        Descuentos automáticos
+    </MudText>
+    <MudText Typo="Typo.caption" Class="mb-3" Style="color:var(--mud-palette-text-secondary)">
+        Se aplican solos al cumplir la condición. El cliente no necesita ingresar código.
+    </MudText>
+
+    @if (!_automaticos.Any())
+    {
+        <MudAlert Severity="Severity.Info" Dense Class="mb-4">Sin descuentos automáticos.</MudAlert>
+    }
+    else
+    {
+        <MudTable Items="_automaticos" Hover Dense Breakpoint="Breakpoint.Sm" Class="mb-6">
+            <HeaderContent>
+                <MudTh>Nombre / Descripción</MudTh>
+                <MudTh>Tipo</MudTh>
+                <MudTh>Descuento</MudTh>
+                <MudTh>Mínimo</MudTh>
+                <MudTh>Usos</MudTh>
+                <MudTh>Vigencia</MudTh>
+                <MudTh>Activo</MudTh>
+                <MudTh></MudTh>
+            </HeaderContent>
+            <RowTemplate>@RenderFila(context)</RowTemplate>
+        </MudTable>
+    }
+
+    @* Cupones por código *@
+    <MudText Typo="Typo.subtitle1" Class="mb-2 mt-2" Style="font-weight:600">
+        <MudIcon Icon="@Icons.Material.Filled.ConfirmationNumber" Size="Size.Small" Class="mr-1" />
+        Cupones por código
+    </MudText>
+    <MudText Typo="Typo.caption" Class="mb-3" Style="color:var(--mud-palette-text-secondary)">
+        El cliente ingresa el código en el checkout para obtener el descuento.
+    </MudText>
+
+    @if (!_porcódigo.Any())
+    {
+        <MudAlert Severity="Severity.Info" Dense>Sin cupones por código.</MudAlert>
+    }
+    else
+    {
+        <MudTable Items="_porcódigo" Hover Dense Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh>Código</MudTh>
+                <MudTh>Descripción</MudTh>
+                <MudTh>Tipo</MudTh>
+                <MudTh>Descuento</MudTh>
+                <MudTh>Mínimo</MudTh>
+                <MudTh>Usos</MudTh>
+                <MudTh>Vigencia</MudTh>
+                <MudTh>Activo</MudTh>
+                <MudTh></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>
+                    <code style="font-weight:700;cursor:pointer" title="Copiar código"
+                          @onclick="@(() => CopiarCodigo(context.Codigo))">@context.Codigo</code>
+                </MudTd>
+                @RenderFila(context)
+            </RowTemplate>
+        </MudTable>
+    }
+}
+
+@* Dialog nuevo *@
+<MudDialog @bind-Visible="_mostrarDialog">
+    <TitleContent><MudText Typo="Typo.h6">Nuevo descuento / cupón</MudText></TitleContent>
+    <DialogContent>
+        <MudTabs @bind-ActivePanelIndex="_tabIndex" Class="mb-2">
+            <MudTabPanel Text="Automático" Icon="@Icons.Material.Filled.AutoAwesome">
+                <MudAlert Severity="Severity.Info" Dense Class="mt-2 mb-3">
+                    Se aplica solo cuando el pedido cumple las condiciones. No requiere código.
+                </MudAlert>
+            </MudTabPanel>
+            <MudTabPanel Text="Por código" Icon="@Icons.Material.Filled.ConfirmationNumber">
+                <MudAlert Severity="Severity.Info" Dense Class="mt-2 mb-3">
+                    El cliente escribe el código en el checkout.
+                </MudAlert>
+            </MudTabPanel>
+        </MudTabs>
+
+        <div class="d-flex flex-column gap-3">
+            @if (_tabIndex == 0)
+            {
+                @* automático usa descripción como nombre visible *@
+                <MudTextField @bind-Value="_form.Descripcion" Label="Nombre del descuento" Required
+                              Variant="Variant.Outlined" Placeholder="Ej: Descuento fin de semana" />
+            }
+            else
+            {
+                <MudTextField @bind-Value="_form.Codigo" Label="Código del cupón" Required
+                              Variant="Variant.Outlined" Placeholder="Ej: BIENVENIDO10"
+                              HelperText="Se convierte a mayúsculas automáticamente." />
+                <MudTextField @bind-Value="_form.Descripcion" Label="Descripción opcional"
+                              Variant="Variant.Outlined" />
+            }
+
+            <MudSelect T="string" @bind-Value="_form.Tipo" Label="Tipo de descuento" Variant="Variant.Outlined">
+                <MudSelectItem Value="@("PORCENTAJE")">
+                    <MudIcon Icon="@Icons.Material.Filled.Percent" Size="Size.Small" Class="mr-1" />
+                    Porcentaje del total
+                </MudSelectItem>
+                <MudSelectItem Value="@("VALOR")">
+                    <MudIcon Icon="@Icons.Material.Filled.AttachMoney" Size="Size.Small" Class="mr-1" />
+                    Valor fijo (COP)
+                </MudSelectItem>
+                <MudSelectItem Value="@("ENVIO_GRATIS")">
+                    <MudIcon Icon="@Icons.Material.Filled.LocalShipping" Size="Size.Small" Class="mr-1" />
+                    Envío gratis
+                </MudSelectItem>
+            </MudSelect>
+
+            @if (_form.Tipo != "ENVIO_GRATIS")
+            {
+                <MudNumericField T="decimal" @bind-Value="_form.Valor"
+                                 Label="@(_form.Tipo == "PORCENTAJE" ? "Porcentaje de descuento (%)" : "Valor de descuento (COP)")"
+                                 Min="0" Variant="Variant.Outlined" />
+            }
+
+            <MudNumericField T="decimal" @bind-Value="_form.MontoMinimo"
+                             Label="Compra mínima para aplicar (0 = sin mínimo)"
+                             Min="0" Variant="Variant.Outlined" />
+
+            <MudNumericField T="int?" @bind-Value="_form.UsosMaximos"
+                             Label="Usos máximos totales (vacío = ilimitados)"
+                             Min="1" Variant="Variant.Outlined" />
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _mostrarDialog = false)">Cancelar</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   OnClick="Guardar" Disabled="_guardando">
+            @(_guardando ? "Guardando..." : "Crear")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private List<CuponItem> _cupones = new();
+    private IEnumerable<CuponItem> _automaticos => _cupones.Where(c => c.EsAutomatico);
+    private IEnumerable<CuponItem> _porcódigo   => _cupones.Where(c => !c.EsAutomatico);
+
+    private bool _cargando = true;
+    private bool _mostrarDialog;
+    private bool _guardando;
+    private int _tabIndex;
+
+    private class FormCupon
+    {
+        public string  Codigo      { get; set; } = "";
+        public string? Descripcion { get; set; }
+        public string  Tipo        { get; set; } = "PORCENTAJE";
+        public decimal Valor       { get; set; } = 10;
+        public decimal MontoMinimo { get; set; } = 0;
+        public int?    UsosMaximos { get; set; }
+    }
+    private FormCupon _form = new();
+
+    protected override async Task OnInitializedAsync() => await CargarAsync();
+
+    private async Task CargarAsync()
+    {
+        _cargando = true;
+        _cupones  = (await ApiClient.GetAsync<List<CuponItem>>("api/marketplace/cupones"))?.ToList() ?? new();
+        _cargando = false;
+    }
+
+    private void AbrirNuevo()
+    {
+        _form      = new();
+        _tabIndex  = 0;
+        _mostrarDialog = true;
+    }
+
+    private async Task Guardar()
+    {
+        _guardando = true;
+        bool esAutomatico = _tabIndex == 0;
+        string codigo = esAutomatico
+            ? $"AUTO_{DateTime.Now:MMddHHmm}"          // código interno no visible al cliente
+            : _form.Codigo.ToUpper().Trim();
+
+        var req = new CrearCuponRequest(
+            codigo, _form.Descripcion,
+            _form.Tipo, _form.Tipo == "ENVIO_GRATIS" ? 0 : _form.Valor,
+            _form.MontoMinimo, _form.UsosMaximos,
+            null, null, esAutomatico);
+
+        var r = await ApiClient.PostAsync<CrearCuponRequest, object>("api/marketplace/cupones", req);
+        _guardando = false;
+        if (r is not null)
+        {
+            Snackbar.Add("Descuento creado.", Severity.Success);
+            _mostrarDialog = false;
+            await CargarAsync();
+        }
+    }
+
+    private async Task ToggleAsync(CuponItem cupon, bool activo)
+    {
+        await ApiClient.PutAsync($"api/marketplace/cupones/{cupon.CuponID}/toggle", activo);
+        var i = _cupones.FindIndex(c => c.CuponID == cupon.CuponID);
+        if (i >= 0) _cupones[i] = cupon with { Activo = activo };
+        Snackbar.Add(activo ? "Activado." : "Desactivado.", Severity.Success);
+    }
+
+    private async Task EliminarAsync(CuponItem cupon)
+    {
+        var label = cupon.EsAutomatico ? (cupon.Descripcion ?? cupon.Codigo) : cupon.Codigo;
+        var ok = await DialogService.ShowMessageBox("Eliminar",
+            $"¿Eliminar '{label}'? Solo es posible si no tiene usos registrados.",
+            yesText: "Eliminar", cancelText: "Cancelar");
+        if (ok != true) return;
+        await ApiClient.DeleteAsync($"api/marketplace/cupones/{cupon.CuponID}");
+        _cupones.RemoveAll(c => c.CuponID == cupon.CuponID);
+        Snackbar.Add("Eliminado.", Severity.Success);
+    }
+
+    private void CopiarCodigo(string codigo)
+    {
+        // Clipboard API requeriría JSInterop — solo mostramos snackbar por ahora
+        Snackbar.Add($"Código: {codigo}", Severity.Normal);
+    }
+
+    private RenderFragment RenderFila(CuponItem c) => __builder =>
+    {
+        <MudTd>@(c.Descripcion ?? "—")</MudTd>
+        <MudTd>
+            @switch (c.Tipo)
+            {
+                case "PORCENTAJE":    <MudChip T="string" Size="Size.Small" Color="Color.Primary">%</MudChip>; break;
+                case "VALOR":         <MudChip T="string" Size="Size.Small" Color="Color.Secondary">$</MudChip>; break;
+                case "ENVIO_GRATIS":  <MudChip T="string" Size="Size.Small" Color="Color.Success" Icon="@Icons.Material.Filled.LocalShipping">Envío gratis</MudChip>; break;
+            }
+        </MudTd>
+        <MudTd>
+            @if (c.Tipo == "PORCENTAJE")      { <span>@c.Valor%</span> }
+            else if (c.Tipo == "VALOR")        { <span>$@c.Valor.ToString("N0")</span> }
+            else                               { <span>—</span> }
+        </MudTd>
+        <MudTd>@(c.MontoMinimo > 0 ? $"${c.MontoMinimo:N0}" : "Sin mínimo")</MudTd>
+        <MudTd>
+            @c.UsosActuales
+            @if (c.UsosMaximos.HasValue) { <span style="color:var(--mud-palette-text-secondary)"> / @c.UsosMaximos</span> }
+        </MudTd>
+        <MudTd>
+            @if (c.FechaDesde.HasValue || c.FechaHasta.HasValue)
+            { <span>@(c.FechaDesde?.ToString("dd/MM/yy") ?? "∞") — @(c.FechaHasta?.ToString("dd/MM/yy") ?? "∞")</span> }
+            else { <span style="color:var(--mud-palette-text-secondary)">Sin límite</span> }
+        </MudTd>
+        <MudTd>
+            <MudSwitch T="bool" Value="c.Activo" Color="Color.Success"
+                       ValueChanged="@(v => ToggleAsync(c, v))" />
+        </MudTd>
+        <MudTd>
+            @if (c.UsosActuales == 0)
+            {
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                               Color="Color.Error" OnClick="@(() => EliminarAsync(c))" />
+            }
+        </MudTd>
+    };
+}

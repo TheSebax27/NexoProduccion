@@ -12,7 +12,7 @@ public class JwtService : IJwtService
 
     public JwtService(IConfiguration config) => _config = config;
 
-    public string GenerateAccessToken(int usuarioId, string username, string rol, int? centroCostoId)
+    public string GenerateAccessToken(int usuarioId, string username, string rol, int? centroCostoId, bool soloVerAsignados = false, int tokenVersion = 0)
     {
         var jwtSection = _config.GetSection("Jwt");
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSection["Key"]!));
@@ -26,6 +26,10 @@ public class JwtService : IJwtService
         };
         if (centroCostoId.HasValue)
             claims.Add(new Claim("CentroCostoId", centroCostoId.Value.ToString()));
+        if (soloVerAsignados)
+            claims.Add(new Claim("SoloVerAsignados", "true"));
+        if (tokenVersion > 0)
+            claims.Add(new Claim("tv", tokenVersion.ToString()));
 
         var token = new JwtSecurityToken(
             issuer: jwtSection["Issuer"], audience: jwtSection["Audience"], claims: claims,

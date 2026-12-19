@@ -51,10 +51,12 @@ public class TareaSincronizarPedidos
             try
             {
                 await connection.ExecuteAsync(
-                    "DELETE FROM dbo.NEXO_PedidosLineas WHERE PedidoID = @Id",
+                    @"DELETE l FROM dbo.NEXO_PedidosLineas l
+                      JOIN dbo.NEXO_Pedidos p2 ON p2.PedidoID = l.PedidoID
+                      WHERE l.PedidoID = @Id AND p2.Estado = 'PENDIENTE'",
                     new { Id = p.EntidadID });
                 await connection.ExecuteAsync(
-                    "DELETE FROM dbo.NEXO_Pedidos WHERE PedidoID = @Id",
+                    "DELETE FROM dbo.NEXO_Pedidos WHERE PedidoID = @Id AND Estado = 'PENDIENTE'",
                     new { Id = p.EntidadID });
                 await _apiClient.MarcarLimpiezaVisionsCompletadaAsync(p.LimpiezaID, ct);
                 _logger.LogInformation("Pedido NEXO {ID} eliminado del staging de Visions", p.EntidadID);
@@ -102,46 +104,60 @@ public class TareaSincronizarPedidos
         if (existente > 0)
             return; // ya fue enviado en ciclo anterior
 
-        var total = pedido.Lineas.Sum(l => l.Cantidad * l.CostoUnitario);
+        var lineasMapeadas = pedido.Lineas.Where(l => l.ReferenciaVisions is not null).ToList();
+        var total = lineasMapeadas.Sum(l => l.Cantidad * l.CostoUnitario);
 
-        await connection.ExecuteAsync(
-            @"INSERT INTO dbo.NEXO_Pedidos
-                (PedidoID, Codigo, NombreProveedor, NITProveedor, Fecha, TotalNexo, TipoMovimiento, Estado, FechaEnvio)
-              VALUES
-                (@PedidoID, @Codigo, @NombreProveedor, @NITProveedor, @Fecha, @TotalNexo, @TipoMovimiento, 'PENDIENTE', GETDATE())",
-            new
-            {
-                pedido.PedidoID,
-                Codigo          = pedido.Codigo ?? "",
-                NombreProveedor = pedido.ProveedorNombre ?? "",
-                NITProveedor    = pedido.ProveedorNit ?? "",
-                pedido.Fecha,
-                TotalNexo       = total,
-                TipoMovimiento  = pedido.TipoMovimiento ?? "COMPRA"
-            });
+        if (connection.State != System.Data.ConnectionState.Open)
+            connection.Open();
 
-        var orden = 0;
-        foreach (var linea in pedido.Lineas)
+        using var tx = connection.BeginTransaction();
+        try
         {
-            if (linea.ReferenciaVisions is null) continue;
-            orden++;
-            var subtotal = linea.Cantidad * linea.CostoUnitario;
-
             await connection.ExecuteAsync(
-                @"INSERT INTO dbo.NEXO_PedidosLineas
-                    (PedidoID, Orden, Referencia, Detalle, Cantidad, PrecioUnitario, Total)
+                @"INSERT INTO dbo.NEXO_Pedidos
+                    (PedidoID, Codigo, NombreProveedor, NITProveedor, Fecha, TotalNexo, TipoMovimiento, Estado, FechaEnvio)
                   VALUES
-                    (@PedidoID, @Orden, @Referencia, @Detalle, @Cantidad, @PrecioUnitario, @Total)",
+                    (@PedidoID, @Codigo, @NombreProveedor, @NITProveedor, @Fecha, @TotalNexo, @TipoMovimiento, 'PENDIENTE', GETDATE())",
                 new
                 {
                     pedido.PedidoID,
-                    Orden         = orden,
-                    Referencia    = linea.ReferenciaVisions,
-                    Detalle       = linea.NombreArticulo ?? "",
-                    linea.Cantidad,
-                    PrecioUnitario = linea.CostoUnitario,
-                    Total         = subtotal
-                });
+                    Codigo          = pedido.Codigo ?? "",
+                    NombreProveedor = pedido.ProveedorNombre ?? "",
+                    NITProveedor    = pedido.ProveedorNit ?? "",
+                    pedido.Fecha,
+                    TotalNexo       = total,
+                    TipoMovimiento  = pedido.TipoMovimiento ?? "COMPRA"
+                }, tx);
+
+            var orden = 0;
+            foreach (var linea in lineasMapeadas)
+            {
+                orden++;
+                var subtotal = linea.Cantidad * linea.CostoUnitario;
+
+                await connection.ExecuteAsync(
+                    @"INSERT INTO dbo.NEXO_PedidosLineas
+                        (PedidoID, Orden, Referencia, Detalle, Cantidad, PrecioUnitario, Total)
+                      VALUES
+                        (@PedidoID, @Orden, @Referencia, @Detalle, @Cantidad, @PrecioUnitario, @Total)",
+                    new
+                    {
+                        pedido.PedidoID,
+                        Orden         = orden,
+                        Referencia    = linea.ReferenciaVisions,
+                        Detalle       = linea.NombreArticulo ?? "",
+                        linea.Cantidad,
+                        PrecioUnitario = linea.CostoUnitario,
+                        Total         = subtotal
+                    }, tx);
+            }
+
+            tx.Commit();
+        }
+        catch
+        {
+            tx.Rollback();
+            throw;
         }
     }
 
@@ -184,7 +200,7 @@ public class TareaSincronizarPedidos
                         await _apiClient.AutoRecibirDesdeVisionsAsync(p.PedidoID, p.NroDocVisions!, ct);
                         break;
                     }
-                    catch (Exception ex) when (!ct.IsCancellationRequested && intento < 2)
+                    catch (Exception) when (!ct.IsCancellationRequested && intento < 2)
                     {
                         _logger.LogWarning("Auto-recibir pedido {ID} intento {N} fallido, reintentando en 5s...",
                             p.PedidoID, intento + 1);

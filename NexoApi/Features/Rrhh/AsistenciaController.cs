@@ -86,6 +86,64 @@ public class AsistenciaController(IAsistenciaService service) : ControllerBase
         return Ok(await service.ListarAsync(empleadoId, desde, hasta));
     }
 
+    [HttpGet("exportar")]
+    [Authorize]
+    public async Task<IActionResult> ExportarRegistros(
+        [FromQuery] int? empleadoId, [FromQuery] DateOnly? desde, [FromQuery] DateOnly? hasta)
+    {
+        if (!User.IsInRole("Administracion"))
+        {
+            var empId = await service.ObtenerEmpleadoIdAsync(UsuarioActualId);
+            if (empId is null) return Forbid();
+            empleadoId = empId;
+        }
+        var registros = await service.ListarAsync(empleadoId, desde, hasta);
+        var bytes = NexoApi.Common.Export.ExportService.GenerarExcelAsistencia(registros);
+        return File(bytes,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            $"asistencia_{NexoApi.Common.ColombiaClock.Now:yyyyMMdd}.xlsx");
+    }
+
+    [HttpGet("resumen-mensual/exportar")]
+    [Authorize]
+    public async Task<IActionResult> ExportarResumenMensual(
+        [FromQuery] int? empleadoId, [FromQuery] int? año, [FromQuery] int? mes)
+    {
+        var hoy = NexoApi.Common.ColombiaClock.Today;
+        var anioFinal = año ?? hoy.Year;
+        var mesFinal  = mes  ?? hoy.Month;
+
+        if (!User.IsInRole("Administracion"))
+        {
+            var empId = await service.ObtenerEmpleadoIdAsync(UsuarioActualId);
+            if (empId is null) return Forbid();
+            empleadoId = empId;
+        }
+        var resumen = await service.ObtenerResumenMensualAsync(empleadoId, anioFinal, mesFinal);
+        var bytes = NexoApi.Common.Export.ExportService.GenerarExcelResumenAsistencia(resumen, anioFinal, mesFinal);
+        return File(bytes,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            $"resumen_asistencia_{anioFinal}_{mesFinal:D2}.xlsx");
+    }
+
+    [HttpGet("resumen-mensual")]
+    [Authorize]
+    public async Task<ActionResult<IEnumerable<ResumenMensualAsistenciaItem>>> ResumenMensual(
+        [FromQuery] int? empleadoId, [FromQuery] int? año, [FromQuery] int? mes)
+    {
+        var hoy = NexoApi.Common.ColombiaClock.Today;
+        var anioFinal = año ?? hoy.Year;
+        var mesFinal  = mes  ?? hoy.Month;
+
+        if (!User.IsInRole("Administracion"))
+        {
+            var empId = await service.ObtenerEmpleadoIdAsync(UsuarioActualId);
+            if (empId is null) return Forbid();
+            empleadoId = empId;
+        }
+        return Ok(await service.ObtenerResumenMensualAsync(empleadoId, anioFinal, mesFinal));
+    }
+
     // ---- Horarios ----
 
     [HttpGet("horarios")]

@@ -1,0 +1,135 @@
+@page "/marketplace"
+@attribute [Authorize]
+@inject INexoApiClient ApiClient
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@using NexoWeb.Common.Dtos
+
+<PageTitle>Marketplace - NEXO</PageTitle>
+
+<div class="nexo-page-hero">
+    <div class="nexo-page-hero__left">
+        <div class="nexo-page-hero__accent"></div>
+        <div>
+            <p class="nexo-page-hero__module">Marketplace</p>
+            <h1 class="nexo-page-hero__title">Dashboard</h1>
+        </div>
+    </div>
+    <div class="d-flex gap-2">
+        <MudButton Variant="Variant.Filled" Color="Color.Success"
+                   StartIcon="@Icons.Material.Filled.OpenInNew"
+                   Href="@_urlTienda" Target="_blank">Ver tienda</MudButton>
+        <MudTooltip Text="Copiar link de la tienda">
+            <MudIconButton Icon="@Icons.Material.Filled.ContentCopy"
+                           Variant="Variant.Outlined"
+                           OnClick="CopiarLinkAsync" />
+        </MudTooltip>
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh"
+                   OnClick="CargarAsync">Actualizar</MudButton>
+    </div>
+</div>
+
+@if (_cargando)
+{
+    <MudProgressLinear Indeterminate Color="Color.Primary" />
+}
+else if (_data is not null)
+{
+    <div class="d-flex flex-wrap gap-4 mb-6">
+
+        <MudPaper Class="pa-5 flex-1" Elevation="1" Style="min-width:180px">
+            <div class="d-flex align-center gap-3">
+                <MudIcon Icon="@Icons.Material.Filled.ShoppingCart" Color="Color.Primary" Size="Size.Large" />
+                <div>
+                    <MudText Typo="Typo.h4" Color="Color.Primary"><strong>@_data.PedidosHoy</strong></MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Pedidos hoy</MudText>
+                </div>
+            </div>
+        </MudPaper>
+
+        <MudPaper Class="pa-5 flex-1" Elevation="1" Style="min-width:180px">
+            <div class="d-flex align-center gap-3">
+                <MudIcon Icon="@Icons.Material.Filled.AttachMoney" Color="Color.Success" Size="Size.Large" />
+                <div>
+                    <MudText Typo="Typo.h4" Color="Color.Success"><strong>$@_data.IngresosMes.ToString("N0")</strong></MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Ingresos este mes (@_data.PedidosMes pedidos)</MudText>
+                </div>
+            </div>
+        </MudPaper>
+
+        <MudPaper Class="pa-5 flex-1" Elevation="1" Style="min-width:180px">
+            <div class="d-flex align-center gap-3">
+                <MudIcon Icon="@Icons.Material.Filled.PendingActions" Color="Color.Warning" Size="Size.Large" />
+                <div>
+                    <MudText Typo="Typo.h4" Color="Color.Warning"><strong>@_data.PendientesConfirmar</strong></MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Pagados sin confirmar</MudText>
+                </div>
+            </div>
+            @if (_data.PendientesConfirmar > 0)
+            {
+                <MudAlert Severity="Severity.Warning" Dense Class="mt-2">
+                    Hay pedidos esperando confirmación.
+                    <MudLink Href="/marketplace/pedidos?estado=Pagado">Ver pedidos</MudLink>
+                </MudAlert>
+            }
+        </MudPaper>
+
+        <MudPaper Class="pa-5 flex-1" Elevation="1" Style="min-width:180px">
+            <div class="d-flex align-center gap-3">
+                <MudIcon Icon="@Icons.Material.Filled.RemoveShoppingCart" Color="Color.Error" Size="Size.Large" />
+                <div>
+                    <MudText Typo="Typo.h4" Color="Color.Error"><strong>@_data.ProductosAgotados</strong></MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Productos agotados en tienda</MudText>
+                </div>
+            </div>
+            @if (_data.ProductosAgotados > 0)
+            {
+                <MudAlert Severity="Severity.Error" Dense Class="mt-2">
+                    <MudLink Href="/marketplace/productos?soloConStock=false&soloVisibles=true">Ver agotados</MudLink>
+                </MudAlert>
+            }
+        </MudPaper>
+
+    </div>
+
+    <div class="d-flex flex-wrap gap-4">
+        <MudPaper Class="pa-4" Elevation="0" Style="border:1px solid var(--mud-palette-divider)">
+            <MudText Typo="Typo.subtitle1" Class="mb-2">Accesos rápidos</MudText>
+            <div class="d-flex flex-wrap gap-2">
+                <MudButton Href="/marketplace/pedidos" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ListAlt">Pedidos</MudButton>
+                <MudButton Href="/marketplace/productos" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Inventory2">Productos</MudButton>
+                <MudButton Href="/marketplace/cupones" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Discount">Cupones</MudButton>
+                <MudButton Href="/marketplace/configuracion" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Settings">Configuración</MudButton>
+            </div>
+        </MudPaper>
+    </div>
+}
+
+@code {
+    private DashboardMarketplaceItem? _data;
+    private bool _cargando = true;
+    private string _urlTienda = "#";
+
+    protected override async Task OnInitializedAsync()
+    {
+        // La URL de la tienda es el mismo origen que el admin + /tienda/
+        // Nav.BaseUri = https://subdominio.nexo.com/
+        var origin = new Uri(Nav.BaseUri).GetLeftPart(UriPartial.Authority);
+        _urlTienda = $"{origin}/tienda/";
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        _cargando = true;
+        _data = await ApiClient.GetAsync<DashboardMarketplaceItem>("api/marketplace/dashboard");
+        _cargando = false;
+    }
+
+    private async Task CopiarLinkAsync()
+    {
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", _urlTienda);
+        Snackbar.Add("Link copiado al portapapeles.", Severity.Success);
+    }
+}

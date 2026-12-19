@@ -4,7 +4,9 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject NexoWeb.Common.Auth.PreferenciasState Preferencias
+@inject NexoWeb.Common.Auth.ConfiguracionEmpresaState ConfiguracionEmpresa
 @using NexoWeb.Common.Dtos
+@using NexoWeb.Components.Pages.Facturacion
 
 <PageTitle>Despachos - NEXO</PageTitle>
 
@@ -71,6 +73,13 @@ else if (Preferencias.VistaListado == "lista")
                         Anular
                     </MudButton>
                 }
+                @if (context.Estado == "ENTREGADO")
+                {
+                    <MudButton Size="Size.Small" Color="Color.Primary" OnClick="@(() => GenerarFacturaDesdeDespachoAsync(context))"
+                               StartIcon="@Icons.Material.Filled.Receipt">
+                        Facturar
+                    </MudButton>
+                }
             </MudTd>
         </RowTemplate>
     </MudTable>
@@ -102,6 +111,10 @@ else
                     {
                         <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success" OnClick="@(() => ConfirmarEntregaAsync(d))">Entregar</MudButton>
                     }
+                    @if (d.Estado == "ENTREGADO")
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" OnClick="@(() => GenerarFacturaDesdeDespachoAsync(d))">Facturar</MudButton>
+                    }
                 </div>
             </div>
         }
@@ -112,6 +125,7 @@ else
     private List<DespachoItem> _despachos = new();
     private List<CentroCostoItem> _centrosCosto = new();
     private List<BodegaItem> _bodegas = new();
+    private List<ComboItem> _combosActivos = new();
     private bool _cargando = true;
     private bool _creando;
     private string? _errorCarga;
@@ -131,12 +145,14 @@ else
             var tareaDespachos = ApiClient.GetAsync<List<DespachoItem>>("api/logistica/despachos");
             var tareaCentrosCosto = ApiClient.GetAsync<List<CentroCostoItem>>("api/catalogo/centros-costo?soloActivos=true");
             var tareaBodegas = ApiClient.GetAsync<List<BodegaItem>>("api/catalogo/bodegas");
+            var tareaCombos = ApiClient.GetAsync<List<ComboItem>>("api/marketing/combos");
 
-            await Task.WhenAll(tareaDespachos, tareaCentrosCosto, tareaBodegas);
+            await Task.WhenAll(tareaDespachos, tareaCentrosCosto, tareaBodegas, tareaCombos);
 
             _despachos = await tareaDespachos ?? new();
             _centrosCosto = await tareaCentrosCosto ?? new();
             _bodegas = await tareaBodegas ?? new();
+            _combosActivos = (await tareaCombos ?? new()).Where(c => c.Estado != "Inactivo").ToList();
         }
         catch (Exception ex)
         {
@@ -236,6 +252,41 @@ else
             await ApiClient.PostAsync<AnularDespachoRequest, object?>($"api/logistica/despachos/{despacho.DespachoID}/anular", request);
             Snackbar.Add("Despacho anulado. El stock fue devuelto a la bodega de origen.", Severity.Success);
             await CargarDespachosAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task GenerarFacturaDesdeDespachoAsync(DespachoItem despacho)
+    {
+        var centrosCostoBasicos = _centrosCosto
+            .Select(c => new CentroCostoBasicoItem(c.CentroCostoID, c.Nombre, c.TieneVisions))
+            .ToList();
+
+        var parametros = new DialogParameters<FacturaDialog>
+        {
+            { x => x.CombosActivos, _combosActivos },
+            { x => x.CentrosCosto, centrosCostoBasicos },
+            { x => x.UsaVisions, ConfiguracionEmpresa.UsaVisions },
+            { x => x.ClienteIdPre, despacho.ClienteID },
+            { x => x.ClienteNombrePre, despacho.Cliente },
+            { x => x.CentroCostoIdPre, despacho.CentroCostoID },
+        };
+
+        var dialogo = await DialogService.ShowAsync<FacturaDialog>(
+            $"Nueva Factura — Despacho GUIA-{despacho.DespachoID:000000}", parametros,
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true });
+
+        var resultado = await dialogo.Result;
+        if (resultado is null || resultado.Canceled) return;
+
+        try
+        {
+            var request = (CrearFacturaRequest)resultado.Data!;
+            await ApiClient.PostAsync<CrearFacturaRequest, object?>("api/facturacion/facturas", request);
+            Snackbar.Add("Factura generada correctamente.", Severity.Success);
         }
         catch (HttpRequestException ex)
         {

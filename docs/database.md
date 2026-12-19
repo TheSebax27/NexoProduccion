@@ -19,6 +19,7 @@
 |---|---|
 | `Auditoria` | Trazabilidad de cambios en registros críticos |
 | `catalogo` | Catálogos maestros (artículos, proveedores, unidades) — minúscula por legacy. **Clientes ya NO vive aquí, se movió a `Crm`** (agosto 2026) |
+| `Comercio` | Tienda online: pedidos, líneas y configuración por centro de costo (dic 2026) |
 | `Compras` | Órdenes de compra y recepción |
 | `Crm` | Clientes (contactos comerciales) y bitácora de interacciones (agosto 2026) — movido desde `Catalogo.Clientes` vía `ALTER SCHEMA TRANSFER` |
 | `Integracion` | Eventos de sincronización con Visions ERP |
@@ -524,8 +525,10 @@ Propuesta formal con líneas artículo+cantidad+precio, mismo patrón que `Factu
 | Columna (`CotizacionLineas`) | Tipo | Restricciones |
 |---|---|---|
 | `LineaID` | int PK IDENTITY | |
+| `LineaID` | int PK IDENTITY | |
 | `CotizacionID` | int NOT NULL FK → `Crm.Cotizaciones` | |
 | `ArticuloID` | int NOT NULL FK → `Catalogo.Articulos` | |
+| `ComboID` | int NULL | Referencia a combo (si la línea es un combo) |
 | `Cantidad` | decimal(18,4) NOT NULL | |
 | `PrecioUnitario` | decimal(18,2) NOT NULL | |
 
@@ -1543,3 +1546,49 @@ Días de trabajo por horario base. Cada fila = un día de semana con su entrada/
 7. **`FacturasExportadasVisions` PK** es `(FacturaID, CentroCostoID)`, no `FacturaID` solo.
 8. **`TipDoc='COTIZACION'`** en `Facturacion.Facturas` = registro staging; no reduce stock, no exportar a VISIONS. Filtrar con `TipDoc <> 'COTIZACION'` en queries de ventas/dashboard.
 9. **`IComisionesService`** debe estar registrado en `Program.cs` — bug corregido oct 2026.
+
+
+---
+
+## 12. Schema `Textil` — Diciembre 2026
+
+Creado por `patch_textil_v1.sql`. Activo solo cuando `Organizacion.ConfiguracionEmpresa.SistemaTextil = 1`.
+
+### `Textil.VarianteEjes`
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `EjeID` | int PK IDENTITY | |
+| `Nombre` | nvarchar(50) NOT NULL | 'Talla', 'Color', etc. |
+| `Orden` | int NOT NULL DEFAULT 0 | |
+| `Activo` | bit NOT NULL DEFAULT 1 | |
+
+Seed: EjeID=1 → Talla, EjeID=2 → Color.
+
+### `Textil.VarianteOpciones`
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `OpcionID` | int PK IDENTITY | |
+| `EjeID` | int NOT NULL FK → `Textil.VarianteEjes` | |
+| `Valor` | nvarchar(50) NOT NULL | 'S', 'M', 'Rojo', etc. |
+| `Codigo` | nvarchar(10) NOT NULL | Código corto para Referencia: 'S', 'M', 'RJ', 'AZ' |
+| `Orden` | int NOT NULL DEFAULT 0 | |
+| `Activo` | bit NOT NULL DEFAULT 1 | |
+
+Seed: Tallas XS/S/M/L/XL/XXL/2XL/3XL + Colores Blanco/Negro/Gris/Azul/Rojo/Verde/Amarillo/Rosado/Naranja/Morado/Cafe/Beige.
+
+### Columnas en `Catalogo.Tarjetas` para variantes
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `ArticuloPadreID` | int NULL FK → Catalogo.Tarjetas | NULL = artículo raíz; != NULL = variante hija |
+| `NombreVariante` | nvarchar(100) NULL | Etiqueta visible: 'M \| Azul', 'S \| Rojo', etc. |
+
+Ambas columnas ya existen en `nexosql_compat2016.sql`. Creación por patch solo si no existen.
+
+**Reglas de negocio:**
+- Artículos con `ArticuloPadreID IS NOT NULL` se excluyen del catálogo principal (`ListarArticulosAsync`).
+- `BuscarArticulosAsync` (usado en facturas/despacho) NO filtra — variantes son seleccionables en ventas.
+- Cada variante tiene su propio `Referencia` generada como `{PadreRef}-{TallaCodigo}-{ColorCodigo}`.
+- El agente sync empuja variantes a VISIONS como productos normales (cada una = una TARJETA independiente).

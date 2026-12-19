@@ -392,12 +392,20 @@
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
     {
         _tituloPagina = ObtenerTituloPagina();
+        _errorBoundary?.Recover();
         InvokeAsync(async () =>
         {
             // Elimina overlays huérfanos (dialogs que crashearon sin llamar Close).
             try { await JS.InvokeVoidAsync("nexoCleanupOrphanedOverlays"); } catch { }
             if (AuthState.EstaLogueado && !ConfiguracionEmpresa.Cargado)
                 await ConfiguracionEmpresa.CargarAsync();
+            // En móvil cerrar el sidebar después de navegar
+            try
+            {
+                var w = await JS.InvokeAsync<int>("nexoGetWindowWidth");
+                if (w < 960) _menuAbierto = false;
+            }
+            catch { }
             StateHasChanged();
         });
     }
@@ -487,6 +495,17 @@
         await Task.Delay(150);
         _mostrarResultados = false;
         StateHasChanged();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var w = await JS.InvokeAsync<int>("nexoGetWindowWidth");
+            if (w < 960) { _menuAbierto = false; StateHasChanged(); }
+        }
+        catch { }
     }
 
     private async Task CerrarSesionAsync()

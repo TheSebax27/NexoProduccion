@@ -10,6 +10,7 @@ var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddWindowsService();
 
 builder.Services.AddSingleton<IVisionsConnectionFactory, VisionsConnectionFactory>();
+builder.Services.AddSingleton<SyncStateStore>();
 
 builder.Services.AddScoped<TareaInicializarVisions>();
 builder.Services.AddScoped<TareaSincronizarConfiguracion>();
@@ -27,6 +28,7 @@ builder.Services.AddScoped<TareaSincronizarAdicionales>();
 builder.Services.AddScoped<TareaSincronizarCombos>();
 builder.Services.AddScoped<TareaExportarImagenesAVisions>();
 builder.Services.AddScoped<TareaDetectarAnulaciones>();
+builder.Services.AddScoped<TareaSincronizarStockVisions>();
 
 // HttpClient tipado: cada vez que alguien pida INexoApiClient, le dan un
 // NexoApiClient ya configurado con la URL base y el header de autenticacion.

@@ -19,6 +19,7 @@ public class AuthStateService
     private bool _sesionPersistente;
 
     public string? Token { get; private set; }
+    public string? RefreshToken { get; private set; }
     public int? UsuarioId { get; private set; }
     public string? Nombres { get; private set; }
     public string? Apellidos { get; private set; }
@@ -77,6 +78,7 @@ public class AuthStateService
     public async Task IniciarSesionAsync(LoginResponse respuesta, bool recordarme = false)
     {
         Token = respuesta.AccessToken;
+        RefreshToken = respuesta.RefreshToken;
         UsuarioId = respuesta.UsuarioId;
         Nombres = respuesta.Nombres;
         Apellidos = respuesta.Apellidos;
@@ -100,6 +102,14 @@ public class AuthStateService
         await GuardarSesionAsync();
     }
 
+    public async Task ActualizarTokenAsync(string nuevoToken, string nuevoRefreshToken, DateTime expiraEn)
+    {
+        Token = nuevoToken;
+        RefreshToken = nuevoRefreshToken;
+        ExpiraEn = expiraEn;
+        await GuardarSesionAsync();
+    }
+
     public async Task ActualizarTokenYRolAsync(string nuevoToken, DateTime expiraEn, string nuevoRol)
     {
         Token = nuevoToken;
@@ -112,6 +122,7 @@ public class AuthStateService
     public async Task CerrarSesionAsync()
     {
         Token = null;
+        RefreshToken = null;
         UsuarioId = null;
         Nombres = null;
         Apellidos = null;
@@ -162,6 +173,7 @@ public class AuthStateService
     private void CargarDatos(DatosSesion datos)
     {
         Token = datos.Token;
+        RefreshToken = datos.RefreshToken;
         UsuarioId = datos.UsuarioId;
         Nombres = datos.Nombres;
         Apellidos = datos.Apellidos;
@@ -175,13 +187,13 @@ public class AuthStateService
 
     private ValueTask GuardarSesionAsync()
     {
-        var datos = new DatosSesion(Token!, UsuarioId, Nombres!, Apellidos!, NombreCompleto!, Rol!, CentroCostoId, FotoPerfilBase64, FotoPerfilContentType, ExpiraEn);
+        var datos = new DatosSesion(Token!, RefreshToken, UsuarioId, Nombres!, Apellidos!, NombreCompleto!, Rol!, CentroCostoId, FotoPerfilBase64, FotoPerfilContentType, ExpiraEn);
         return _sesionPersistente
             ? _localStorage.SetAsync(ClaveStorage, datos)
             : _sessionStorage.SetAsync(ClaveStorage, datos);
     }
 
     private record DatosSesion(
-        string Token, int? UsuarioId, string Nombres, string Apellidos, string NombreCompleto, string Rol, int? CentroCostoId,
+        string Token, string? RefreshToken, int? UsuarioId, string Nombres, string Apellidos, string NombreCompleto, string Rol, int? CentroCostoId,
         string? FotoPerfilBase64, string? FotoPerfilContentType, DateTime? ExpiraEn = null);
 }

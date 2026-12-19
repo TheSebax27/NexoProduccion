@@ -16,7 +16,9 @@ public class Worker : BackgroundService
     private TimeSpan _backoffActual = TimeSpan.Zero;
 
     private readonly string _version;
-    // Timestamp de la ultima sync de clientes exitosa (persiste durante la vida del servicio).
+    // Timestamp de la ultima sync de clientes exitosa. Se persiste en sync-state.json para que un
+    // reinicio envie solo lo editado en NEXO mientras el agente estuvo apagado. null = primera vez
+    // o reproceso: Visions manda y NEXO → Visions solo inserta NITs faltantes.
     private DateTime? _ultimaSyncClientes;
     private DateTime? _ultimaSyncCombos;
     // Timestamps para el sync completo Visions → NEXO (full scan, se limita a 1 vez por hora).
@@ -24,10 +26,14 @@ public class Worker : BackgroundService
     private DateTime _ultimaSyncVisionsANexoProveedores = DateTime.MinValue;
     private static readonly TimeSpan IntervaloSyncVisionsANexo = TimeSpan.FromHours(1);
 
-    public Worker(IServiceProvider serviceProvider, ILogger<Worker> logger, IConfiguration configuration)
+    private readonly SyncStateStore _estado;
+
+    public Worker(IServiceProvider serviceProvider, ILogger<Worker> logger, IConfiguration configuration, SyncStateStore estado)
     {
         _serviceProvider = serviceProvider;
         _logger = logger;
+        _estado = estado;
+        _ultimaSyncClientes = estado.UltimaSyncClientes;
         _version = configuration.GetValue<string>("Sync:AgentVersion") ?? "1.0.0";
 
         var segundos = configuration.GetValue<int>("Sync:IntervalSeconds", 0);
@@ -126,6 +132,11 @@ public class Worker : BackgroundService
                         await connVisions.ExecuteAsync("DELETE FROM dbo.NEXO_VentasExportadasPrecios WHERE CENTROCOSTO = @CC", param);
                         await apiClient.ResetPurgaVisionsAsync(stoppingToken);
                         _logger.LogInformation("Purga Visions completada para CENTROCOSTO {CC}.", centroCostoVisions);
+
+                        // Sincronizar InventarioStock directamente desde TARJETA.EXISTENCIAS
+                        // para evitar que el replay de MOVDETALLES deje stock incorrecto.
+                        var tareaStockSync = scope.ServiceProvider.GetRequiredService<TareaSincronizarStockVisions>();
+                        await tareaStockSync.EjecutarAsync(centroCostoVisions.Value, stoppingToken);
                     }
                     catch (Exception exPurga)
                     {
@@ -160,7 +171,7 @@ public class Worker : BackgroundService
                         {
                             _ultimaSyncVisionsANexoClientes = DateTime.MinValue;
                             _ultimaSyncClientes = null;
-                            _logger.LogInformation("Reproceso clientes: forzando full-scan Visions→NEXO");
+                            _logger.LogInformation("Reproceso clientes: forzando full-scan Visions→NEXO (NEXO→Visions solo insertara NITs faltantes)");
                         }
 
                         if (reprocesarProveedores)
@@ -271,8 +282,13 @@ public class Worker : BackgroundService
                     var syncVisionsProveedores = ahora - _ultimaSyncVisionsANexoProveedores >= IntervaloSyncVisionsANexo;
 
                     var tareaClientes = scope.ServiceProvider.GetRequiredService<TareaSincronizarClientes>();
+                    // Se toma la hora ANTES de consultar: lo editado en NEXO durante el sync entra en el siguiente ciclo.
+                    var inicioSyncClientes = DateTime.Now; // GETDATE() en SQL es hora local; UtcNow causaba comparacion incorrecta
                     await tareaClientes.EjecutarAsync(_ultimaSyncClientes, stoppingToken, incluirVisionsANexo: syncVisionsClientes);
-                    _ultimaSyncClientes = DateTime.Now; // GETDATE() en SQL es hora local; UtcNow causaba comparacion incorrecta
+                    // Si el servicio se esta deteniendo el sync pudo quedar a medias: no avanzar la marca.
+                    stoppingToken.ThrowIfCancellationRequested();
+                    _ultimaSyncClientes = inicioSyncClientes;
+                    _estado.UltimaSyncClientes = inicioSyncClientes;
                     if (syncVisionsClientes) _ultimaSyncVisionsANexoClientes = DateTime.UtcNow;
 
                     // 6b. Proveedores Visions → NEXO y NEXO → Visions.
@@ -354,6 +370,19 @@ public class Worker : BackgroundService
                     catch (Exception exPed)
                     {
                         _logger.LogError(exPed, "Fallo en sync pedidos NEXO→Visions");
+                    }
+
+                    // 11. Sincronizar InventarioStock con TARJETA.EXISTENCIAS de Visions.
+                    //     Siempre al final del ciclo: garantiza que el stock de NEXO queda
+                    //     igual a Visions aunque KardexMovimientos tenga datos históricos malos.
+                    try
+                    {
+                        var tareaStockSync = scope.ServiceProvider.GetRequiredService<TareaSincronizarStockVisions>();
+                        await tareaStockSync.EjecutarAsync(centroCostoVisions!.Value, stoppingToken);
+                    }
+                    catch (Exception exStock)
+                    {
+                        _logger.LogError(exStock, "Fallo en sync stock Visions→NEXO");
                     }
                 }
             }

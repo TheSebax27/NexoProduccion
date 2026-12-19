@@ -39,6 +39,8 @@ public record RecetaResumen(
 
 public record RecetasPageResponse(List<RecetaResumen> Items, int Total);
 
+public record ImportarRecetasResult(int Creadas, int Omitidas, List<string> Errores);
+
 public record RecetaDetalleItem(
     int RecetaDetalleID,
     int InsumoID,

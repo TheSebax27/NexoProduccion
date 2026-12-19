@@ -22,6 +22,7 @@ public interface IAsistenciaService
     Task MarcarManualAsync(int registradorUsuarioId, MarcarManualRequest request);
 
     Task<IEnumerable<RegistroAsistenciaItem>> ListarAsync(int? empleadoId, DateOnly? desde, DateOnly? hasta);
+    Task<IEnumerable<ResumenMensualAsistenciaItem>> ObtenerResumenMensualAsync(int? empleadoId, int año, int mes);
 
     Task ActualizarHorarioAsync(int horarioId, CrearHorarioRequest r);
     Task EliminarHorarioAsync(int horarioId);
@@ -439,6 +440,34 @@ public class AsistenciaService(IDbConnectionFactory db) : IAsistenciaService
               AND (@hastaDate IS NULL OR r.Fecha<=@hastaDate)
             ORDER BY r.Fecha DESC, e.Apellidos
             """, new { empleadoId, desdeDate, hastaDate });
+    }
+
+    public async Task<IEnumerable<ResumenMensualAsistenciaItem>> ObtenerResumenMensualAsync(int? empleadoId, int año, int mes)
+    {
+        using var conn = db.CreateConnection();
+        return await conn.QueryAsync<ResumenMensualAsistenciaItem>("""
+            SELECT r.EmpleadoID,
+                   e.Nombres+' '+e.Apellidos AS NombreCompleto,
+                   COUNT(*) AS DiasTrabajados,
+                   ISNULL(SUM(
+                     CASE
+                       WHEN r.HoraEntrada IS NOT NULL AND r.HoraSalida2 IS NOT NULL
+                            THEN CAST(DATEDIFF(MINUTE,r.HoraEntrada,r.HoraSalida) + DATEDIFF(MINUTE,r.HoraEntrada2,r.HoraSalida2) AS FLOAT)/60.0
+                       WHEN r.HoraEntrada IS NOT NULL AND r.HoraSalida IS NOT NULL
+                            THEN CAST(DATEDIFF(MINUTE,r.HoraEntrada,r.HoraSalida) AS FLOAT)/60.0
+                       ELSE 0
+                     END
+                   ), 0) AS TotalHorasEfectivas,
+                   ISNULL(SUM(r.MinutosTardanza), 0) AS MinutosTardanzaTotal,
+                   COUNT(CASE WHEN r.MinutosTardanza > 0 THEN 1 END) AS DiasConTardanza
+            FROM Rrhh.RegistroAsistencia r
+            JOIN Rrhh.Empleados e ON e.EmpleadoID = r.EmpleadoID
+            WHERE (@empleadoId IS NULL OR r.EmpleadoID = @empleadoId)
+              AND YEAR(r.Fecha) = @año
+              AND MONTH(r.Fecha) = @mes
+            GROUP BY r.EmpleadoID, e.Nombres, e.Apellidos
+            ORDER BY e.Apellidos, e.Nombres
+            """, new { empleadoId, año, mes });
     }
 
     public async Task ActualizarHorarioAsync(int horarioId, CrearHorarioRequest r)

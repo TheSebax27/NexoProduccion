@@ -1,0 +1,153 @@
+@page "/marketplace/productos"
+@attribute [Authorize]
+@inject INexoApiClient ApiClient
+@inject ISnackbar Snackbar
+@using NexoWeb.Common.Dtos
+
+<PageTitle>Productos Tienda - NEXO</PageTitle>
+
+<div class="nexo-page-hero">
+    <div class="nexo-page-hero__left">
+        <div class="nexo-page-hero__accent"></div>
+        <div>
+            <p class="nexo-page-hero__module">Marketplace</p>
+            <h1 class="nexo-page-hero__title">Productos Tienda</h1>
+        </div>
+    </div>
+    <div class="d-flex align-center gap-2">
+        @if (_seleccionados.Any())
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small"
+                       OnClick="@(() => ToggleMasivoAsync(true))">
+                Mostrar (@_seleccionados.Count)
+            </MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small"
+                       OnClick="@(() => ToggleMasivoAsync(false))">
+                Ocultar (@_seleccionados.Count)
+            </MudButton>
+        }
+    </div>
+</div>
+
+<MudPaper Class="pa-4 mb-4" Elevation="0">
+    <div class="d-flex align-center gap-3 flex-wrap">
+        <MudTextField @bind-Value="_busqueda" Placeholder="Buscar nombre o referencia..."
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                      Clearable Immediate Class="flex-1" style="min-width:200px" />
+        <MudSelect T="bool?" @bind-Value="_filtroVisibilidad" Label="Visibilidad" Style="width:160px">
+            <MudSelectItem T="bool?" Value="@((bool?)null)">Todos</MudSelectItem>
+            <MudSelectItem T="bool?" Value="@((bool?)true)">Visibles</MudSelectItem>
+            <MudSelectItem T="bool?" Value="@((bool?)false)">Ocultos</MudSelectItem>
+        </MudSelect>
+        <MudSelect T="bool?" @bind-Value="_filtroStock" Label="Stock" Style="width:160px">
+            <MudSelectItem T="bool?" Value="@((bool?)null)">Todos</MudSelectItem>
+            <MudSelectItem T="bool?" Value="@((bool?)true)">Con stock</MudSelectItem>
+            <MudSelectItem T="bool?" Value="@((bool?)false)">Sin stock</MudSelectItem>
+        </MudSelect>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CargarAsync"
+                   StartIcon="@Icons.Material.Filled.Search">Filtrar</MudButton>
+    </div>
+</MudPaper>
+
+@if (_cargando)
+{
+    <MudProgressLinear Indeterminate Color="Color.Primary" />
+}
+else
+{
+    <MudTable Items="_productos" Hover Dense Striped MultiSelection
+              @bind-SelectedItems="_seleccionados" Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh></MudTh>
+            <MudTh>Nombre</MudTh>
+            <MudTh>Referencia</MudTh>
+            <MudTh>Precio</MudTh>
+            <MudTh>Stock</MudTh>
+            <MudTh>Categoría</MudTh>
+            <MudTh>Variantes</MudTh>
+            <MudTh>Visible en tienda</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd>
+                @if (!string.IsNullOrWhiteSpace(context.ImagenUrl))
+                {
+                    <img src="@context.ImagenUrl" style="width:36px;height:36px;object-fit:cover;border-radius:4px" />
+                }
+                else
+                {
+                    <MudIcon Icon="@Icons.Material.Filled.ImageNotSupported" Color="Color.Default" Size="Size.Small" />
+                }
+            </MudTd>
+            <MudTd>@context.Nombre</MudTd>
+            <MudTd><code>@context.Referencia</code></MudTd>
+            <MudTd>$@context.PPublico.ToString("N0")</MudTd>
+            <MudTd>
+                @if (context.Stock <= 0)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Error">Agotado</MudChip>
+                }
+                else
+                {
+                    <span>@context.Stock</span>
+                }
+            </MudTd>
+            <MudTd>@(context.GrupoMayor ?? "—")</MudTd>
+            <MudTd>
+                @if (context.VariantesCount > 0)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Secondary">@context.VariantesCount variantes</MudChip>
+                }
+            </MudTd>
+            <MudTd>
+                <MudSwitch T="bool" Value="context.VisibleTienda" Color="Color.Success"
+                           ValueChanged="@(v => ToggleUnoAsync(context, v))" />
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    private List<ProductoTiendaItem> _productos = new();
+    private HashSet<ProductoTiendaItem> _seleccionados = new();
+    private bool _cargando;
+    private string? _busqueda;
+    private bool? _filtroVisibilidad;
+    private bool? _filtroStock;
+
+    protected override async Task OnInitializedAsync() => await CargarAsync();
+
+    private async Task CargarAsync()
+    {
+        _cargando = true;
+        var query = $"api/marketplace/productos?soloVisibles={_filtroVisibilidad?.ToString().ToLower() ?? ""}" +
+                    $"&soloConStock={_filtroStock?.ToString().ToLower() ?? ""}" +
+                    $"&busqueda={Uri.EscapeDataString(_busqueda ?? "")}";
+        _productos = (await ApiClient.GetAsync<List<ProductoTiendaItem>>(query))?.ToList() ?? new();
+        _seleccionados.Clear();
+        _cargando = false;
+    }
+
+    private async Task ToggleUnoAsync(ProductoTiendaItem item, bool visible)
+    {
+        await ApiClient.PutAsync($"api/marketplace/productos/{item.ArticuloID}/visibilidad",
+            new ToggleVisibilidadRequest(visible));
+        item = item with { VisibleTienda = visible };
+        var idx = _productos.FindIndex(p => p.ArticuloID == item.ArticuloID);
+        if (idx >= 0) _productos[idx] = item;
+        Snackbar.Add(visible ? "Producto visible en tienda." : "Producto oculto.", Severity.Success);
+    }
+
+    private async Task ToggleMasivoAsync(bool visible)
+    {
+        var ids = _seleccionados.Select(p => p.ArticuloID).ToArray();
+        await ApiClient.PutAsync("api/marketplace/productos/visibilidad-masiva",
+            new ToggleVisibilidadMasivoRequest(ids, visible));
+        foreach (var id in ids)
+        {
+            var idx = _productos.FindIndex(p => p.ArticuloID == id);
+            if (idx >= 0) _productos[idx] = _productos[idx] with { VisibleTienda = visible };
+        }
+        _seleccionados.Clear();
+        Snackbar.Add($"{ids.Length} productos actualizados.", Severity.Success);
+    }
+}

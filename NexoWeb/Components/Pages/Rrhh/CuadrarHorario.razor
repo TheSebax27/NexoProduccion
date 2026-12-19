@@ -266,7 +266,7 @@
         };
         var dlg = await Dialog.ShowAsync<PlantillaHorarioDialog>("Nueva plantilla", prms, _optsSmall);
         var res = await dlg.Result;
-        if (!res.Canceled)
+        if (res is { Canceled: false })
             _plantillas = await Api.GetAsync<List<PlantillaHorarioItem>>("api/rrhh/cuadre/plantillas") ?? [];
     }
 
@@ -280,7 +280,7 @@
         };
         var dlg = await Dialog.ShowAsync<PlantillaHorarioDialog>("Editar plantilla", prms, _optsSmall);
         var res = await dlg.Result;
-        if (!res.Canceled)
+        if (res is { Canceled: false })
             _plantillas = await Api.GetAsync<List<PlantillaHorarioItem>>("api/rrhh/cuadre/plantillas") ?? [];
     }
 
@@ -308,7 +308,7 @@
         };
         var dlg = await Dialog.ShowAsync<RestriccionesHorarioDialog>($"Reglas — {p.Nombre}", prms, _optsMedium);
         var res = await dlg.Result;
-        if (!res.Canceled)
+        if (res is { Canceled: false })
             _plantillas = await Api.GetAsync<List<PlantillaHorarioItem>>("api/rrhh/cuadre/plantillas") ?? [];
     }
 
@@ -323,7 +323,7 @@
         };
         var dlg = await Dialog.ShowAsync<GenerarHorarioDialog>($"Generar horario — {p.Nombre}", prms, _optsSmall);
         var res = await dlg.Result;
-        if (!res.Canceled)
+        if (res is { Canceled: false })
             _generados = await Api.GetAsync<List<HorarioGeneradoResumen>>("api/rrhh/cuadre/generados") ?? [];
     }
 
@@ -335,7 +335,7 @@
         };
         var dlg = await Dialog.ShowAsync<MasivoHorarioDialog>($"Generar masivo — {p.Nombre}", prms, _optsSmall);
         var res = await dlg.Result;
-        if (!res.Canceled)
+        if (res is { Canceled: false })
             _generados = await Api.GetAsync<List<HorarioGeneradoResumen>>("api/rrhh/cuadre/generados") ?? [];
     }
 

@@ -16,6 +16,7 @@ public interface IFacturacionService
     Task<IEnumerable<FacturaLineaItem>> ListarLineasAsync(int facturaId);
     Task<IEnumerable<FacturaLineaStockItem>> ObtenerStockLineasAsync(int facturaId);
     Task DescontarStockAsync(int facturaId, int usuarioId);
+    Task<(int procesadas, int fallidas)> DescontarStockPendientesAsync(int usuarioId);
     Task ConfirmarVisionsAsync(int facturaId);
     Task<int> ContarStockFallidoAsync();
 
@@ -309,7 +310,39 @@ public class FacturacionService : IFacturacionService
     {
         using var connection = _db.CreateConnection();
         return await connection.ExecuteScalarAsync<int>(
-            "SELECT COUNT(*) FROM Facturacion.Facturas WHERE VisionsConfirmado = 1 AND StockDescontado = 0");
+            "SELECT COUNT(*) FROM Facturacion.Facturas WHERE VisionsConfirmado = 1 AND StockDescontado = 0 AND ISNULL(TipDoc,'') <> 'COTIZACION'");
+    }
+
+    public async Task<(int procesadas, int fallidas)> DescontarStockPendientesAsync(int usuarioId)
+    {
+        using var connection = _db.CreateConnection();
+
+        var pendientes = (await connection.QueryAsync<int>(
+            "SELECT FacturaID FROM Facturacion.Facturas WHERE VisionsConfirmado = 1 AND StockDescontado = 0 AND ISNULL(TipDoc,'') <> 'COTIZACION'")).ToList();
+
+        var ventaDesdeReceta = await connection.ExecuteScalarAsync<bool>(
+            "SELECT ISNULL(VentaDesdeReceta, 0) FROM Organizacion.ConfiguracionEmpresa WHERE ConfiguracionID = 1");
+        var venderSinStock = await connection.ExecuteScalarAsync<bool>(
+            "SELECT ISNULL(VenderSinStock, 0) FROM Organizacion.ConfiguracionEmpresa WHERE ConfiguracionID = 1");
+        var spName = ventaDesdeReceta
+            ? "Facturacion.sp_DescontarStockFactura_Receta"
+            : "Facturacion.sp_DescontarStockFactura";
+
+        int procesadas = 0, fallidas = 0;
+        foreach (var facturaId in pendientes)
+        {
+            try
+            {
+                var p = new DynamicParameters();
+                p.Add("FacturaID", facturaId);
+                p.Add("UsuarioID", usuarioId);
+                p.Add("IgnorarStock", venderSinStock);
+                await connection.ExecuteAsync(spName, p, commandType: System.Data.CommandType.StoredProcedure);
+                procesadas++;
+            }
+            catch { fallidas++; }
+        }
+        return (procesadas, fallidas);
     }
 
     public async Task DescontarStockAsync(int facturaId, int usuarioId)

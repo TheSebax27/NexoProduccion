@@ -86,6 +86,8 @@ public record RecetaDetalleItem(
     int Orden
 );
 
+public record ImportarRecetasResult(int Creadas, int Omitidas, List<string> Errores);
+
 public record DetalleRecetaRequest(
     int InsumoID,
     decimal CantidadRequerida,

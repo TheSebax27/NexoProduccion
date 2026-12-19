@@ -330,7 +330,6 @@
     private string? _nitBusqueda;
     private ClienteItem? _clienteEncontrado;
     private bool _nitNoEncontrado;
-    private bool _buscandoNit;
     private bool _ccTieneVisions;
     private DateTime? _fecha = DateTime.Today;
     private string? _notas;
@@ -364,7 +363,6 @@
         _clienteId = null;
         if (string.IsNullOrWhiteSpace(_nitBusqueda)) return;
 
-        _buscandoNit = true;
         StateHasChanged();
         try
         {
@@ -383,7 +381,6 @@
         }
         finally
         {
-            _buscandoNit = false;
         }
     }
 

@@ -56,3 +56,9 @@ public record RegistroAsistenciaItem(
     int? MinutosTardanza, double? HorasEfectivas,
     DateTime? HoraEntrada2, DateTime? HoraSalida2
 );
+
+public record ResumenMensualAsistenciaItem(
+    int EmpleadoID, string NombreCompleto,
+    int DiasTrabajados, double TotalHorasEfectivas,
+    int MinutosTardanzaTotal, int DiasConTardanza
+);

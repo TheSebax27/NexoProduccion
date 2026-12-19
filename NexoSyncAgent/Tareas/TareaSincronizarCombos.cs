@@ -104,26 +104,37 @@ public class TareaSincronizarCombos
                         });
                 }
 
-                // Reemplazar líneas
-                await conn.ExecuteAsync(
-                    "DELETE FROM dbo.NEXO_CombosLineas WHERE ComboID = @ComboID",
-                    new { ComboID = localComboId });
-
-                int orden = 0;
-                foreach (var item in combo.Items)
+                // Reemplazar líneas en transacción: si falla a mitad, el combo no queda incompleto
+                if (conn.State != System.Data.ConnectionState.Open) conn.Open();
+                using var tx = conn.BeginTransaction();
+                try
                 {
                     await conn.ExecuteAsync(
-                        """
-                        INSERT INTO dbo.NEXO_CombosLineas (ComboID, Orden, Referencia, Cantidad)
-                        VALUES (@ComboID, @Orden, @Referencia, @Cantidad)
-                        """,
-                        new
-                        {
-                            ComboID    = localComboId,
-                            Orden      = orden++,
-                            Referencia = item.ReferenciaVisions ?? "",
-                            Cantidad   = item.Cantidad
-                        });
+                        "DELETE FROM dbo.NEXO_CombosLineas WHERE ComboID = @ComboID",
+                        new { ComboID = localComboId }, tx);
+
+                    int orden = 0;
+                    foreach (var item in combo.Items)
+                    {
+                        await conn.ExecuteAsync(
+                            """
+                            INSERT INTO dbo.NEXO_CombosLineas (ComboID, Orden, Referencia, Cantidad)
+                            VALUES (@ComboID, @Orden, @Referencia, @Cantidad)
+                            """,
+                            new
+                            {
+                                ComboID    = localComboId,
+                                Orden      = orden++,
+                                Referencia = item.ReferenciaVisions ?? "",
+                                Cantidad   = item.Cantidad
+                            }, tx);
+                    }
+                    tx.Commit();
+                }
+                catch
+                {
+                    tx.Rollback();
+                    throw;
                 }
 
                 // Marcar ExportadoVisions en NEXO

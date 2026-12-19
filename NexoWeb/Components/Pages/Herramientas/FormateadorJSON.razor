@@ -1,0 +1,104 @@
+@page "/herramientas/json"
+@attribute [Authorize]
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Formateador JSON — NEXO</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.False" Class="py-6" Style="max-width:900px">
+
+    <div class="d-flex align-center gap-3 mb-4">
+        <MudIcon Icon="@Icons.Material.Filled.DataObject" Style="font-size:2rem; color:var(--mud-palette-primary)" />
+        <div>
+            <MudText Typo="Typo.h5" Class="font-weight-bold">Formateador / Validador JSON</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Formatea, minifica y valida JSON al instante. Sin servidor.</MudText>
+        </div>
+    </div>
+
+    <MudGrid>
+        <MudItem xs="12" md="6">
+            <MudPaper Elevation="0" Class="pa-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:12px; height:100%;">
+                <div class="d-flex justify-space-between align-center mb-2">
+                    <MudText Typo="Typo.subtitle2">Entrada</MudText>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="Limpiar">Limpiar</MudButton>
+                </div>
+                <MudTextField T="string" @bind-Value="_entrada" Lines="20" Variant="Variant.Outlined" FullWidth="true"
+                              Placeholder='{"clave": "valor"}' Style="font-family:var(--n-font-mono); font-size:0.8rem;" />
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudPaper Elevation="0" Class="pa-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:12px; height:100%;">
+                <div class="d-flex justify-space-between align-center mb-2">
+                    <MudText Typo="Typo.subtitle2">Resultado</MudText>
+                    @if (_salida is not null)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ContentCopy"
+                                   OnClick="CopiarSalida">Copiar</MudButton>
+                    }
+                </div>
+                @if (_error is not null)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@_error</MudAlert>
+                }
+                <MudTextField T="string" Value="@_salida" ReadOnly="true" Lines="20"
+                              Variant="Variant.Outlined" FullWidth="true"
+                              Style="font-family:var(--n-font-mono); font-size:0.8rem;" />
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    <div class="d-flex gap-2 mt-4" style="flex-wrap:wrap">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.FormatAlignLeft"
+                   OnClick="Formatear" Disabled="@string.IsNullOrWhiteSpace(_entrada)">
+            Formatear (indent 2)
+        </MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Compress"
+                   OnClick="Minificar" Disabled="@string.IsNullOrWhiteSpace(_entrada)">
+            Minificar
+        </MudButton>
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.CheckCircle"
+                   OnClick="Validar" Disabled="@string.IsNullOrWhiteSpace(_entrada)">
+            Solo validar
+        </MudButton>
+    </div>
+
+</MudContainer>
+
+@code {
+    private string  _entrada = "";
+    private string? _salida;
+    private string? _error;
+
+    private async Task Formatear()
+    {
+        _error = null; _salida = null;
+        try { _salida = await JS.InvokeAsync<string>("nexoFormatearJSON", _entrada); }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task Minificar()
+    {
+        _error = null; _salida = null;
+        try { _salida = await JS.InvokeAsync<string>("nexoMinificarJSON", _entrada); }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task Validar()
+    {
+        _error = null; _salida = null;
+        try
+        {
+            await JS.InvokeAsync<string>("nexoFormatearJSON", _entrada);
+            Snackbar.Add("JSON válido.", Severity.Success);
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task CopiarSalida()
+    {
+        if (_salida is not null)
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _salida);
+    }
+
+    private void Limpiar() { _entrada = ""; _salida = null; _error = null; }
+}

@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
+using System.Threading.RateLimiting;
 using Microsoft.OpenApi;
 using Microsoft.OpenApi.Models;
 using NexoApi.Common.Data;
@@ -147,15 +149,20 @@ builder.Services.AddScoped<IMaquinariaService, MaquinariaService>();
 builder.Services.AddScoped<IEmpleadoProduccionService, EmpleadoProduccionService>();
 builder.Services.AddScoped<IComboService, ComboService>();
 builder.Services.AddScoped<ISeguridadService, SeguridadService>();
+builder.Services.AddScoped<NexoApi.Common.Security.IAccionesAuthService, NexoApi.Common.Security.AccionesAuthService>();
+builder.Services.AddScoped<NexoApi.Common.Security.ITokenVersionService, NexoApi.Common.Security.TokenVersionService>();
+builder.Services.AddScoped<NexoApi.Common.Middleware.TokenVersionMiddleware>();
 builder.Services.AddScoped<NexoApi.Features.Finanzas.IFinanzasService, NexoApi.Features.Finanzas.FinanzasService>();
 builder.Services.AddScoped<NexoApi.Features.Soporte.ISoporteService, NexoApi.Features.Soporte.SoporteService>();
 builder.Services.AddScoped<NexoApi.Features.Formularios.IFormulariosService, NexoApi.Features.Formularios.FormulariosService>();
+builder.Services.AddSingleton<NexoApi.Features.Herramientas.HerramientasService>();
 builder.Services.AddScoped<NexoApi.Features.Conocimiento.IConocimientoService, NexoApi.Features.Conocimiento.ConocimientoService>();
 builder.Services.AddScoped<NexoApi.Features.Reportes.IReportesService, NexoApi.Features.Reportes.ReportesService>();
 builder.Services.AddScoped<NexoApi.Features.Comisiones.IComisionesService, NexoApi.Features.Comisiones.ComisionesService>();
 builder.Services.AddScoped<NexoApi.Features.Rrhh.IHorarioCuadreService, NexoApi.Features.Rrhh.HorarioCuadreService>();
 builder.Services.AddScoped<NexoApi.Features.Rrhh.HorarioCuadrePdfService>();
 builder.Services.AddScoped<NexoApi.Features.Chatbot.IChatbotService, NexoApi.Features.Chatbot.ChatbotService>();
+builder.Services.AddScoped<NexoApi.Features.Marketplace.IMarketplaceService, NexoApi.Features.Marketplace.MarketplaceService>();
 builder.Services.AddScoped<NexoApi.Features.Documentos.IDocumentosService, NexoApi.Features.Documentos.DocumentosService>();
 builder.Services.AddHttpClient<NexoApi.Features.WhatsApp.IWhatsAppService, NexoApi.Features.WhatsApp.WhatsAppService>();
 
@@ -197,6 +204,38 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddAuthorization();
 builder.Services.AddMemoryCache();
 
+// Rate limiting: login protegido contra fuerza bruta (10 req/min por IP)
+builder.Services.AddRateLimiter(options =>
+{
+    options.AddFixedWindowLimiter("login", o =>
+    {
+        o.PermitLimit = 10;
+        o.Window = TimeSpan.FromMinutes(1);
+        o.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+        o.QueueLimit = 0;
+    });
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+});
+
+// CORS: solo dominios de NEXO ERP
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("NexoCors", policy =>
+    {
+        policy
+            .WithOrigins(
+                "https://localhost:7089",
+                "http://localhost:7089",
+                "https://localhost:5173",
+                "https://insumar.com.co",
+                "https://*.insumar.com.co")
+            .SetIsOriginAllowedToAllowWildcardSubdomains()
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .AllowCredentials();
+    });
+});
+
 // ----------------------------------------------------------------------------
 // PIPELINE DE LA APLICACIÓN
 // ----------------------------------------------------------------------------
@@ -209,17 +248,25 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+else
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseForwardedHeaders(new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
 });
+app.UseStaticFiles();
+app.UseCors("NexoCors");
+app.UseRateLimiter();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 // TenantMiddleware debe ir ANTES de UseAuthentication porque ApiKeyAuthenticationHandler
 // (usado por el agente) tambien necesita la conexion al tenant para validar la ApiKey
 // contra Integracion.AgentesSync. Si va despues, CreateConnection() falla sin connStr.
 app.UseMiddleware<TenantMiddleware>();
 app.UseAuthentication();
+app.UseMiddleware<NexoApi.Common.Middleware.TokenVersionMiddleware>();
 app.UseAuthorization();
 app.UseMiddleware<AuditoriaMiddleware>();
 app.MapControllers();

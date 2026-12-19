@@ -1,0 +1,138 @@
+@page "/herramientas/texto-audio"
+@attribute [Authorize]
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@implements IAsyncDisposable
+
+<PageTitle>Texto a Audio — NEXO</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="py-6">
+
+    <div class="d-flex align-center gap-3 mb-4">
+        <MudIcon Icon="@Icons.Material.Filled.RecordVoiceOver" Style="font-size:2rem; color:var(--mud-palette-primary)" />
+        <div>
+            <MudText Typo="Typo.h5" Class="font-weight-bold">Texto a Audio</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Lee texto en voz alta usando las voces instaladas en tu sistema.</MudText>
+        </div>
+    </div>
+
+    @if (!_ttsDisponible)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-4">
+            Tu navegador no soporta síntesis de voz. Usa Chrome, Edge o Firefox.
+        </MudAlert>
+    }
+    else
+    {
+        <MudPaper Elevation="0" Class="pa-5 mb-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:16px;">
+
+            <MudTextField @bind-Value="_texto" Label="Texto a leer"
+                          Placeholder="Escribe o pega el texto aquí..."
+                          Variant="Variant.Outlined" Lines="6" Immediate="true" Class="mb-4" />
+
+            <div class="d-flex gap-3 mb-4" style="flex-wrap:wrap">
+                <MudSelect T="string" @bind-Value="_vozSeleccionada" Label="Voz" Variant="Variant.Outlined"
+                           Style="flex:1; min-width:200px">
+                    @foreach (var voz in _voces)
+                    {
+                        <MudSelectItem Value="@voz.Nombre">@voz.Nombre (@voz.Lang)</MudSelectItem>
+                    }
+                </MudSelect>
+            </div>
+
+            <div class="d-flex gap-4 mb-4" style="flex-wrap:wrap">
+                <div style="flex:1; min-width:160px">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Velocidad: @_velocidad.ToString("F1")x</MudText>
+                    <MudSlider T="double" @bind-Value="_velocidad" Min="0.5" Max="2.0" Step="0.1" Color="Color.Primary" />
+                </div>
+                <div style="flex:1; min-width:160px">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Tono: @_tono.ToString("F1")</MudText>
+                    <MudSlider T="double" @bind-Value="_tono" Min="0.5" Max="2.0" Step="0.1" Color="Color.Primary" />
+                </div>
+            </div>
+
+            <div class="d-flex gap-3">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.PlayArrow"
+                           OnClick="Hablar"
+                           Disabled="@(string.IsNullOrWhiteSpace(_texto) || _hablando)">
+                    Reproducir
+                </MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Error"
+                           StartIcon="@Icons.Material.Filled.Stop"
+                           OnClick="Detener"
+                           Disabled="@(!_hablando)">
+                    Detener
+                </MudButton>
+            </div>
+
+            @if (_hablando)
+            {
+                <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mt-3" />
+            }
+
+        </MudPaper>
+
+        <MudAlert Severity="Severity.Info" Icon="@Icons.Material.Filled.Info">
+            Las voces disponibles dependen del sistema operativo y el navegador.
+            En Windows puedes instalar más voces en Configuración → Hora e idioma → Voz.
+        </MudAlert>
+    }
+
+</MudContainer>
+
+@code {
+    private bool    _ttsDisponible = true;
+    private string  _texto         = "";
+    private string? _vozSeleccionada;
+    private double  _velocidad     = 1.0;
+    private double  _tono          = 1.0;
+    private bool    _hablando;
+
+    private List<VozItem> _voces = new();
+    private DotNetObjectReference<TextoAudio>? _dotNetRef;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _ttsDisponible = await JS.InvokeAsync<bool>("nexoTTS.disponible");
+        if (!_ttsDisponible) { StateHasChanged(); return; }
+        _dotNetRef = DotNetObjectReference.Create(this);
+        await JS.InvokeVoidAsync("nexoTTS.esperarVoces", _dotNetRef);
+    }
+
+    [JSInvokable]
+    public async Task OnVocesListas()
+    {
+        var raw = await JS.InvokeAsync<VozRaw[]>("nexoTTS.getVoces");
+        _voces = raw.Select(v => new VozItem(v.nombre, v.lang)).ToList();
+        if (_vozSeleccionada is null && _voces.Count > 0)
+            _vozSeleccionada = _voces.FirstOrDefault(v => v.Lang.StartsWith("es"))?.Nombre ?? _voces[0].Nombre;
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void OnTTSTerminado() { _hablando = false; StateHasChanged(); }
+
+    private async Task Hablar()
+    {
+        if (string.IsNullOrWhiteSpace(_texto)) return;
+        _hablando = true;
+        await JS.InvokeVoidAsync("nexoTTS.hablar", _texto, _vozSeleccionada, _velocidad, _tono, _dotNetRef);
+    }
+
+    private async Task Detener()
+    {
+        await JS.InvokeVoidAsync("nexoTTS.detener");
+        _hablando = false;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_hablando) await JS.InvokeVoidAsync("nexoTTS.detener");
+        _dotNetRef?.Dispose();
+    }
+
+    private record VozRaw(string nombre, string lang, bool local);
+    private record VozItem(string Nombre, string Lang);
+}

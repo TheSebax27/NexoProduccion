@@ -596,6 +596,87 @@ public static class ExportService
         return ms.ToArray();
     }
 
+    public static byte[] GenerarExcelAsistencia(IEnumerable<RegistroAsistenciaItem> registros)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("Asistencia");
+
+        string[] headers =
+        {
+            "Empleado", "Fecha", "Entrada", "Método Entrada",
+            "Salida 1", "Entrada 2", "Salida 2",
+            "Horas Efectivas", "Tardanza (min)"
+        };
+        EstilizarEncabezados(ws, headers);
+
+        int row = 2;
+        foreach (var r in registros)
+        {
+            ws.Cell(row, 1).Value = r.Empleado;
+            ws.Cell(row, 2).Value = r.Fecha.ToString("dd/MM/yyyy");
+            ws.Cell(row, 3).Value = r.HoraEntrada.HasValue ? r.HoraEntrada.Value.ToString("HH:mm") : "";
+            ws.Cell(row, 4).Value = r.MetodoEntrada ?? "";
+            ws.Cell(row, 5).Value = r.HoraSalida.HasValue  ? r.HoraSalida.Value.ToString("HH:mm")  : "";
+            ws.Cell(row, 6).Value = r.HoraEntrada2.HasValue ? r.HoraEntrada2.Value.ToString("HH:mm") : "";
+            ws.Cell(row, 7).Value = r.HoraSalida2.HasValue  ? r.HoraSalida2.Value.ToString("HH:mm")  : "";
+            ws.Cell(row, 8).Value = r.HorasEfectivas.HasValue ? r.HorasEfectivas.Value : (XLCellValue)"";
+            ws.Cell(row, 9).Value = r.MinutosTardanza.HasValue ? r.MinutosTardanza.Value : (XLCellValue)"";
+
+            if (r.MinutosTardanza.HasValue && r.MinutosTardanza.Value > 0)
+                ws.Cell(row, 9).Style.Font.FontColor = XLColor.FromHtml("#D97706");
+            if (row % 2 == 0)
+                ws.Row(row).Style.Fill.BackgroundColor = XLColor.FromHtml("#F5F7FA");
+            row++;
+        }
+
+        ws.Column(8).Style.NumberFormat.Format = "#,##0.0";
+        ws.Columns().AdjustToContents();
+        ws.SheetView.FreezeRows(1);
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public static byte[] GenerarExcelResumenAsistencia(
+        IEnumerable<ResumenMensualAsistenciaItem> resumen, int año, int mes)
+    {
+        using var wb = new XLWorkbook();
+        var nombreMes = new System.Globalization.CultureInfo("es-CO")
+            .DateTimeFormat.GetMonthName(mes);
+        var ws = wb.Worksheets.Add($"Resumen {nombreMes} {año}");
+
+        string[] headers =
+        {
+            "Empleado", "Días Trabajados", "Total Horas", "Tardanza Total (min)", "Días con Tardanza"
+        };
+        EstilizarEncabezados(ws, headers);
+
+        int row = 2;
+        foreach (var r in resumen)
+        {
+            ws.Cell(row, 1).Value = r.NombreCompleto;
+            ws.Cell(row, 2).Value = r.DiasTrabajados;
+            ws.Cell(row, 3).Value = r.TotalHorasEfectivas;
+            ws.Cell(row, 4).Value = r.MinutosTardanzaTotal;
+            ws.Cell(row, 5).Value = r.DiasConTardanza;
+
+            if (r.MinutosTardanzaTotal > 0)
+                ws.Cell(row, 4).Style.Font.FontColor = XLColor.FromHtml("#D97706");
+            if (row % 2 == 0)
+                ws.Row(row).Style.Fill.BackgroundColor = XLColor.FromHtml("#F5F7FA");
+            row++;
+        }
+
+        ws.Column(3).Style.NumberFormat.Format = "#,##0.0";
+        ws.Columns().AdjustToContents();
+        ws.SheetView.FreezeRows(1);
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
     private static void EstilizarEncabezados(IXLWorksheet ws, string[] headers)
     {
         for (int i = 0; i < headers.Length; i++)

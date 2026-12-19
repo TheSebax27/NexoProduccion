@@ -196,7 +196,7 @@
             return;
         }
 
-        var request = new CrearCotizacionRequest(_clienteSeleccionado.ClienteID, null, _fecha.Value, _validoHasta, _notas, lineasValidas, _centroCostoId);
+        var request = new CrearCotizacionRequest(_clienteSeleccionado.ClienteID, null, _fecha!.Value, _validoHasta, _notas, lineasValidas, _centroCostoId);
         MudDialog.Close(DialogResult.Ok(request));
     }
 

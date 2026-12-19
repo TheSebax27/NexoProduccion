@@ -266,14 +266,66 @@ Visions → NEXO  Trigger TR_TARJETA_NexoCambios en TARJETA   Solo aplica si Fec
 CLIENTES BIDIRECCIONAL
 --------------------------------------------------------------
 
+REGLA (noviembre 2026): Visions manda sobre sus datos. NEXO solo actualiza dbo.USUARIOS
+cuando el registro se edito en NEXO. Nunca hay empuje masivo NEXO → Visions sobre NITs existentes.
+
 Direccion       Mecanismo
 --------------  -----------------------------------------------------------
-NEXO → Visions  TareaSincronizarClientes: llama GET /api/integracion/sync/clientes
-                con timestamp de ultima sync (delta). Upsert en NEXO_Clientes en Visions.
-                NEXO_Clientes: NIT (PK), Nombre, Telefono, Email, Direccion, FechaSync.
-Visions → NEXO  TareaExportarVentas: incluye NIT y CLIENTE de cada linea de MOVDETALLES.
-                RegistrarEventoEntranteAsync auto-crea el cliente en Crm.Clientes
-                si el NIT no existe (FuenteContacto='VISIONS', TipoCliente='CLIENTE').
+NEXO → Visions  TareaSincronizarClientes: GET /api/integracion/sync/clientes?desde=...
+  (clientes)    MERGE en dbo.USUARIOS por NIT.
+                - desde = null (primera vez, sin sync-state.json, o "Reprocesar clientes"):
+                  primero corre Visions → NEXO; luego NEXO → Visions SOLO INSERTA NITs que
+                  falten. Los existentes no se tocan (ni siquiera CLIENTE=1).
+                - desde != null: solo clientes con Crm.Clientes.FechaModificacion > desde
+                  (editados en NEXO); esos si actualizan USUARIOS.
+                La marca "desde" se guarda en sync-state.json (junto al exe del agente),
+                asi un reinicio envia lo editado en NEXO mientras el agente estuvo apagado.
+NEXO → Visions  TareaSincronizarProveedores: la API devuelve todos los proveedores (sin delta),
+  (proveedores) el agente guarda una huella SHA-256 por NIT en sync-state.json:
+                - NIT sin huella: inserta si falta; si existe, no lo toca.
+                - huella igual: no toca Visions.
+                - huella distinta (cambio en NEXO): actualiza USUARIOS / PROVEEDOR=0 si se inactivo.
+                Tras cada lectura Visions → NEXO se renuevan las huellas conocidas para que
+                ese cambio no rebote a Visions.
+Visions → NEXO  Full-scan de dbo.USUARIOS (CLIENTE=1 / PROVEEDOR=1) cada hora via
+                POST sync/cliente-desde-visions y sync/proveedor-desde-visions.
+                TareaExportarVentas ademas auto-crea en Crm.Clientes el NIT de una venta si no existe.
+
+Valores por defecto que NO pisan datos de Visions al actualizar:
+  - Placeholders ('.', '3000000000', 'default', 'default@gmail.com', 'SIN DATOS'): solo al insertar.
+  - Nombre/empresa igual al NIT y apellido deducido partiendo el nombre: solo al insertar.
+  - TIPOID por defecto (NIT / CEDULA DE CIUDADANIA): solo si Visions lo tiene vacio o si
+    cambio el tipo de persona. Si NEXO tiene tipo de identificacion real, ese si se envia.
+  - NITVERIFICA calculado: solo si Visions lo tiene vacio. El DV real de NEXO si se envia.
+  - PAIS / PAISCODIGO: solo si Visions los tiene vacios.
+
+sync-state.json: si se borra, el agente vuelve al modo "primera vez" (solo insertar). Es el modo seguro.
+
+Que cuenta como "editado en NEXO" (API, ListarClientesParaSyncAsync):
+  - Crm.Clientes.FechaModificacion > desde, Y ADEMAS no es un cliente que llego de Visions sin tocar
+    (FuenteContacto='VISIONS' con FechaModificacion = FechaCreacion, comparado por segundo porque
+    FechaCreacion es datetime2 y FechaModificacion datetime).
+  - Una venta del POS ya NO cambia FechaModificacion del cliente (EnsureFacturaCrmCreatedAsync).
+  - El scan horario Visions → NEXO tampoco la cambia. Ambos insertan con FuenteContacto='VISIONS'
+    y FechaCreacion = FechaModificacion.
+  - Clientes con FechaModificacion NULL no entran al delta (solo al primer pase, solo-insertar).
+
+Otros ajustes del mismo arreglo:
+  - Visions → NEXO envia el TIPOID real (TipoIdentificacionDetalle); NEXO lo guarda si existe en
+    Catalogo.TiposIdentificacion, en vez de deducirlo del tipo de persona.
+  - NEXO → Visions: si el codigo de municipio/departamento coincide, se conserva el texto de
+    CIUDAD/DEPARTAMENTO de Visions.
+  - 3 errores seguidos al escribir USUARIOS abortan el sync de clientes y la marca no avanza
+    (Visions caido); un error aislado de un cliente se registra y se sigue.
+  - Proveedor omitido por campos faltantes guarda huella: al corregirlo en NEXO se envia.
+  - Todo INSERT a Crm.Clientes debe poner FechaModificacion (un NULL queda fuera del delta y el
+    cliente no llegaria a Visions). Convertir lead a cliente (CrmService) ya la pone.
+  - TIPOID se envia a Visions en MAYUSCULAS y solo si difiere del que Visions ya tiene.
+  - Digito de verificacion fuera de 0-9 se ignora (NITVERIFICA es char(1)).
+  - Solo un fallo de CONEXION aborta el sync de clientes; un dato malo de un cliente no frena el ciclo.
+  - Si el envio de un proveedor falla, su huella no se renueva tras la lectura horaria (sigue pendiente).
+  - Catalogos nuevos en Visions se insertan sin NULL: NOTACONTABILIDAD=0, CODIGODANE='',
+    IVA.CUENTA/BASE/COSTO/INVENTARIO=''.
 
 --------------------------------------------------------------
 TABLAS NEXO_* EN VISIONS (creadas automaticamente por el agente al arrancar)
@@ -532,5 +584,75 @@ CORRECCIONES APLICADAS (agosto 2026)
       - GET api/inventario/lotes-por-vencer?diasAlerta=N: consulta vw_StockConsolidado+Lotes, solo lotes con stock>0.
       - Dashboard BI tab Inventario: sección "Lotes por vencer" visible solo cuando toggle=ON, llama endpoint nuevo.
       IMPORTANTE: FechaVencimiento NUNCA se envía a Visions. Solo existe en NEXO (Inventario.Lotes.FechaVencimiento).
+
+10. 23 bugs críticos corregidos en NexoSyncAgent + NexoApi + NexoWeb (noviembre 2026)
+
+  a) TareaInicializarVisions: ALTER PROCEDURE ACTUALIZARTARJETA usa marcador '-- NEXO-SCHEMA-V2'
+     para no sobreescribir SP nativo en cada arranque.
+
+  b) TareaSincronizarFacturasNexoVisions:
+     - DELETE staging solo cuando Estado='PENDIENTE' (no borra PROCESADA/NroDocVisions)
+     - totalLineas calculado desde lineasMapeadas (no del total original)
+     - header + lineas INSERT en transacción
+
+  c) TareaSincronizarPedidos: mismo patrón DELETE+transacción que facturas
+
+  d) TareaSincronizarCombos: DELETE NEXO_CombosLineas + INSERT loop en transacción
+
+  e) TareaSincronizarAdicionales: paso 1 retorna bool; paso 2 se omite si paso 1 falla
+
+  f) TareaDetectarAnulaciones:
+     - idEventoExterno MODMENOS/MODMAS incluye CantidadActual
+     - idEventoExterno PRECMOD incluye PrecioRealActual
+     - SQL precio usa SUBTOTAL/CANTIDAD igual que TareaExportarVentas
+
+  g) TareaSincronizarClientes: '.' excluido del CASE nombres; TIPOTERCERO siempre desde NEXO;
+     '3000000000' excluido de teléfonos; 'default' excluido de direcciones
+
+  h) TareaSincronizarProveedores: mismos fixes que clientes + IsNullOrWhiteSpace para tel/dir
+
+  i) IntegracionService (NEXO API): protecciones CASE/ISNULL en Telefono/Direccion/Dept/Ciudad/
+     TipoIdentificacion/DigitoVerificacion para no pisar datos buenos con placeholders
+
+  j) CrmService: UNION ALL con tablas inexistentes eliminado; PERCENTILE_CONT escalar subquery
+
+  k) nexosql_compat2016.sql: ALTER TABLE Crm.CotizacionLineas ADD ComboID INT NULL (condicional)
+
+  l) LeadDialog.razor: Guardar() usa dept/muni originales del Lead cuando selección es null
+
+11. 8 bugs adicionales corregidos tras revisión de agentes 🟡 (noviembre 2026)
+
+  a) TareaAplicarEntradasInventario.cs: NombreArticulo/?? "" y PrecioVentaArticulo/?? 0m
+     en INSERT NEXO_TarjetasCambios (evita NULL en columnas NOT NULL de visionsdbl1)
+  b) IntegracionService.cs: dedup IdEventoExterno incluye CentroCostoID (evita colisión entre CCs)
+  c) IntegracionService.cs: tipoId null lanza excepción para reintento (antes silenciaba la venta)
+  d) IntegracionService.cs: auto-create stock usa ExistenciasActuales+Cantidad (antes inicializaba
+     stock ya descontado y el retry descontaba doble)
+  e) IntegracionService.cs: ResolverArticuloPendiente elige SP correcto según TipoEvento/TipDoc
+     (antes usaba sp_ProcesarEventoEntrante para ENTRADA_COMPRA y NOTA DEVOLUCION → stock invertido)
+  f) CrmService.cs: PERCENTILE_CONT WITHIN GROUP OVER() con SELECT DISTINCT (error runtime sin OVER)
+  g) DashboardService.cs: f.Fecha < @HastaMasUno + AddDays(1) (antes excluía el último día del rango)
+  h) nexosql_compat2016.sql sp_PurgarVentasTestVisions: guard multi-CC + DELETEs filtran por
+     @CentroCostoID en Facturas/FacturaLineas/Pagos/Devoluciones/EventosEntrantes/Salientes/Stock
+
+12. 4 bugs arquitecturales corregidos (noviembre 2026)
+
+  a) TareaSincronizarFacturasNexoVisions.cs (Fix A): cuando Visions confirma una factura
+     NEXO→Visions (crea MOVDETALLES), el agente ahora inserta esas líneas en
+     NEXO_VentasExportadas + NEXO_VentasExportadasPrecios para que TareaExportarVentas
+     las omita y no las re-exporte como VENTA nueva (doble descuento de stock).
+
+  b) IntegracionService.cs (Fix B): guard para AJUSTE_PRECIO: si el EventoEntrante VENTA
+     padre aún no está Procesado=1, lanza excepción para que el agente reintente; evita
+     que la corrección de precio se aplique sobre una fila inexistente y se pierda.
+
+  c) TareaExportarVentas.cs (Fix C): ORDER BY m.FECDOC, ENTREGA=0/otros=1, NRODOC, ORDEN
+     garantiza que ENTREGA siempre se exporta antes que FACTURA del mismo documento;
+     evita doble descuento de stock cuando IntegracionService ve FACTURA antes que ENTREGA.
+
+  d) IntegracionService.cs (Fix D): EnsureFacturaCrmCreatedAsync() extraído como método;
+     se llama desde el recovery path (Procesado=1 pero Factura nunca creada) además del
+     flujo normal; evita ventas perdidas en NEXO cuando el SP confirma pero el INSERT
+     de Factura falla por error transitorio.
 
 ==============================================================

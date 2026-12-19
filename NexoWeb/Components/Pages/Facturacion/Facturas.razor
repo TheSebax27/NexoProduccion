@@ -39,8 +39,15 @@
     <MudAlert Severity="Severity.Warning" Class="mb-2"
               Icon="@Icons.Material.Filled.WarningAmber"
               ContentAlignment="HorizontalAlignment.Left">
-        <strong>@_stockFallidoCount factura(s) confirmadas en Visions con stock sin descontar.</strong>
-        Busca el ícono <MudIcon Icon="@Icons.Material.Filled.WarningAmber" Size="Size.Small" Color="Color.Warning" /> en la columna Inv. y usa "Reintentar" para corregirlo.
+        <div class="d-flex align-center gap-3 flex-wrap">
+            <span><strong>@_stockFallidoCount factura(s)</strong> confirmadas en Visions con stock sin descontar.</span>
+            <MudButton Size="Size.Small" Color="Color.Warning" Variant="Variant.Filled"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       Disabled="_reintentandoTodo"
+                       OnClick="ReintentarTodoStockAsync">
+                @(_reintentandoTodo ? "Procesando..." : $"Reintentar todo ({_stockFallidoCount})")
+            </MudButton>
+        </div>
     </MudAlert>
 }
 
@@ -388,7 +395,7 @@
     <MudTabPanel Text="Devoluciones" Icon="@Icons.Material.Filled.AssignmentReturn"
                  BadgeData="@(_devoluciones.Count > 0 ? _devoluciones.Count.ToString() : null)"
                  BadgeColor="Color.Warning">
-        <div class="d-flex justify-space-between align-center my-2">
+        <div class="d-flex justify-space-between align-center flex-wrap my-2" style="gap:8px">
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
                 <AppSelect TValue="string?" Value="_devFiltroTipo"
                            ValueChanged="@(async (string? v) => { _devFiltroTipo = v; await CargarDevolucionesAsync(); })"
@@ -610,6 +617,7 @@
     private string? _errorCarga;
     private int _tabActivo;
     private int _stockFallidoCount;
+    private bool _reintentandoTodo;
 
     // ── Tab Devoluciones ──
     private List<DevolucionItem> _devoluciones = new();
@@ -866,6 +874,27 @@
         catch (HttpRequestException ex)
         {
             Snackbar.Add($"Error al descontar stock: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task ReintentarTodoStockAsync()
+    {
+        _reintentandoTodo = true;
+        StateHasChanged();
+        try
+        {
+            await ApiClient.PostAsync("api/facturacion/facturas/descontar-stock-pendientes");
+            _stockFallidoCount = await ApiClient.GetAsync<int>("api/facturacion/stock-fallido-count");
+            Snackbar.Add("Stock procesado. Revisa el contador actualizado.", Severity.Success);
+        }
+        catch (HttpRequestException ex)
+        {
+            Snackbar.Add($"Error al procesar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _reintentandoTodo = false;
+            StateHasChanged();
         }
     }
 

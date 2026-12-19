@@ -1,0 +1,42 @@
+@* Encabezado estandarizado de módulo: título, metadato/conteo y acción principal.
+   Sin MudCard encima — usa la clase .page-header de app.css.
+
+   Uso básico:
+     <PageHeader Titulo="Facturas" Meta="@($"{_total} registros")" >
+         <Acciones>
+             <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                        StartIcon="@Icons.Material.Filled.Add">
+                 Nueva factura
+             </MudButton>
+         </Acciones>
+     </PageHeader>
+
+   Sin acción:
+     <PageHeader Titulo="Audit Log" Meta="@_descripcion" />
+*@
+
+<div class="page-header">
+    <div>
+        <MudText Typo="Typo.h6">@Titulo</MudText>
+        @if (!string.IsNullOrWhiteSpace(Meta))
+        {
+            <div class="page-header__meta">@Meta</div>
+        }
+    </div>
+    @if (Acciones is not null)
+    {
+        <div class="d-flex align-center gap-2 flex-wrap">
+            @Acciones
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Titulo { get; set; } = "";
+
+    // Texto secundario: conteo, timestamp, descripción breve
+    [Parameter] public string? Meta { get; set; }
+
+    // Botones u otros controles de acción
+    [Parameter] public RenderFragment? Acciones { get; set; }
+}

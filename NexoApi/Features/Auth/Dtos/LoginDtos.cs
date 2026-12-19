@@ -29,7 +29,7 @@ public record RegistrarUsuarioRequest(
 public record UsuarioItem(
     int UsuarioID, string Nombres, string Apellidos, string Email, string Username,
     int RolID, string Rol, int? CentroCostoID, string? CentroCosto, bool Estado, DateTime? UltimoAcceso,
-    int? EmpleadoID
+    int? EmpleadoID, bool SoloVerAsignados = false
 );
 
 public record RolItem(int RolID, string Nombre);
@@ -51,7 +51,8 @@ public record ActualizarUsuarioRequest(
     string Email,
     int RolID,
     int? CentroCostoID,
-    bool Estado
+    bool Estado,
+    bool SoloVerAsignados = false
 );
 
 public record ResetearPasswordRequest(string NuevaPassword);
@@ -61,5 +62,6 @@ public record ActualizarPerfilRequest(string Nombres, string Apellidos);
 public record ActualizarFotoPerfilRequest(string Base64, string ContentType);
 public record PerfilActualizadoResponse(string NombreCompleto);
 
-public record RenovarResponse(string AccessToken, DateTime ExpiraEn);
+public record RenovarResponse(string AccessToken, string RefreshToken, DateTime ExpiraEn);
+public record RenovarConRefreshRequest(string RefreshToken);
 public record CambiarPasswordPerfilRequest(string PasswordActual, string NuevaPassword);

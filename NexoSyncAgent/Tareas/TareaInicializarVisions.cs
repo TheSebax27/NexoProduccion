@@ -159,6 +159,10 @@ public class TareaInicializarVisions
             await connection.ExecuteAsync(@"
                 IF OBJECT_ID('dbo.ACTUALIZARTARJETA', 'P') IS NULL
                     EXEC('CREATE PROCEDURE dbo.ACTUALIZARTARJETA AS SELECT 1')");
+            var spNeedsUpdate = await connection.ExecuteScalarAsync<int>(@"
+                SELECT CASE WHEN OBJECT_DEFINITION(OBJECT_ID('dbo.ACTUALIZARTARJETA')) LIKE '% NEXO-SCHEMA-V2%'
+                            THEN 0 ELSE 1 END");
+            if (spNeedsUpdate == 1)
             await connection.ExecuteAsync(@"
                 ALTER PROCEDURE [dbo].ACTUALIZARTARJETA
                 (
@@ -223,7 +227,8 @@ public class TareaInicializarVisions
                     [DPO]=ISNULL(@DPO,0),
                     [DVA]=ISNULL(@DVA,0),
                     [PESAR]=ISNULL(@PESAR,'')
-                WHERE [CENTROCOSTO] = @CENTROCOSTO AND [REFERENCIA] = @REFERENCIA");
+                WHERE [CENTROCOSTO] = @CENTROCOSTO AND [REFERENCIA] = @REFERENCIA -- NEXO-SCHEMA-V2
+                ");
 
             // Tabla de tipos de producto (igual que en NEXO). Se guarda TipoID en TARJETA.VV3.
             await connection.ExecuteAsync(@"

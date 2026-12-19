@@ -88,10 +88,11 @@ public class ChatbotService : IChatbotService
                         FROM Facturacion.FacturaLineas GROUP BY FacturaID
                     ) tot ON tot.FacturaID = f.FacturaID
                     WHERE CAST(f.Fecha AS date) = @Hoy
+                      AND f.TipDoc <> 'NOTA DEVOLUCION'
                     """, new { Hoy = hoy });
-                return $"Ventas hoy ({hoy:dd/MM/yyyy}): ${(decimal)row.TotalVentas:N0} | " +
-                       $"Facturas: {(int)row.TotalFacturas} | " +
-                       $"Ticket promedio: ${(decimal)row.TicketPromedio:N0}";
+                return $"Ventas hoy ({hoy:dd/MM/yyyy}): ${(decimal)row!.TotalVentas:N0} | " +
+                       $"Facturas: {(int)row!.TotalFacturas} | " +
+                       $"Ticket promedio: ${(decimal)row!.TicketPromedio:N0}";
             }
 
             case "ventas_periodo":
@@ -108,11 +109,12 @@ public class ChatbotService : IChatbotService
                         FROM Facturacion.FacturaLineas GROUP BY FacturaID
                     ) tot ON tot.FacturaID = f.FacturaID
                     WHERE f.Fecha BETWEEN @Desde AND @Hasta
+                      AND f.TipDoc <> 'NOTA DEVOLUCION'
                     """, new { Desde = desde, Hasta = hasta });
                 return $"Ventas {desde:dd/MM/yyyy} - {hasta:dd/MM/yyyy}: " +
-                       $"${(decimal)row.TotalVentas:N0} | " +
-                       $"Facturas: {(int)row.TotalFacturas} | " +
-                       $"Ticket promedio: ${(decimal)row.TicketPromedio:N0}";
+                       $"${(decimal)row!.TotalVentas:N0} | " +
+                       $"Facturas: {(int)row!.TotalFacturas} | " +
+                       $"Ticket promedio: ${(decimal)row!.TicketPromedio:N0}";
             }
 
             case "top_articulos":
@@ -130,6 +132,7 @@ public class ChatbotService : IChatbotService
                     JOIN Facturacion.Facturas  f ON f.FacturaID  = fl.FacturaID
                     JOIN Catalogo.Tarjetas     t ON t.ArticuloID = fl.ArticuloID
                     WHERE f.Fecha BETWEEN @Desde AND @Hasta
+                      AND f.TipDoc <> 'NOTA DEVOLUCION'
                     GROUP BY t.ArticuloID, t.Nombre, t.Referencia
                     ORDER BY Total DESC
                     """, new { Desde = desde, Hasta = hasta, Limite = limite });
@@ -210,6 +213,7 @@ public class ChatbotService : IChatbotService
                         FROM Facturacion.FacturaLineas GROUP BY FacturaID
                     ) tot ON tot.FacturaID = f.FacturaID
                     WHERE f.Fecha >= @Inicio AND f.Fecha <= @Hoy
+                      AND f.TipDoc <> 'NOTA DEVOLUCION'
                     """, new { Inicio = inicioMes, Hoy = hoy });
 
                 var mesAnt = await con.QueryFirstOrDefaultAsync<dynamic>("""
@@ -220,10 +224,11 @@ public class ChatbotService : IChatbotService
                         FROM Facturacion.FacturaLineas GROUP BY FacturaID
                     ) tot ON tot.FacturaID = f.FacturaID
                     WHERE f.Fecha BETWEEN @Inicio AND @Fin
+                      AND f.TipDoc <> 'NOTA DEVOLUCION'
                     """, new { Inicio = inicioMesAnt, Fin = finMesAnt });
 
-                decimal totalMes    = (decimal)mes.TotalMes;
-                decimal totalAnt    = (decimal)mesAnt.TotalMes;
+                decimal totalMes    = (decimal)mes!.TotalMes;
+                decimal totalAnt    = (decimal)mesAnt!.TotalMes;
                 decimal crecimiento = totalAnt > 0 ? (totalMes - totalAnt) / totalAnt * 100m : 0m;
                 string tendencia    = crecimiento >= 0 ? $"^ +{crecimiento:N1}%" : $"v {crecimiento:N1}%";
 
@@ -334,6 +339,7 @@ public class ChatbotService : IChatbotService
                         FROM Facturacion.FacturaLineas GROUP BY FacturaID
                     ) tot ON tot.FacturaID = f.FacturaID
                     WHERE f.Fecha BETWEEN @Desde AND @Hasta
+                      AND f.TipDoc <> 'NOTA DEVOLUCION'
                     GROUP BY f.ClienteID, c.Nombre
                     ORDER BY TotalComprado DESC
                     """, new { Desde = desde, Hasta = hasta, Limite = limite });
@@ -396,6 +402,7 @@ public class ChatbotService : IChatbotService
                         FROM Facturacion.FacturaLineas GROUP BY FacturaID
                     ) tot ON tot.FacturaID = f.FacturaID
                     WHERE f.Fecha BETWEEN @Desde AND @Hasta
+                      AND f.TipDoc <> 'NOTA DEVOLUCION'
                     GROUP BY f.TipDoc
                     ORDER BY TotalVentas DESC
                     """, new { Desde = desde, Hasta = hasta });
@@ -483,6 +490,7 @@ public class ChatbotService : IChatbotService
                         FROM Facturacion.FacturaLineas GROUP BY FacturaID
                     ) tot ON tot.FacturaID = f.FacturaID
                     WHERE f.Fecha BETWEEN @D AND @H
+                      AND f.TipDoc <> 'NOTA DEVOLUCION'
                     """;
 
                 var p1 = await con.QueryFirstAsync<dynamic>(q, new { D = p1d, H = p1h });

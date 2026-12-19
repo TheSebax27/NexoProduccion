@@ -332,6 +332,49 @@ public class NotificacionesService : INotificacionesService
         }
         catch { }
 
+        // F — Contratos RRHH por vencer (≤30 días)
+        if (usuario.IsInRole("Administracion") || usuario.IsInRole("Jefes"))
+        {
+            try
+            {
+                const string sqlContratos = @"
+                    SELECT e.Nombres + ' ' + e.Apellidos
+                    FROM Rrhh.Contratos c
+                    JOIN Rrhh.Empleados e ON e.EmpleadoID = c.EmpleadoID
+                    WHERE c.FechaFin IS NOT NULL
+                      AND c.FechaFin >= CAST(GETDATE() AS DATE)
+                      AND c.FechaFin <= DATEADD(day, 30, CAST(GETDATE() AS DATE))
+                    ORDER BY c.FechaFin";
+                var contratos = (await connection.QueryAsync<string>(sqlContratos)).ToList();
+                if (contratos.Count > 0)
+                    items.Add(new NotificacionItem("ContratosVencer", "warning",
+                        $"{contratos.Count} contrato{(contratos.Count == 1 ? "" : "s")} por vencer en 30 días",
+                        ResumirNombres(contratos), "/rrhh/empleados"));
+            }
+            catch { }
+        }
+
+        // G — Despachos sin confirmar entrega (>3 días en DESPACHADO)
+        if (usuario.IsInRole("Administracion") || usuario.IsInRole("Empleados"))
+        {
+            try
+            {
+                const string sqlDespachos = @"
+                    SELECT 'GUIA-' + RIGHT('000000' + CAST(d.DespachoID AS VARCHAR(6)), 6) + ' (' + c.Nombre + ')'
+                    FROM Logistica.Despachos d
+                    JOIN Crm.Clientes c ON c.ClienteID = d.ClienteID
+                    WHERE d.Estado = 'DESPACHADO'
+                      AND d.FechaDespacho < DATEADD(day, -3, GETUTCDATE())
+                    ORDER BY d.FechaDespacho";
+                var despachosPendientes = (await connection.QueryAsync<string>(sqlDespachos)).ToList();
+                if (despachosPendientes.Count > 0)
+                    items.Add(new NotificacionItem("DespachosSinConfirmar", "warning",
+                        $"{despachosPendientes.Count} despacho{(despachosPendientes.Count == 1 ? "" : "s")} sin confirmar entrega (>3 días)",
+                        ResumirNombres(despachosPendientes), "/logistica/despachos"));
+            }
+            catch { }
+        }
+
         return new ResumenNotificaciones(items.Count, items);
     }
 

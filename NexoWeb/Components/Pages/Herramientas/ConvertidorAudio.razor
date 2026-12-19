@@ -1,0 +1,166 @@
+@page "/herramientas/audio"
+@attribute [Authorize]
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@implements IDisposable
+
+<PageTitle>Convertidor de Audio — NEXO</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="py-6">
+
+    <div class="d-flex align-center gap-3 mb-4">
+        <MudIcon Icon="@Icons.Material.Filled.AudioFile" Style="font-size:2rem; color:var(--mud-palette-primary)" />
+        <div>
+            <MudText Typo="Typo.h5" Class="font-weight-bold">Convertidor de Audio</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">OGG, WAV, MP3, FLAC, AAC → WAV o MP3. Procesamiento local, sin servidor.</MudText>
+        </div>
+    </div>
+
+    <MudPaper Elevation="0" Class="pa-5 mb-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:16px;">
+
+        <MudSelect T="string" @bind-Value="_formatoSalida" Label="Formato de salida" Variant="Variant.Outlined" Class="mb-4">
+            <MudSelectItem Value="@("wav")">WAV (sin pérdida)</MudSelectItem>
+            <MudSelectItem Value="@("mp3")">MP3 128kbps</MudSelectItem>
+        </MudSelect>
+
+        @if (_formatoSalida == "mp3")
+        {
+            <MudAlert Severity="Severity.Info" Class="mb-4" Dense="true">
+                La primera conversión a MP3 descarga la librería de codificación (~250 KB). Las siguientes son instantáneas.
+            </MudAlert>
+        }
+
+        <MudFileUpload T="IBrowserFile" Accept="audio/*,.ogg,.wav,.mp3,.flac,.aac,.m4a,.opus"
+                       FilesChanged="OnArchivoSeleccionado" MaximumFileCount="1">
+            <ActivatorContent>
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.UploadFile"
+                           Color="Color.Primary" FullWidth="true" Class="mb-3">
+                    @(_nombreArchivo ?? "Seleccionar audio (OGG, WAV, MP3, FLAC, AAC...)")
+                </MudButton>
+            </ActivatorContent>
+        </MudFileUpload>
+
+        @if (_infoArchivo is not null)
+        {
+            <MudAlert Severity="Severity.Info" Class="mb-3" Dense="true">@_infoArchivo</MudAlert>
+        }
+
+        @if (_procesando)
+        {
+            <div class="mb-3">
+                <MudText Typo="Typo.body2" Class="mb-1">@_progresoTexto</MudText>
+                <MudProgressLinear Value="@_progreso" Color="Color.Primary" Rounded="true" Size="Size.Medium" />
+            </div>
+        }
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Transform"
+                   OnClick="Convertir" Disabled="@(_archivoBytes is null || _procesando)" FullWidth="true">
+            @(_procesando ? _progresoTexto : $"Convertir a {_formatoSalida.ToUpper()} y descargar")
+        </MudButton>
+
+    </MudPaper>
+
+    @if (_resultadoInfo is not null)
+    {
+        <MudAlert Severity="Severity.Success">@_resultadoInfo</MudAlert>
+    }
+
+</MudContainer>
+
+@code {
+    private string? _nombreArchivo;
+    private byte[]? _archivoBytes;
+    private string? _infoArchivo;
+    private string  _formatoSalida = "wav";
+    private bool    _procesando;
+    private int     _progreso;
+    private string  _progresoTexto = "Convirtiendo...";
+    private string? _resultadoInfo;
+    private DotNetObjectReference<ConvertidorAudio>? _dotnetRef;
+
+    protected override void OnInitialized()
+    {
+        _dotnetRef = DotNetObjectReference.Create(this);
+    }
+
+    [JSInvokable]
+    public void OnProgreso(string etapa, int pct)
+    {
+        _progreso = pct;
+        _progresoTexto = etapa switch
+        {
+            "decode" => $"Decodificando audio... {pct}%",
+            "encode" => $"Codificando MP3... {pct}%",
+            _        => $"Procesando... {pct}%"
+        };
+        InvokeAsync(StateHasChanged);
+    }
+
+    private async Task OnArchivoSeleccionado(IBrowserFile archivo)
+    {
+        _resultadoInfo = null;
+        _infoArchivo = null;
+        _nombreArchivo = archivo.Name;
+
+        using var ms = new System.IO.MemoryStream();
+        await archivo.OpenReadStream(maxAllowedSize: 100 * 1024 * 1024).CopyToAsync(ms);
+        _archivoBytes = ms.ToArray();
+        _infoArchivo = $"{archivo.Name} — {_archivoBytes.Length / 1024.0:F0} KB";
+    }
+
+    private async Task Convertir()
+    {
+        if (_archivoBytes is null) return;
+        _procesando = true;
+        _progreso = 0;
+        _progresoTexto = "Decodificando audio...";
+        _resultadoInfo = null;
+
+        try
+        {
+            var base64Entrada = Convert.ToBase64String(_archivoBytes);
+            var mime = ObtenerMime(_nombreArchivo ?? "");
+
+            var base64Resultado = await JS.InvokeAsync<string>(
+                "nexoConvertirAudio", base64Entrada, mime, _formatoSalida, _dotnetRef);
+
+            var ext   = _formatoSalida == "mp3" ? "mp3" : "wav";
+            var mimeS = _formatoSalida == "mp3" ? "audio/mpeg" : "audio/wav";
+            var nombre = System.IO.Path.GetFileNameWithoutExtension(_nombreArchivo ?? "audio") + $"_convertido.{ext}";
+
+            await JS.InvokeVoidAsync("nexoDescargarArchivo", nombre, mimeS, base64Resultado);
+
+            var bytesResultado = Convert.FromBase64String(base64Resultado);
+            _resultadoInfo = $"Archivo generado: {nombre} ({bytesResultado.Length / 1024.0:F0} KB)";
+
+            Snackbar.Add("Audio convertido correctamente.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+
+    private static string ObtenerMime(string nombre)
+    {
+        var ext = System.IO.Path.GetExtension(nombre).ToLowerInvariant();
+        return ext switch
+        {
+            ".mp3"  => "audio/mpeg",
+            ".ogg"  => "audio/ogg",
+            ".wav"  => "audio/wav",
+            ".flac" => "audio/flac",
+            ".aac"  => "audio/aac",
+            ".m4a"  => "audio/mp4",
+            ".opus" => "audio/ogg; codecs=opus",
+            ".webm" => "audio/webm",
+            _       => "audio/*"
+        };
+    }
+
+    public void Dispose() => _dotnetRef?.Dispose();
+}

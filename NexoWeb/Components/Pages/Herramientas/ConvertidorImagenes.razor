@@ -1,0 +1,130 @@
+@page "/herramientas/imagenes"
+@attribute [Authorize]
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Convertidor de Imágenes — NEXO</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="py-6">
+
+    <div class="d-flex align-center gap-3 mb-4">
+        <MudIcon Icon="@Icons.Material.Filled.Image" Style="font-size:2rem; color:var(--mud-palette-primary)" />
+        <div>
+            <MudText Typo="Typo.h5" Class="font-weight-bold">Convertidor de Imágenes</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Convierte, redimensiona y comprime imágenes en el navegador.</MudText>
+        </div>
+    </div>
+
+    <MudPaper Elevation="0" Class="pa-5 mb-4" Style="border:1px solid var(--mud-palette-lines-default); border-radius:16px;">
+
+        <MudFileUpload T="IBrowserFile" Accept="image/*" FilesChanged="OnArchivoSeleccionado" MaximumFileCount="1">
+            <ActivatorContent>
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.UploadFile"
+                           Color="Color.Primary" FullWidth="true" Class="mb-3">
+                    @(_nombreArchivo ?? "Seleccionar imagen")
+                </MudButton>
+            </ActivatorContent>
+        </MudFileUpload>
+
+        @if (_previewSrc is not null)
+        {
+            <div class="d-flex justify-center mb-4">
+                <img src="@_previewSrc" style="max-width:100%; max-height:260px; border-radius:8px; object-fit:contain;" />
+            </div>
+        }
+
+        <div class="d-flex gap-3 mb-3" style="flex-wrap:wrap">
+            <MudSelect T="string" @bind-Value="_formatoDestino" Label="Formato destino" Variant="Variant.Outlined"
+                       Style="min-width:140px">
+                <MudSelectItem Value="@("image/jpeg")">JPG</MudSelectItem>
+                <MudSelectItem Value="@("image/png")">PNG</MudSelectItem>
+                <MudSelectItem Value="@("image/webp")">WebP</MudSelectItem>
+            </MudSelect>
+
+            <MudNumericField T="int" @bind-Value="_calidad" Label="Calidad (1–100)"
+                             Min="1" Max="100" Variant="Variant.Outlined"
+                             Style="min-width:140px"
+                             HelperText="Solo JPG / WebP" />
+        </div>
+
+        <div class="d-flex gap-3 mb-4" style="flex-wrap:wrap">
+            <MudNumericField T="int" @bind-Value="_maxAncho" Label="Ancho máx (px)"
+                             Min="0" Variant="Variant.Outlined" Style="min-width:140px"
+                             HelperText="0 = sin límite" />
+            <MudNumericField T="int" @bind-Value="_maxAlto" Label="Alto máx (px)"
+                             Min="0" Variant="Variant.Outlined" Style="min-width:140px"
+                             HelperText="0 = sin límite" />
+        </div>
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Transform"
+                   OnClick="Convertir" Disabled="@(_base64Original is null || _procesando)" FullWidth="true">
+            @(_procesando ? "Convirtiendo..." : "Convertir y descargar")
+        </MudButton>
+
+    </MudPaper>
+
+    @if (_infoTexto is not null)
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-0">@_infoTexto</MudAlert>
+    }
+
+</MudContainer>
+
+@code {
+    private string? _nombreArchivo;
+    private string? _previewSrc;
+    private string? _base64Original;
+    private string? _mimeOriginal;
+    private string  _formatoDestino = "image/jpeg";
+    private int     _calidad        = 85;
+    private int     _maxAncho       = 0;
+    private int     _maxAlto        = 0;
+    private bool    _procesando;
+    private string? _infoTexto;
+
+    private async Task OnArchivoSeleccionado(IBrowserFile archivo)
+    {
+        _infoTexto = null;
+        _mimeOriginal = archivo.ContentType;
+        _nombreArchivo = archivo.Name;
+
+        using var ms = new System.IO.MemoryStream();
+        await archivo.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024).CopyToAsync(ms);
+        _base64Original = Convert.ToBase64String(ms.ToArray());
+        _previewSrc = $"data:{_mimeOriginal};base64,{_base64Original}";
+    }
+
+    private async Task Convertir()
+    {
+        if (_base64Original is null) return;
+        _procesando = true;
+        _infoTexto  = null;
+
+        try
+        {
+            var base64Resultado = await JS.InvokeAsync<string>(
+                "nexoConvertirImagen",
+                _base64Original, _mimeOriginal,
+                _formatoDestino, _maxAncho, _maxAlto, _calidad);
+
+            var ext = _formatoDestino switch
+            {
+                "image/png"  => "png",
+                "image/webp" => "webp",
+                _            => "jpg"
+            };
+            var nombreBase = System.IO.Path.GetFileNameWithoutExtension(_nombreArchivo ?? "imagen");
+            var nombreSalida = $"{nombreBase}_convertido.{ext}";
+
+            await JS.InvokeVoidAsync("nexoDescargarArchivo", nombreSalida, _formatoDestino, base64Resultado);
+
+            var bytes = Convert.FromBase64String(base64Resultado);
+            _infoTexto = $"Archivo generado: {nombreSalida} ({bytes.Length / 1024.0:F1} KB)";
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally { _procesando = false; }
+    }
+}
